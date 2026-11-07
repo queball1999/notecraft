@@ -44,6 +44,9 @@ pub struct SectionConfig {
     pub pages: Vec<PageListing>,
     /// Order of child sections and groups by folder name, for a group.
     pub sections: Vec<String>,
+    /// The template new pages in this section start from (`default_template`): a built-in
+    /// template id such as `meeting`, or `user:<name>` for one saved in the settings folder.
+    pub default_template: Option<String>,
     /// Unknown keys, and known keys whose value was unusable, as read.
     pub extra: Table,
 }
@@ -85,6 +88,16 @@ impl SectionConfig {
             match name_list(&value) {
                 Some(list) => config.sections = list,
                 None => keep(&mut config.extra, "sections", value),
+            }
+        }
+        if let Some(value) = table.remove("default_template") {
+            match value
+                .as_str()
+                .map(str::trim)
+                .filter(|t| !t.is_empty() && t.len() <= 200)
+            {
+                Some(id) => config.default_template = Some(id.to_owned()),
+                None => keep(&mut config.extra, "default_template", value),
             }
         }
         config.extra.extend(table);
