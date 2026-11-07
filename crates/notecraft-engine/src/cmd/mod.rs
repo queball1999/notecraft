@@ -18,6 +18,7 @@ mod format;
 #[cfg(test)]
 mod format_tests;
 mod guard;
+mod history;
 pub mod ids;
 mod layout;
 mod links;
@@ -36,6 +37,7 @@ mod tag_summary_tests;
 mod tags;
 #[cfg(test)]
 mod tags_tests;
+mod templates;
 #[cfg(test)]
 mod tests;
 mod text;

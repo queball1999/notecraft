@@ -146,6 +146,7 @@ pub(super) fn find(
     state.open = true;
     // One side pane at a time: the search results make room.
     session.search_mut().open = false;
+    session.close_history_panes();
     rerun(session);
     Ok(CommandOutput {
         value: summary_value(session),

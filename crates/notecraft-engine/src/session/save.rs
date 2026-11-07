@@ -95,6 +95,16 @@ impl Session {
         }
     }
 
+    /// Make `text` the whole file of page `page_id` as the session holds it: the style, the
+    /// canvas block (ink, container places, objects), and the source text. Unlike
+    /// [`Self::load_canvas`] it reads the canvas block of a `.md` page too, since the session
+    /// text of a page with unsaved ink holds one. The page is not marked unsaved here.
+    pub(crate) fn load_page_file(&mut self, page_id: &str, text: &str) {
+        self.load_page_style(page_id, text, false);
+        self.load_canvas_block(page_id, text, false);
+        self.set_page_source(page_id, text.to_owned());
+    }
+
     fn load_canvas_block(&mut self, page_id: &str, text: &str, truncated: bool) {
         if truncated {
             return;

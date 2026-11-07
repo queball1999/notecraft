@@ -19,6 +19,11 @@ use notecraft_storage::structure::{
     read_text, render_notebook_config, render_section_config, TRASH_DIR,
 };
 
+mod recycle;
+mod templates;
+
+pub use recycle::Restored;
+
 use super::{Selection, Session};
 use crate::open::{open_folder, DEFAULT_SECTION_COLORS};
 use crate::undo::{Content, FsOp, Op, Scope, Transaction};
@@ -55,9 +60,24 @@ impl Session {
         self.notebook_roots.get(notebook).map(PathBuf::as_path)
     }
 
+    /// Seconds since the Unix epoch by the session clock; the system clock when the session
+    /// clock cannot be read (a test clock that reads nothing, or a browser build).
+    pub(crate) fn unix_now(&self) -> u64 {
+        self.clock
+            .unix_now()
+            .and_then(|secs| u64::try_from(secs).ok())
+            .unwrap_or_else(|| {
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs())
+            })
+    }
+
     /// The notebook must be read from disk again when the current step is over.
     pub(crate) fn mark_dirty(&mut self, notebook: &str) {
         self.dirty.insert(notebook.to_owned());
+        // Its trash may have changed with it.
+        self.recycle.stale = true;
     }
 
     /// Read every notebook marked dirty from disk again. Called after a step is applied,
@@ -410,6 +430,9 @@ struct Plan {
     root: PathBuf,
     ops: Vec<Op>,
     slots: Vec<String>,
+    /// Seconds since the Unix epoch by the session clock (the system clock when the session
+    /// clock cannot be read): names trash slots and dates what is deleted.
+    now: u64,
 }
 
 impl Plan {
@@ -428,6 +451,7 @@ impl Plan {
             root: root.clone(),
             ops: Vec::new(),
             slots: Vec::new(),
+            now: session.unix_now(),
         })
     }
 
@@ -466,10 +490,13 @@ impl Plan {
 
     /// A free spot in the trash for `name`: `<trash>/<token>/<name>`.
     fn slot(&mut self, name: &str) -> (String, String) {
-        let secs = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
-        for n in 0u32.. {
+        let secs = self.now;
+        // Two steps planned in one second, before either moved anything into the trash, must
+        // not choose the same slot (the second undo would find it taken); the counter keeps
+        // the names of one run apart.
+        static NEXT_SLOT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let start = NEXT_SLOT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        for n in start.. {
             let dir = format!("{TRASH_DIR}/{secs}-{n}");
             if self.slots.contains(&dir) || self.root.join(&dir).exists() {
                 continue;
@@ -564,9 +591,7 @@ impl Plan {
     /// Move `from` into the trash with a note of where it came from, so it can be put back.
     fn trash(&mut self, from: &str, kind: &str, index: usize, level: u8) {
         let (dir, slot) = self.slot(base(from));
-        let secs = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
+        let secs = self.now;
         let note = notecraft_storage::structure::render_trash_note(from, kind, index, level, secs);
         self.write(format!("{dir}/origin.toml"), None, Some(note));
         self.relocate(from, &slot);
@@ -635,6 +660,12 @@ impl Session {
     /// Add a page titled `title` (`Untitled Page` when none) at the end of `section`, show it,
     /// and return its id. One undo step.
     pub fn create_page(&mut self, section: &str, title: Option<&str>) -> Result<String, EditError> {
+        // A section can name a template its new pages start from (ST-11).
+        if title.is_none_or(|t| t.trim().is_empty()) {
+            if let Some(body) = self.default_template_body(section) {
+                return self.create_page_with(section, None, &|_| body.clone());
+            }
+        }
         self.create_page_with(section, title, &|_| String::new())
     }
 
@@ -659,12 +690,13 @@ impl Session {
         let file = unique_file_name(stem, "md", &taken);
         let rel = join(&dir, &file);
         // Always Create Pages with Rule Lines: the page starts with the default rule style,
-        // written to its frontmatter.
-        let start_style = crate::view::PageStyle {
-            rule_lines: self.default_rule_lines(),
-            ..crate::view::PageStyle::default()
-        };
-        let start_text = super::page_style::text_with_style(&body(&rel), &start_style);
+        // written to its frontmatter. A template that sets its own paper keeps it.
+        let body_text = body(&rel);
+        let mut start_style = super::page_style::style_from_text(&body_text);
+        if start_style.rule_lines == notecraft_canvas::RuleLines::None {
+            start_style.rule_lines = self.default_rule_lines();
+        }
+        let start_text = super::page_style::text_with_style(&body_text, &start_style);
         plan.create(&rel, Content::Text(start_text));
         let mut pages = listings(&target);
         pages.push(PageListing {
@@ -676,12 +708,8 @@ impl Session {
         let id = format!("{}/{rel}", plan.id());
         self.commit_plan(plan, "New page")?;
         // Always Create Pages with Rule Lines: the page starts with the default rule style.
-        if self.default_rule_lines() != notecraft_canvas::RuleLines::None {
-            let style = crate::view::PageStyle {
-                rule_lines: self.default_rule_lines(),
-                ..self.style_of(&id)
-            };
-            self.set_style_of(&id, style);
+        if start_style != crate::view::PageStyle::default() {
+            self.set_style_of(&id, start_style);
         }
         self.select_page_id(&id);
         Ok(id)

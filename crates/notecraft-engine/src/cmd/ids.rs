@@ -220,6 +220,14 @@ command_ids! {
     INSERT_DATE_TIME = "insert.date_time";
     /// Create a page from a template.
     INSERT_PAGE_TEMPLATE = "insert.page_template";
+    /// Save the current page as a template of your own.
+    INSERT_PAGE_TEMPLATE_SAVE = "insert.page_template_save";
+    /// Delete a template of your own.
+    INSERT_PAGE_TEMPLATE_DELETE = "insert.page_template_delete";
+    /// Choose the template new pages in the current section start from.
+    INSERT_PAGE_TEMPLATE_DEFAULT = "insert.page_template_default";
+    /// Close the Templates pane.
+    INSERT_PAGE_TEMPLATE_CLOSE = "insert.page_template_close";
     /// Insert an equation.
     INSERT_EQUATION = "insert.equation";
     /// Insert a symbol.
@@ -324,6 +332,24 @@ command_ids! {
     HISTORY_PAGE_VERSIONS = "history.page_versions";
     /// Show deleted pages and sections and restore them.
     HISTORY_RECYCLE_BIN = "history.recycle_bin";
+    /// Show a version of the current page, read-only.
+    HISTORY_VERSIONS_SELECT = "history.versions.select";
+    /// Make an earlier version the current page.
+    HISTORY_VERSIONS_RESTORE = "history.versions.restore";
+    /// Delete an earlier version of the current page.
+    HISTORY_VERSIONS_DELETE = "history.versions.delete";
+    /// Close the Page Versions pane.
+    HISTORY_VERSIONS_CLOSE = "history.versions.close";
+    /// Put a deleted page or section back.
+    HISTORY_RECYCLE_RESTORE = "history.recycle.restore";
+    /// Delete one item from the Recycle Bin for good.
+    HISTORY_RECYCLE_DELETE = "history.recycle.delete";
+    /// Delete everything in the Recycle Bin for good.
+    HISTORY_RECYCLE_EMPTY = "history.recycle.empty";
+    /// Drop the Empty Recycle Bin question.
+    HISTORY_RECYCLE_CANCEL = "history.recycle.cancel";
+    /// Close the Notebook Recycle Bin pane.
+    HISTORY_RECYCLE_CLOSE = "history.recycle.close";
 
     // Review tab
     /// Check spelling on the current page.

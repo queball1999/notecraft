@@ -79,6 +79,22 @@ impl Stamp {
         format!("{} {}", self.date(), self.time())
     }
 
+    /// Seconds since 1970-01-01 00:00:00 UTC of this stamp, read in a zone `offset_minutes`
+    /// ahead of UTC (the inverse of [`Self::from_unix`] for an offset of 0).
+    pub fn to_unix(&self, offset_minutes: i16) -> i64 {
+        // Days from a civil date (proleptic Gregorian).
+        let year = i64::from(self.year) - i64::from(self.month <= 2);
+        let era = year.div_euclid(400);
+        let yoe = year.rem_euclid(400);
+        let month = i64::from(self.month);
+        let mp = (month + 9) % 12;
+        let doy = (153 * mp + 2) / 5 + i64::from(self.day) - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        let days = era * 146_097 + doe - 719_468;
+        days * 86_400 + i64::from(self.hour) * 3_600 + i64::from(self.minute) * 60
+            - i64::from(offset_minutes) * 60
+    }
+
     /// The stamp for `secs` seconds after 1970-01-01 00:00:00 (UTC when the offset is 0),
     /// or `None` when it is outside years 0 to 9999.
     pub fn from_unix(secs: i64) -> Option<Self> {
@@ -174,6 +190,12 @@ impl Clock {
     /// The time now, if it can be read.
     pub fn now(&self) -> Option<Stamp> {
         (self.now)()
+    }
+
+    /// The time now as seconds since the Unix epoch (to the minute, as the stamp is), if it
+    /// can be read. History snapshots and the trash use it to date what they keep.
+    pub fn unix_now(&self) -> Option<i64> {
+        self.now().map(|stamp| stamp.to_unix(self.offset_minutes()))
     }
 }
 
@@ -311,6 +333,18 @@ mod tests {
         assert_eq!(stamp(2026, 1, 1, 12, 0).time(), "12:00 PM");
         assert_eq!(stamp(2026, 1, 1, 23, 5).time(), "11:05 PM");
         assert_eq!(stamp(2026, 12, 31, 9, 5).date(), "12/31/2026");
+    }
+
+    #[test]
+    fn a_stamp_round_trips_through_unix_seconds() {
+        for secs in [0, 951_782_400, 1_793_976_060, 86_399 * 3, 4_102_444_800] {
+            let stamp = Stamp::from_unix(secs).expect("in range");
+            assert_eq!(stamp.to_unix(0), secs - secs % 60);
+        }
+        // A zone ahead of UTC reads a later wall time for the same instant.
+        let local = stamp(2026, 11, 5, 15, 7);
+        assert_eq!(local.to_unix(-300), local.to_unix(0) + 5 * 3_600);
+        assert_eq!(Clock::fixed(local).unix_now(), Some(local.to_unix(0)));
     }
 
     #[test]

@@ -766,6 +766,10 @@ const UNDO_TESTED_ELSEWHERE: &[&str] = &[
     "tag.summary.create_page",
     // Needs an offer from an outside rename first; session/rename_links_tests.rs covers it.
     "links.fix_after_rename",
+    // Need a saved version or a deleted item first; session/page_versions_tests.rs and
+    // session/structure/recycle_tests.rs cover them.
+    "history.versions.restore",
+    "history.recycle.restore",
 ];
 
 /// How to run each Ready undoable command in a test. A PR that makes another command

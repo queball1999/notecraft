@@ -20,6 +20,7 @@ pub mod link_rename;
 pub mod links;
 pub mod mock;
 pub mod open;
+pub mod panes;
 pub mod recent;
 pub mod search;
 pub mod session;
@@ -27,6 +28,7 @@ pub mod stamp;
 pub mod tag_summary;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tags_index;
+pub mod templates;
 pub mod undo;
 pub mod view;
 pub mod whats_new;
@@ -38,14 +40,15 @@ pub use ink::{
 };
 pub use notecraft_core::InkTexture;
 pub use notecraft_storage::{PageEncoding, RecoveryEntry, NOT_UTF8_NOTICE};
+pub use panes::{Pane, RecycleState, TemplatesState, VersionsState};
 pub use search::{
     AttachmentInfo, HitKind, SearchContext, SearchHit, SearchResults, SearchRoot, SearchScope,
     SearchSort, SearchState,
 };
 pub use session::{
     AttachKind, Attached, ConvertOutcome, InsertError, LinkFixOffer, LinkUpdateReport, PageNotice,
-    PageSource, ReadPurpose, ReadRequest, RecoveryItem, SaveOutcome, SaveState, Selection, Session,
-    TextCursor, Utf8Outcome,
+    PageSource, ReadPurpose, ReadRequest, RecoveryItem, Restored, SaveOutcome, SaveState,
+    Selection, Session, TextCursor, Utf8Outcome,
 };
 pub use tag_summary::{ItemGroup, SummaryGroup, SummaryItem, TagSummary, TagSummaryState};
 pub use view::PageStyle;
