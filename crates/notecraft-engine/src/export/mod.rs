@@ -98,3 +98,5 @@ fn build(input: &PdfInput<'_>) -> Result<PdfOutput, PdfError> {
     })
 }
 
+#[cfg(test)]
+mod tests;
