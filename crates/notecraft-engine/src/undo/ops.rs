@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use notecraft_core::{InkPoint, Stroke};
+use notecraft_core::{InkPoint, Shape, Stroke};
 use notecraft_model::section::MAX_GROUP_DEPTH;
 use notecraft_model::{Container, PlacedObject};
 use notecraft_model::{Section, SectionNode};
@@ -27,6 +27,14 @@ pub enum Op {
         page: String,
         index: usize,
         stroke: Stroke,
+    },
+    /// Change the shape at `index` in a page's paint order from `before` to `after`: `None`
+    /// before is an insert, `None` after is a delete, both set is a change in place (same id).
+    EditShape {
+        page: String,
+        index: usize,
+        before: Option<Shape>,
+        after: Option<Shape>,
     },
     /// Replace `removed` at byte offset `at` of a page's markdown source with `inserted`.
     /// Typing is an insertion (`removed` empty); deleting is a removal (`inserted` empty).
@@ -84,6 +92,7 @@ impl Op {
         match self {
             Self::InsertStroke { page, .. }
             | Self::DeleteStroke { page, .. }
+            | Self::EditShape { page, .. }
             | Self::ReplaceText { page, .. }
             | Self::SetContainer { page, .. }
             | Self::SetObjects { page, .. }
@@ -187,6 +196,17 @@ impl Op {
                 index: *index,
                 stroke: stroke.clone(),
             },
+            Op::EditShape {
+                page,
+                index,
+                before,
+                after,
+            } => Op::EditShape {
+                page: page.clone(),
+                index: *index,
+                before: after.clone(),
+                after: before.clone(),
+            },
             Op::ReplaceText {
                 page,
                 at,
@@ -268,6 +288,7 @@ impl Op {
         match self {
             Op::InsertStroke { page, .. }
             | Op::DeleteStroke { page, .. }
+            | Op::EditShape { page, .. }
             | Op::ReplaceText { page, .. }
             | Op::SetContainer { page, .. }
             | Op::SetObjects { page, .. }
@@ -287,6 +308,16 @@ impl Op {
         match self {
             Op::InsertStroke { page, stroke, .. } | Op::DeleteStroke { page, stroke, .. } => {
                 BASE + page.len() + stroke.id.len() + stroke.points.len() * size_of::<InkPoint>()
+            }
+            Op::EditShape {
+                page,
+                before,
+                after,
+                ..
+            } => {
+                let one =
+                    |s: &Option<Shape>| s.as_ref().map_or(0, |s| size_of::<Shape>() + s.id.len());
+                BASE + page.len() + one(before) + one(after)
             }
             Op::ReplaceText {
                 page,
@@ -331,6 +362,7 @@ impl Op {
             // Structure changes are not page text.
             if let Op::InsertStroke { page, .. }
             | Op::DeleteStroke { page, .. }
+            | Op::EditShape { page, .. }
             | Op::ReplaceText { page, .. }
             | Op::SetContainer { page, .. }
             | Op::SetObjects { page, .. }
@@ -379,6 +411,12 @@ impl Op {
                 }
                 true
             }
+            Op::EditShape {
+                page,
+                index,
+                before,
+                after,
+            } => session.apply_shape_edit(page, *index, before.as_ref(), after.as_ref()),
             Op::ReplaceText {
                 page,
                 at,

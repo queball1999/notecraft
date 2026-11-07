@@ -171,6 +171,7 @@ impl Session {
         rekey_keys(&mut self.page_styles, &map);
         rekey_keys(&mut self.page_notices, &map);
         rekey_keys(&mut self.ink.layers, &map);
+        rekey_keys(&mut self.ink.shapes, &map);
         rekey_keys(&mut self.containers, &map);
         rekey_keys(&mut self.objects, &map);
         if let Some((page, _)) = self.text_cursor.as_mut() {

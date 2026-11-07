@@ -5,8 +5,8 @@
 //! and the canvas block); the canvas block is read once on load and its strokes go into the
 //! page's ink layer. There is one save path, [`Session::save_page`] in `saving.rs`: it asks
 //! this module for the text the file should hold ([`Session::file_text`], the page text with
-//! the strokes written into the canvas block by `notecraft_storage::write_ink`, changing only
-//! the `"ink"` value), checks the file on disk, and writes it atomically. A `.md` page that
+//! the strokes, shapes, and positions written into the canvas block by
+//! `notecraft_storage::write_canvas_full`, changing only the values that changed), checks the file on disk, and writes it atomically. A `.md` page that
 //! has strokes is promoted: the file is written as `.notecraft` and the `.md` file removed,
 //! and everything the session keeps for the page follows the new id.
 
@@ -19,7 +19,7 @@ use notecraft_model::SectionNode;
 use notecraft_model::{Container, ObjectKind, PlacedObject};
 use notecraft_storage::{
     change_page_kind, keep_snapshot_before_convert, keep_unreadable_copy, read_canvas,
-    repair_canvas, strip_canvas_block, write_canvas_all, CanvasContainer, PageKind,
+    repair_canvas, strip_canvas_block, write_canvas_full, CanvasContainer, PageKind,
 };
 
 use super::saving::{hash_text, SaveOutcome};
@@ -155,6 +155,7 @@ impl Session {
             })
             .collect();
         self.put_objects(page_id, objects);
+        self.put_shapes(page_id, read.shapes);
         if read.strokes.is_empty() {
             self.ink_mut().layers.remove(page_id);
         } else {
@@ -177,14 +178,19 @@ impl Session {
         let strokes = self.ink().layer(page_id).map_or(&[][..], InkLayer::strokes);
         let positions = self.canvas_positions(page_id);
         let objects = self.live_objects(page_id);
+        let shapes = self
+            .ink()
+            .shape_layer(page_id)
+            .map_or(&[][..], |layer| layer.shapes());
         if kind == PageKind::Markdown
             && strokes.is_empty()
             && positions.is_empty()
             && objects.is_empty()
+            && shapes.is_empty()
         {
             return Some(Ok(text.to_owned()));
         }
-        Some(write_canvas_all(text, strokes, &positions, &objects).map_err(|_| ()))
+        Some(write_canvas_full(text, strokes, &positions, &objects, shapes).map_err(|_| ()))
     }
 
     /// The positioned containers of `page_id` as the canvas block stores them.
@@ -209,7 +215,11 @@ impl Session {
         self.kind_of_page(page_id) == Some(PageKind::Markdown)
             && (self.ink().layer(page_id).is_some_and(|l| !l.is_empty())
                 || !self.canvas_positions(page_id).is_empty()
-                || !self.live_objects(page_id).is_empty())
+                || !self.live_objects(page_id).is_empty()
+                || self
+                    .ink()
+                    .shape_layer(page_id)
+                    .is_some_and(|l| !l.is_empty()))
     }
 
     /// True when the page shown is a `.notecraft` page whose canvas block did not parse and a
@@ -349,6 +359,7 @@ impl Session {
                 self.saving.journal_clean.push(old_path);
                 self.rekey_page(&page_id, &new_id);
                 self.ink_mut().layers.remove(&new_id);
+                self.ink_mut().shapes.remove(&new_id);
                 self.containers.remove(&new_id);
                 self.objects.remove(&new_id);
                 self.saving
@@ -420,6 +431,9 @@ impl Session {
         }
         if let Some(value) = self.ink.layers.remove(old) {
             self.ink.layers.insert(new.to_owned(), value);
+        }
+        if let Some(value) = self.ink.shapes.remove(old) {
+            self.ink.shapes.insert(new.to_owned(), value);
         }
         if let Some(value) = self.containers.remove(old) {
             self.containers.insert(new.to_owned(), value);

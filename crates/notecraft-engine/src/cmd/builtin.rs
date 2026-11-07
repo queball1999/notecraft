@@ -4,6 +4,7 @@
 
 use super::page;
 use super::search;
+use super::shape;
 use super::{
     attach, canvas, draw, edit, equation, file, find, format, ids, layout, links, nav, stamp,
     structure, tag_summary, tags, text, theme, ArgKind, ArgSpec, CommandId, CommandSpec, Handler,
@@ -461,16 +462,131 @@ const PEN_WIDTH_ARGS: &[ArgSpec] = &[ArgSpec::required(
     ArgKind::Number,
     "Stroke width in points.",
 )];
-const STROKE_ARGS: &[ArgSpec] = &[ArgSpec::required(
-    "points",
-    ArgKind::Array,
-    "The stroke's points in page units, each [x, y] or [x, y, pressure] with pressure 0 to 1.",
-)];
+const STROKE_ARGS: &[ArgSpec] = &[
+    ArgSpec::required(
+        "points",
+        ArgKind::Array,
+        "The stroke's points in page units, each [x, y] or [x, y, pressure] with pressure 0 to 1.",
+    ),
+    ArgSpec::optional(
+        "snap",
+        ArgKind::Number,
+        "How near the ruler's edge (page units) the stroke must start to be laid along it; used only while the ruler is shown (default 8).",
+    ),
+];
 const SHAPE_ARGS: &[ArgSpec] = &[ArgSpec::required(
     "kind",
     ArgKind::String,
-    "Shape kind, for example line, arrow, rectangle, or ellipse.",
+    "Shape preset: line, arrow, double_arrow, rectangle, rounded_rectangle, ellipse, triangle, right_triangle, diamond, pentagon, hexagon, parallelogram, trapezoid, star, cloud, or axes.",
 )];
+const SHAPE_ID_ARG: ArgSpec = ArgSpec::optional(
+    "id",
+    ArgKind::String,
+    "The shape id; the selected shape when left out.",
+);
+const SHAPE_INSERT_ARGS: &[ArgSpec] = &[
+    ArgSpec::required(
+        "x",
+        ArgKind::Number,
+        "Page x of the box's top-left corner (a line's start).",
+    ),
+    ArgSpec::required(
+        "y",
+        ArgKind::Number,
+        "Page y of the box's top-left corner (a line's start).",
+    ),
+    ArgSpec::required(
+        "w",
+        ArgKind::Number,
+        "Width of the box; negative for a line that runs left.",
+    ),
+    ArgSpec::required(
+        "h",
+        ArgKind::Number,
+        "Height of the box; negative for a line that runs up.",
+    ),
+    ArgSpec::optional(
+        "kind",
+        ArgKind::String,
+        "Shape preset; the one the shape tool has when left out.",
+    ),
+    ArgSpec::optional(
+        "rot",
+        ArgKind::Number,
+        "Degrees clockwise about the center (default 0).",
+    ),
+    ArgSpec::optional(
+        "stroke",
+        ArgKind::String,
+        "Outline color, #RRGGBB or #RRGGBBAA (default the pen color).",
+    ),
+    ArgSpec::optional(
+        "width",
+        ArgKind::Number,
+        "Outline width in points (default the pen width).",
+    ),
+    ArgSpec::optional(
+        "fill",
+        ArgKind::String,
+        "Fill color, or none (default none).",
+    ),
+    ArgSpec::optional(
+        "id",
+        ArgKind::String,
+        "The id for the new shape (default the next free one).",
+    ),
+];
+const SHAPE_MOVE_ARGS: &[ArgSpec] = &[
+    ArgSpec::required("dx", ArgKind::Number, "Page units to move right."),
+    ArgSpec::required("dy", ArgKind::Number, "Page units to move down."),
+    SHAPE_ID_ARG,
+];
+const SHAPE_RESIZE_ARGS: &[ArgSpec] = &[
+    ArgSpec::required(
+        "x",
+        ArgKind::Number,
+        "Page x of the box's top-left corner (a line's start).",
+    ),
+    ArgSpec::required(
+        "y",
+        ArgKind::Number,
+        "Page y of the box's top-left corner (a line's start).",
+    ),
+    ArgSpec::required("w", ArgKind::Number, "Width of the box."),
+    ArgSpec::required("h", ArgKind::Number, "Height of the box."),
+    ArgSpec::optional(
+        "rot",
+        ArgKind::Number,
+        "Degrees clockwise; unchanged when left out.",
+    ),
+    SHAPE_ID_ARG,
+];
+const SHAPE_ROTATE_ARGS: &[ArgSpec] = &[
+    ArgSpec::required("degrees", ArgKind::Number, "Degrees to turn clockwise."),
+    SHAPE_ID_ARG,
+];
+const SHAPE_ONLY_ID_ARGS: &[ArgSpec] = &[SHAPE_ID_ARG];
+const SHAPE_STYLE_ARGS: &[ArgSpec] = &[
+    ArgSpec::optional(
+        "stroke",
+        ArgKind::String,
+        "Outline color, #RRGGBB or #RRGGBBAA.",
+    ),
+    ArgSpec::optional("width", ArgKind::Number, "Outline width in points."),
+    ArgSpec::optional("fill", ArgKind::String, "Fill color, or none."),
+    SHAPE_ID_ARG,
+];
+const RULER_ARGS: &[ArgSpec] = &[
+    ArgSpec::optional(
+        "enabled",
+        ArgKind::Bool,
+        "Show or hide the ruler; toggled when left out.",
+    ),
+    ArgSpec::optional("x", ArgKind::Number, "Page x of the ruler's center."),
+    ArgSpec::optional("y", ArgKind::Number, "Page y of the ruler's center."),
+    ArgSpec::optional("angle", ArgKind::Number, "Degrees clockwise."),
+    ArgSpec::optional("length", ArgKind::Number, "Length in page units."),
+];
 const LINK_FOLLOW_ARGS: &[ArgSpec] = &[
     ArgSpec::required(
         "target",
@@ -1419,8 +1535,51 @@ pub(super) static SPECS: &[CommandSpec] = &[
         ids::DRAW_RULER,
         "Ruler",
         "Show or hide the ruler for drawing straight lines.",
-    ),
-    CommandSpec::new(ids::DRAW_SHAPE, "Shapes", "Draw a shape.").args(SHAPE_ARGS),
+    )
+    .args(RULER_ARGS)
+    .ready(),
+    CommandSpec::new(ids::DRAW_SHAPE, "Shapes", "Draw a shape.")
+        .args(SHAPE_ARGS)
+        .ready(),
+    CommandSpec::new(
+        ids::SHAPE_INSERT,
+        "Add Shape",
+        "Add a shape to the page in a box you give.",
+    )
+    .args(SHAPE_INSERT_ARGS)
+    .undoable()
+    .ready(),
+    CommandSpec::new(ids::SHAPE_MOVE, "Move Shape", "Move a shape on the page.")
+        .args(SHAPE_MOVE_ARGS)
+        .undoable()
+        .ready(),
+    CommandSpec::new(
+        ids::SHAPE_RESIZE,
+        "Resize Shape",
+        "Give a shape a new size and place.",
+    )
+    .args(SHAPE_RESIZE_ARGS)
+    .undoable()
+    .ready(),
+    CommandSpec::new(ids::SHAPE_ROTATE, "Rotate Shape", "Turn a shape.")
+        .args(SHAPE_ROTATE_ARGS)
+        .undoable()
+        .ready(),
+    CommandSpec::new(ids::SHAPE_DELETE, "Delete Shape", "Remove a shape from the page.")
+        .args(SHAPE_ONLY_ID_ARGS)
+        .undoable()
+        .ready(),
+    CommandSpec::new(
+        ids::SHAPE_SET_STYLE,
+        "Format Shape",
+        "Change the outline color, outline width, or fill of a shape; with no shape selected, of the next shapes drawn.",
+    )
+    .args(SHAPE_STYLE_ARGS)
+    .undoable()
+    .ready(),
+    CommandSpec::new(ids::SHAPE_SELECT, "Select Shape", "Select a shape on the page.")
+        .args(SHAPE_ONLY_ID_ARGS)
+        .ready(),
     CommandSpec::new(
         ids::DRAW_BRING_TO_FRONT,
         "Bring to Front",
@@ -2028,6 +2187,15 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (ids::DRAW_COLOR, draw::draw_color),
     (ids::DRAW_THICKNESS, draw::draw_thickness),
     (ids::INK_ADD_STROKE, draw::add_stroke),
+    (ids::DRAW_SHAPE, shape::draw_shape),
+    (ids::DRAW_RULER, shape::ruler),
+    (ids::SHAPE_INSERT, shape::insert),
+    (ids::SHAPE_MOVE, shape::move_shape),
+    (ids::SHAPE_RESIZE, shape::resize),
+    (ids::SHAPE_ROTATE, shape::rotate),
+    (ids::SHAPE_DELETE, shape::delete),
+    (ids::SHAPE_SET_STYLE, shape::set_style),
+    (ids::SHAPE_SELECT, shape::select),
     (ids::INSERT_PICTURE, attach::insert_picture),
     (ids::INSERT_EQUATION, equation::insert_equation),
     (ids::INSERT_FILE_ATTACHMENT, attach::insert_file),

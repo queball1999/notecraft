@@ -284,6 +284,20 @@ command_ids! {
     DRAW_RULER = "draw.ruler";
     /// Draw a shape.
     DRAW_SHAPE = "draw.shape";
+    /// Add a shape to the page.
+    SHAPE_INSERT = "shape.insert";
+    /// Move a shape.
+    SHAPE_MOVE = "shape.move";
+    /// Change the size of a shape.
+    SHAPE_RESIZE = "shape.resize";
+    /// Turn a shape.
+    SHAPE_ROTATE = "shape.rotate";
+    /// Remove a shape from the page.
+    SHAPE_DELETE = "shape.delete";
+    /// Change the outline color, outline width, or fill of a shape.
+    SHAPE_SET_STYLE = "shape.set_style";
+    /// Select a shape.
+    SHAPE_SELECT = "shape.select";
     /// Move the selection in front of all other objects.
     DRAW_BRING_TO_FRONT = "draw.bring_to_front";
     /// Move the selection one step forward.

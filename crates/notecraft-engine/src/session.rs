@@ -25,6 +25,7 @@ pub use saving::{ReadPurpose, ReadRequest, RecoveryItem, SaveOutcome, SaveState}
 mod attach;
 mod find;
 mod objects;
+mod shapes;
 
 pub use attach::{AttachKind, Attached, InlineEdit, InsertError};
 

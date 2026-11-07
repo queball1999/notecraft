@@ -17,6 +17,9 @@ use crate::ink::{
 use crate::session::Session;
 use crate::undo::Op;
 
+/// How near the ruler's edge a stroke starts to follow it, in page units, when the caller says
+/// nothing (the canvas sends its own, a few screen pixels).
+const DEFAULT_RULER_SNAP: f32 = 8.0;
 /// Widest eraser reach `ink.erase` takes, in page units.
 const MAX_ERASE_RADIUS: f32 = 1000.0;
 
@@ -572,6 +575,17 @@ pub(super) fn add_stroke(
     };
     if session.page_is_read_only(&page) {
         return Err(invalid(id, "the page is read-only".to_owned()));
+    }
+    // A stroke that starts at the edge of the ruler follows the edge (PR 3.1).
+    let (ruler, ruler_visible) = session.ink().ruler();
+    if ruler_visible {
+        let snap = args
+            .get("snap")
+            .and_then(Value::as_f64)
+            .map_or(DEFAULT_RULER_SNAP, |n| n as f32);
+        if let Some(straight) = ruler.snap_stroke(&points, snap) {
+            points = straight;
+        }
     }
     // The highlighter's strokes are marked as such; anything else is drawn with the pen.
     let (tool, style) = if session.ink().tool() == DrawTool::Highlighter {

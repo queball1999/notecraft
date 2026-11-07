@@ -27,6 +27,9 @@ mod nav;
 mod page;
 mod registry;
 mod search;
+mod shape;
+#[cfg(test)]
+mod shape_tests;
 pub mod shortcuts;
 mod stamp;
 pub(crate) mod structure;

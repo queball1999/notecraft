@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use notecraft_canvas::ink::InkLayer;
-use notecraft_core::{InkColor, InkTexture};
+use notecraft_canvas::ruler::Ruler;
+use notecraft_canvas::shape::ShapeLayer;
+use notecraft_core::{InkColor, InkTexture, ShapeKind};
 
 /// Page units per point: the page is 96 per inch, a point is 1/72 inch.
 pub const PAGE_UNITS_PER_POINT: f32 = 96.0 / 72.0;
@@ -26,6 +28,8 @@ pub enum DrawTool {
     Highlighter,
     /// Erasing; [`EraserMode`] says whole strokes or parts of them.
     Eraser,
+    /// Dragging draws the shape of [`InkState::shape_kind`].
+    Shape,
 }
 
 impl DrawTool {
@@ -35,6 +39,7 @@ impl DrawTool {
             Self::Pen => "pen",
             Self::Highlighter => "highlighter",
             Self::Eraser => "eraser",
+            Self::Shape => "shape",
         }
     }
 }
@@ -274,6 +279,19 @@ pub fn default_pen_tools() -> Vec<PenTool> {
     ]
 }
 
+/// What a new shape gets besides the pen: each part, when set, replaces what the pen would
+/// give. Set by `shape.set_style` while no shape is selected (the Draw tab's Shape Fill, Shape
+/// Outline, and Shape Weight).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ShapeStyle {
+    /// Outline color; `None` is the pen's color.
+    pub stroke: Option<InkColor>,
+    /// Outline width in points; `None` is the pen's width.
+    pub width_pt: Option<f32>,
+    /// Fill; `None` is no fill.
+    pub fill: Option<InkColor>,
+}
+
 /// Everything ink in the session. Layers are shared copies (`Arc`) so the command guard's
 /// snapshot of the session stays cheap for commands that do not touch ink.
 #[derive(Clone, Debug, PartialEq)]
@@ -289,6 +307,18 @@ pub struct InkState {
     pub(crate) tools: Vec<PenTool>,
     /// The entry of `tools` in use, while the pen or highlighter is that entry's.
     pub(crate) selected: Option<usize>,
+    /// Shapes by page id (PR 3.1).
+    pub(crate) shapes: BTreeMap<String, Arc<ShapeLayer>>,
+    /// The preset `draw.shape` picked, which dragging draws while the tool is the shape tool.
+    pub(crate) shape_kind: ShapeKind,
+    /// What new shapes get besides the pen's color and width.
+    pub(crate) shape_style: ShapeStyle,
+    /// The id of the selected shape on the page shown (it is ignored when no such shape is
+    /// there, so undo can never leave it dangling).
+    pub(crate) selected_shape: Option<String>,
+    /// The ruler: a view aid, not part of the page and never saved.
+    pub(crate) ruler: Ruler,
+    pub(crate) ruler_visible: bool,
 }
 
 impl Default for InkState {
@@ -302,6 +332,12 @@ impl Default for InkState {
             layers: BTreeMap::new(),
             tools: default_pen_tools(),
             selected: None,
+            shapes: BTreeMap::new(),
+            shape_kind: ShapeKind::default(),
+            shape_style: ShapeStyle::default(),
+            selected_shape: None,
+            ruler: Ruler::default(),
+            ruler_visible: false,
         }
     }
 }
@@ -384,5 +420,31 @@ impl InkState {
     /// The strokes of page `page`, if it has any.
     pub fn layer(&self, page: &str) -> Option<&InkLayer> {
         self.layers.get(page).map(Arc::as_ref)
+    }
+
+    /// The shapes of page `page`, if it has any.
+    pub fn shape_layer(&self, page: &str) -> Option<&ShapeLayer> {
+        self.shapes.get(page).map(Arc::as_ref)
+    }
+
+    /// The preset the shape tool draws.
+    pub fn shape_kind(&self) -> ShapeKind {
+        self.shape_kind
+    }
+
+    /// What new shapes get besides the pen's color and width.
+    pub fn shape_style(&self) -> ShapeStyle {
+        self.shape_style
+    }
+
+    /// The id of the shape selected on the page shown (it may no longer exist; ask the session
+    /// for [`crate::Session::selected_shape`] to know).
+    pub fn selected_shape_id(&self) -> Option<&str> {
+        self.selected_shape.as_deref()
+    }
+
+    /// The ruler, and whether it is shown.
+    pub fn ruler(&self) -> (Ruler, bool) {
+        (self.ruler, self.ruler_visible)
     }
 }
