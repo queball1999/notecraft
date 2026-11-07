@@ -1,0 +1,247 @@
+//! The display list: what a laid-out page draws, in page units (1/96 inch, y down). Layout
+//! fills it, pagination cuts it into tiles, and the writer turns each tile into a PDF page.
+
+use std::sync::Arc;
+
+/// An RGB color.
+pub type Rgb = [u8; 3];
+
+/// The colors of a printed page. Printing always uses light paper.
+pub mod palette {
+    use super::Rgb;
+
+    pub const TEXT: Rgb = [0x1F, 0x1F, 0x1F];
+    pub const MUTED: Rgb = [0x6B, 0x6B, 0x6B];
+    pub const BORDER: Rgb = [0xBF, 0xBF, 0xBF];
+    pub const ACCENT: Rgb = [0x1B, 0x5F, 0xAA];
+    pub const PAPER: Rgb = [0xFF, 0xFF, 0xFF];
+    pub const RULE: Rgb = [0xC8, 0xD4, 0xE3];
+    pub const MARGIN_LINE: Rgb = [0xE0, 0x9A, 0x9A];
+}
+
+/// `a` with `t` (0 to 1) of `b` mixed in.
+pub fn mix(a: Rgb, b: Rgb, t: f32) -> Rgb {
+    let m = |x: u8, y: u8| {
+        (f32::from(x) * (1.0 - t) + f32::from(y) * t)
+            .round()
+            .clamp(0.0, 255.0) as u8
+    };
+    [m(a[0], b[0]), m(a[1], b[1]), m(a[2], b[2])]
+}
+
+/// `0xRRGGBB` as a color.
+pub fn rgb(value: u32) -> Rgb {
+    [
+        ((value >> 16) & 0xFF) as u8,
+        ((value >> 8) & 0xFF) as u8,
+        (value & 0xFF) as u8,
+    ]
+}
+
+/// A rectangle in page units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rect {
+    pub x0: f32,
+    pub y0: f32,
+    pub x1: f32,
+    pub y1: f32,
+}
+
+impl Rect {
+    pub fn new(x0: f32, y0: f32, x1: f32, y1: f32) -> Self {
+        Self { x0, y0, x1, y1 }
+    }
+
+    pub fn from_size(x: f32, y: f32, w: f32, h: f32) -> Self {
+        Self::new(x, y, x + w, y + h)
+    }
+
+    pub fn width(&self) -> f32 {
+        self.x1 - self.x0
+    }
+
+    pub fn height(&self) -> f32 {
+        self.y1 - self.y0
+    }
+
+    pub fn union(self, other: Self) -> Self {
+        Self::new(
+            self.x0.min(other.x0),
+            self.y0.min(other.y0),
+            self.x1.max(other.x1),
+            self.y1.max(other.y1),
+        )
+    }
+}
+
+/// One glyph of a text run.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlacedGlyph {
+    pub id: u32,
+    /// Advance in em.
+    pub advance: f32,
+    /// The bytes of the run's text this glyph stands for.
+    pub range: std::ops::Range<usize>,
+}
+
+/// A run of text in one face and style, on one baseline.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextRun {
+    /// Left end of the first glyph.
+    pub x: f32,
+    pub baseline: f32,
+    pub size: f32,
+    pub face: usize,
+    pub color: Rgb,
+    pub synth_bold: bool,
+    pub synth_italic: bool,
+    pub text: String,
+    pub glyphs: Vec<PlacedGlyph>,
+    /// The line box the run sits in, for the bounds and the cut search.
+    pub top: f32,
+    pub bottom: f32,
+}
+
+impl TextRun {
+    pub fn width(&self) -> f32 {
+        self.glyphs.iter().map(|g| g.advance).sum::<f32>() * self.size
+    }
+}
+
+/// Where a link goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LinkTarget {
+    /// A web address or mail address.
+    Uri(String),
+    /// A page of the same export, by id; the link jumps to its first PDF page.
+    Page(String),
+}
+
+/// A picture ready to draw.
+#[derive(Clone, Debug)]
+pub struct Bitmap {
+    pub width: u32,
+    pub height: u32,
+    /// `width * height` pixels, four bytes each, not premultiplied.
+    pub rgba: Arc<Vec<u8>>,
+}
+
+/// A drawing item.
+#[derive(Clone, Debug)]
+pub enum Item {
+    Text(TextRun),
+    Fill {
+        rect: Rect,
+        color: Rgb,
+    },
+    /// A rectangle outline, drawn inside `rect`.
+    Frame {
+        rect: Rect,
+        color: Rgb,
+        width: f32,
+        radius: f32,
+    },
+    /// A rounded filled rectangle.
+    RoundFill {
+        rect: Rect,
+        color: Rgb,
+        radius: f32,
+    },
+    Line {
+        from: (f32, f32),
+        to: (f32, f32),
+        color: Rgb,
+        width: f32,
+    },
+    Disc {
+        center: (f32, f32),
+        radius: f32,
+        color: Rgb,
+    },
+    /// A polygon or polyline.
+    Poly {
+        points: Vec<(f32, f32)>,
+        closed: bool,
+        fill: Option<Rgb>,
+        stroke: Option<(Rgb, f32)>,
+    },
+    Image {
+        rect: Rect,
+        bitmap: Bitmap,
+    },
+    Link {
+        rect: Rect,
+        target: LinkTarget,
+    },
+}
+
+impl Item {
+    /// The box the item covers, for the bounds and for choosing the tiles it appears in.
+    pub fn bounds(&self) -> Rect {
+        match self {
+            Self::Text(run) => Rect::new(run.x, run.top, run.x + run.width(), run.bottom),
+            Self::Fill { rect, .. }
+            | Self::Frame { rect, .. }
+            | Self::RoundFill { rect, .. }
+            | Self::Image { rect, .. }
+            | Self::Link { rect, .. } => *rect,
+            Self::Line {
+                from, to, width, ..
+            } => {
+                let h = width / 2.0;
+                Rect::new(
+                    from.0.min(to.0) - h,
+                    from.1.min(to.1) - h,
+                    from.0.max(to.0) + h,
+                    from.1.max(to.1) + h,
+                )
+            }
+            Self::Disc { center, radius, .. } => Rect::new(
+                center.0 - radius,
+                center.1 - radius,
+                center.0 + radius,
+                center.1 + radius,
+            ),
+            Self::Poly { points, .. } => {
+                let mut it = points.iter();
+                let Some(first) = it.next() else {
+                    return Rect::new(0.0, 0.0, 0.0, 0.0);
+                };
+                it.fold(Rect::new(first.0, first.1, first.0, first.1), |r, p| {
+                    r.union(Rect::new(p.0, p.1, p.0, p.1))
+                })
+            }
+        }
+    }
+}
+
+/// One ink stroke ready to draw: a filled shape.
+#[derive(Clone, Debug)]
+pub struct InkShape {
+    /// Triangles, three points each, all wound the same way.
+    pub triangles: Vec<[(f32, f32); 3]>,
+    pub color: Rgb,
+    /// 0 to 1.
+    pub opacity: f32,
+    /// Drawn with the multiply blend mode.
+    pub highlighter: bool,
+    pub bounds: Rect,
+}
+
+/// A page laid out in page units.
+#[derive(Clone, Debug, Default)]
+pub struct Laid {
+    pub items: Vec<Item>,
+    pub ink: Vec<InkShape>,
+    /// The vertical extent of every line of text, for finding places to cut.
+    pub text_bands: Vec<(f32, f32)>,
+}
+
+impl Laid {
+    /// The box around everything, or `None` for an empty page.
+    pub fn bounds(&self) -> Option<Rect> {
+        let items = self.items.iter().map(Item::bounds);
+        let ink = self.ink.iter().map(|s| s.bounds);
+        items.chain(ink).reduce(Rect::union)
+    }
+}

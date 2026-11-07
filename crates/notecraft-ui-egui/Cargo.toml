@@ -29,3 +29,4 @@ egui_kittest.workspace = true
 egui-wgpu = { workspace = true, features = ["default"] }
 tempfile.workspace = true
 image.workspace = true
+lopdf.workspace = true

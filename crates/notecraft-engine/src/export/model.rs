@@ -1,0 +1,160 @@
+//! The inputs and outputs of the PDF export (docs/printing.md sections 3 and 4).
+//!
+//! [`PdfPage`] is one page as plain data, so the same function serves File > Export, Print,
+//! and the command line without a window. The session builds pages with
+//! `Session::pdf_pages`; tests build them by hand.
+
+use notecraft_canvas::picture::Picture;
+use notecraft_canvas::PaperSize;
+use notecraft_core::Stroke;
+use notecraft_markdown::{LinkIndex, TagSet};
+use notecraft_model::{Container, PlacedObject};
+
+use super::fonts::PdfFonts;
+use crate::view::PageStyle;
+
+/// Page orientation of the paper.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Orientation {
+    #[default]
+    Portrait,
+    Landscape,
+}
+
+/// How the canvas is scaled onto the paper.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Fit {
+    /// Shrink the page so its width fits the paper; never enlarge (the default).
+    #[default]
+    Width,
+    /// 100 percent: 96 canvas units are one inch.
+    Actual,
+    /// A fixed scale in percent (10 to 400).
+    Percent(f32),
+}
+
+/// What the export draws and how.
+#[derive(Clone, Debug)]
+pub struct PdfOptions {
+    /// Paper size; `None` uses each page's own style, and an automatic size is Letter.
+    pub paper: Option<PaperSize>,
+    pub orientation: Orientation,
+    pub fit: Fit,
+    /// The page title, its line, and the date (on by default).
+    pub include_title: bool,
+    /// The page's rule lines or grid behind the content (off by default).
+    pub paper_lines: bool,
+    /// The page's background color (off by default).
+    pub page_color: bool,
+    /// "Page n of m" in the footer (on by default).
+    pub footer: bool,
+}
+
+impl Default for PdfOptions {
+    fn default() -> Self {
+        Self {
+            paper: None,
+            orientation: Orientation::Portrait,
+            fit: Fit::Width,
+            include_title: true,
+            paper_lines: false,
+            page_color: false,
+            footer: true,
+        }
+    }
+}
+
+/// One page to export.
+#[derive(Clone, Debug, Default)]
+pub struct PdfPage {
+    /// The page id, unique in the export.
+    pub id: String,
+    /// The page's path from its notebook folder, the place its links resolve from. Empty when
+    /// the page has none (links then resolve from the notebook root).
+    pub path: String,
+    /// The title shown at the top.
+    pub title: String,
+    /// When the page was created, as written in its frontmatter (RFC 3339), if known.
+    pub created: Option<String>,
+    /// The markdown of the page without its canvas block (frontmatter included).
+    pub text: String,
+    /// The geometry of the containers that have a place of their own.
+    pub containers: Vec<Container>,
+    /// Pictures and files with a place of their own.
+    pub objects: Vec<PlacedObject>,
+    /// Ink, in paint order.
+    pub strokes: Vec<Stroke>,
+    pub style: PageStyle,
+}
+
+/// Where the export gets pictures. A picture that cannot be had is drawn as a labeled box.
+pub trait PictureSource {
+    /// The decoded picture for `link` as written on page `page_id`, or a short plain reason.
+    fn picture(&self, page_id: &str, link: &str) -> Result<Picture, String>;
+}
+
+/// A picture source with no pictures: every picture is a labeled box.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoPictures;
+
+impl PictureSource for NoPictures {
+    fn picture(&self, _page_id: &str, _link: &str) -> Result<Picture, String> {
+        Err("pictures are not available".to_owned())
+    }
+}
+
+/// Everything an export needs.
+pub struct PdfInput<'a> {
+    pub pages: &'a [PdfPage],
+    pub tags: &'a TagSet,
+    /// The pages page links resolve against; with `None` no page link becomes an annotation.
+    pub links: Option<&'a LinkIndex>,
+    pub pictures: &'a dyn PictureSource,
+    pub fonts: &'a PdfFonts,
+    pub options: &'a PdfOptions,
+    /// The document title in the PDF properties.
+    pub title: &'a str,
+}
+
+/// Where a page was cut.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tile {
+    /// Index into `PdfInput::pages`.
+    pub page: usize,
+    /// Top and bottom of this PDF page's slice of the canvas, in page units.
+    pub top: f32,
+    pub bottom: f32,
+}
+
+/// The finished PDF.
+#[derive(Clone, Debug)]
+pub struct PdfOutput {
+    pub bytes: Vec<u8>,
+    /// Number of PDF pages.
+    pub page_count: usize,
+    /// One entry per PDF page, in order.
+    pub tiles: Vec<Tile>,
+}
+
+/// Why an export did not produce a PDF.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PdfError {
+    /// There is nothing to export.
+    NoPages,
+    /// The fonts given cannot draw text.
+    NoFont,
+    /// The PDF writer failed; the text is a short reason.
+    Write(String),
+}
+
+impl std::fmt::Display for PdfError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoPages => f.write_str("there is no page to export"),
+            Self::NoFont => f.write_str("no usable font was found for the PDF"),
+            Self::Write(why) => write!(f, "the PDF could not be written: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for PdfError {}

@@ -1,0 +1,100 @@
+//! PDF export (docs/printing.md, build_plan/05 PR 3.6): pages and sections to PDF bytes with no
+//! window and no UI crate.
+//!
+//! [`export_pdf`] is a plain function from pages ([`PdfPage`]) and options to bytes. File >
+//! Export (`file.export_pdf`) calls it, and so will printing and `notecraft-cli render`.
+//!
+//! ```text
+//! PdfPage  -> layout (display list in page units) -> paginate (tiles) -> write (krilla) -> bytes
+//! ```
+//!
+//! The writer is [`krilla`](https://crates.io/crates/krilla) (MIT OR Apache-2.0, pure Rust,
+//! builds for wasm32); docs/architecture.md section 13 records the evaluation. Text is real
+//! text in embedded font subsets, ink is variable-width filled paths, the highlighter uses the
+//! multiply blend mode, and page links and URLs are link annotations.
+
+mod display;
+mod fonts;
+mod ink;
+mod layout;
+mod model;
+mod paginate;
+mod tags;
+mod text;
+mod write;
+
+use std::collections::HashSet;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+pub use fonts::{FontSource, PdfFonts};
+pub use model::{
+    Fit, NoPictures, Orientation, PdfError, PdfInput, PdfOptions, PdfOutput, PdfPage,
+    PictureSource, Tile,
+};
+pub use paginate::{cut as cut_points, POINTS_PER_UNIT};
+
+/// Write `input.pages` to one PDF, each page cut into as many PDF pages as it needs.
+///
+/// Never panics: a failure inside the writer comes back as [`PdfError::Write`].
+pub fn export_pdf(input: &PdfInput<'_>) -> Result<PdfOutput, PdfError> {
+    if input.pages.is_empty() {
+        return Err(PdfError::NoPages);
+    }
+    catch_unwind(AssertUnwindSafe(|| build(input))).unwrap_or_else(|_| {
+        Err(PdfError::Write(
+            "an internal error stopped the export".to_owned(),
+        ))
+    })
+}
+
+fn build(input: &PdfInput<'_>) -> Result<PdfOutput, PdfError> {
+    let mut faces = fonts::FaceSet::new(input.fonts).ok_or(PdfError::NoFont)?;
+    let export_pages: HashSet<String> = input.pages.iter().map(|p| p.id.clone()).collect();
+    let env = layout::Env {
+        tags: input.tags,
+        links: input.links,
+        pictures: input.pictures,
+        export_pages: &export_pages,
+        options: input.options,
+    };
+    let mut planned = Vec::with_capacity(input.pages.len());
+    let mut tiles = Vec::new();
+    let mut first = 0usize;
+    for (index, page) in input.pages.iter().enumerate() {
+        let laid = layout::lay_page(&env, &mut faces, page);
+        let paper = layout::paper_for(input.options, page);
+        let bounds = paginate::bounds(&laid);
+        let geometry = paginate::geometry(bounds, paper, input.options);
+        let cuts = paginate::cut(
+            bounds.y0,
+            bounds.y1,
+            geometry.tile_height(),
+            &laid.text_bands,
+        );
+        for (top, bottom) in &cuts {
+            tiles.push(Tile {
+                page: index,
+                top: *top,
+                bottom: *bottom,
+            });
+        }
+        let count = cuts.len();
+        planned.push(write::Planned {
+            id: page.id.clone(),
+            laid,
+            geometry,
+            tiles: cuts,
+            style: page.style,
+            first,
+        });
+        first += count;
+    }
+    let (bytes, page_count) =
+        write::write_document(&planned, &mut faces, input.options, input.title)?;
+    Ok(PdfOutput {
+        bytes,
+        page_count,
+        tiles,
+    })
+}
+
