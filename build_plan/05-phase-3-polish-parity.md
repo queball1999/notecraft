@@ -1,6 +1,6 @@
 # Phase 3: polish and parity
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-05. Change: release numbering stays on 0.0.x until the plan is complete (v0.1.0; maintainer decision); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: Phase 3 estimate 664-1,126 hours with OneNote import; OneNote import of every OneNote file type (`.one`, `.onex`, `.onetoc2`, `.onepkg`) moved into Phase 3 with full fidelity (PR 3.16, 3.17; maintainer decision, 2026-10-16); Ink Replay scheduled in PR 3.2 (maintainer decision, 2026-10-15); Phase 3 estimate 404-686 hours.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-07. Change: PR 3.16 design doc drafted (docs/onenote-import.md); earlier: release numbering stays on 0.0.x until the plan is complete (v0.1.0; maintainer decision); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: Phase 3 estimate 664-1,126 hours with OneNote import; OneNote import of every OneNote file type (`.one`, `.onex`, `.onetoc2`, `.onepkg`) moved into Phase 3 with full fidelity (PR 3.16, 3.17; maintainer decision, 2026-10-16); Ink Replay scheduled in PR 3.2 (maintainer decision, 2026-10-15); Phase 3 estimate 404-686 hours.
 
 
 Goal: close the gap to OneNote for everyday use. Shapes, ink to shape, selection tools, table editing, spell check, trash and page versions, templates, print and PDF, HTML export, copy link to page, new window, Quick Access Toolbar, touch, localization plumbing, performance, and import of OneNote's own files (`.one`, `.onex`, `.onetoc2`, `.onepkg`). Ends with the v0.0.4 beta.
@@ -303,6 +303,8 @@ Steps:
 - Lenient and bounded: caps on input size, object count, reference depth, and string length; every failure is an error value with a byte offset, never a panic. Unknown properties become warnings for the import report.
 - Detect and report what this PR cannot read: OneNote 2007 sections (OneNote itself asks to upgrade those) and password-protected sections (PR 4.3).
 - Fuzz every entry point with the targets set up in PR 1.14.
+
+Notes (design drafted): docs/onenote-import.md (2026-11-07) holds the design for review: file types and how each is identified, reader layers and limits, the mapping table PR 3.17 implements, the corpus the maintainer builds, and 10 open questions (ink via [MS-ISF], `.onex`, recycle bin, and others). Spec section numbers not seen during drafting are marked for a verification pass before code. No code yet.
 
 Commits (after design approval):
 
