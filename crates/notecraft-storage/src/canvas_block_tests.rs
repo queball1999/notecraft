@@ -487,3 +487,239 @@ fn a_textured_stroke_and_a_placed_picture_share_one_block() {
         out
     );
 }
+
+fn shape(id: &str, kind: ShapeKind, x: f32, y: f32, w: f32, h: f32) -> Shape {
+    Shape {
+        id: id.to_owned(),
+        kind,
+        x,
+        y,
+        w,
+        h,
+        rot: 0.0,
+        stroke: InkColor::parse("#333333").unwrap(),
+        width: 1.5,
+        fill: None,
+    }
+}
+
+#[test]
+fn shapes_round_trip_with_minimal_diffs() {
+    let page = "Hi\n\nSome text.\n";
+    let mut star = shape("sh2", ShapeKind::Star, 300.0, 80.256, 90.0, 90.0);
+    star.rot = 30.0;
+    star.fill = InkColor::parse("#FFEE99");
+    let shapes = vec![
+        shape("sh1", ShapeKind::Arrow, 480.0, 140.0, -35.0, 12.5),
+        star,
+        shape("sh3", ShapeKind::Cloud, 10.0, 20.0, 200.0, 120.0),
+    ];
+    let out = write_canvas_full(page, &[], &[], &[], &shapes).unwrap();
+    assert!(out.starts_with(page));
+    let read = read_canvas(&out);
+    assert_eq!(read.problem, None);
+    assert_eq!(read.shapes.len(), 3);
+    assert_eq!(read.shapes[0].kind, ShapeKind::Arrow);
+    assert_eq!((read.shapes[0].w, read.shapes[0].h), (-35.0, 12.5));
+    assert_eq!(read.shapes[1].y, 80.26);
+    assert_eq!(read.shapes[1].rot, 30.0);
+    assert_eq!(read.shapes[1].fill, InkColor::parse("#FFEE99"));
+    assert_eq!(read.shapes[2].fill, None);
+    // Written again, nothing changes, byte for byte.
+    assert_eq!(
+        write_canvas_full(&out, &[], &[], &[], &read.shapes).unwrap(),
+        out
+    );
+    // Moving one shape changes only its own line.
+    let mut moved = read.shapes.clone();
+    moved[2].x = 99.0;
+    let out2 = write_canvas_full(&out, &[], &[], &[], &moved).unwrap();
+    let before: Vec<&str> = out.lines().collect();
+    let after: Vec<&str> = out2.lines().collect();
+    assert_eq!(before.len(), after.len());
+    let differing = before.iter().zip(&after).filter(|(a, b)| a != b).count();
+    assert_eq!(differing, 1);
+    assert_eq!(read_canvas(&out2).shapes[2].x, 99.0);
+    // The ink, container, and object writers keep the shapes they find.
+    let inked = write_ink(&out2, &[stroke("s1", &[(1.0, 1.0, 1.0)])]).unwrap();
+    assert_eq!(read_canvas(&inked).shapes.len(), 3);
+    let kept = write_canvas_all(&inked, &read_canvas(&inked).strokes, &[], &[]).unwrap();
+    assert_eq!(read_canvas(&kept).shapes.len(), 3);
+    // Removing every shape empties the list but keeps the block.
+    let none = write_canvas_full(&out2, &[], &[], &[], &[]).unwrap();
+    assert!(read_canvas(&none).shapes.is_empty());
+    assert!(find_canvas_block(&none).is_some());
+}
+
+#[test]
+fn a_shape_is_written_with_only_the_keys_it_needs() {
+    let out = write_canvas_full(
+        "",
+        &[],
+        &[],
+        &[],
+        &[shape("sh1", ShapeKind::Rectangle, 1.0, 2.0, 3.0, 4.0)],
+    )
+    .unwrap();
+    assert!(out.contains(
+        "{ \"id\": \"sh1\", \"kind\": \"rectangle\", \"x\": 1, \"y\": 2, \"w\": 3, \"h\": 4, \"stroke\": \"#333333\", \"width\": 1.5 }"
+    ));
+    assert!(!out.contains("\"rot\""));
+    assert!(!out.contains("\"fill\""));
+}
+
+#[test]
+fn a_page_with_only_a_shape_gets_a_block_and_a_page_without_any_stays_plain() {
+    assert_eq!(
+        write_canvas_full("Hi\n", &[], &[], &[], &[]).unwrap(),
+        "Hi\n"
+    );
+    let out = write_canvas_full(
+        "Hi\n",
+        &[],
+        &[],
+        &[],
+        &[shape("sh1", ShapeKind::Line, 0.0, 0.0, 10.0, 10.0)],
+    )
+    .unwrap();
+    assert!(find_canvas_block(&out).is_some());
+    assert_eq!(read_canvas(&out).shapes.len(), 1);
+}
+
+#[test]
+fn unknown_keys_and_spacing_survive_a_shape_change() {
+    let text = "x\n\n```notecraft-canvas\n{\n  \"format\": 1,\n  \"units\":   \"px96\",\n  \"z\": [\"sh1\"],\n  \"future\": { \"a\": [1, 2] }\n}\n```\n";
+    let out = write_canvas_full(
+        text,
+        &[],
+        &[],
+        &[],
+        &[shape("sh1", ShapeKind::Hexagon, 1.0, 2.0, 30.0, 40.0)],
+    )
+    .unwrap();
+    assert!(out.contains("\"units\":   \"px96\","));
+    assert!(out.contains("\"future\": { \"a\": [1, 2] }"));
+    assert!(out.contains("\"z\": [\"sh1\"],"));
+    assert_eq!(read_canvas(&out).shapes.len(), 1);
+}
+
+#[test]
+fn reading_shapes_is_lenient_and_bounded() {
+    let text = "```notecraft-canvas\n{\"format\":1,\"shapes\":[\
+        {\"id\":\"a\",\"kind\":\"ellipse\",\"x\":1,\"y\":2,\"w\":30,\"h\":40,\"stroke\":\"#102030\",\"future\":[1]},\
+        {\"id\":\"a\",\"kind\":\"Star\",\"x\":3,\"y\":4,\"w\":5,\"h\":6,\"fill\":\"#FF000080\"},\
+        {\"kind\":\"heart\",\"x\":1,\"y\":2,\"w\":3,\"h\":4},\
+        {\"kind\":7,\"x\":1,\"y\":2,\"w\":3,\"h\":4},\
+        {\"kind\":\"ellipse\",\"x\":\"no\",\"y\":2,\"w\":3,\"h\":4},\
+        {\"kind\":\"rectangle\",\"y\":2,\"w\":3,\"h\":4},\
+        {\"kind\":\"rectangle\",\"x\":1e99,\"y\":-1e99,\"w\":-50,\"h\":1e99,\"rot\":-90,\"width\":\"thick\",\"stroke\":\"red\",\"fill\":\"nope\"},\
+        {\"id\":\"l\",\"kind\":\"arrow\",\"from\":[10,20],\"to\":[40,5]},\
+        {\"kind\":\"rectangle\",\"from\":[10,20],\"to\":[40,5]},\
+        {\"kind\":\"line\",\"from\":[10],\"to\":\"x\"},\
+        7, \"x\", null, [1]],\
+        \"future\":1}\n```\n";
+    let read = read_canvas(text);
+    assert_eq!(read.problem, None);
+    let kinds: Vec<ShapeKind> = read.shapes.iter().map(|s| s.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            ShapeKind::Ellipse,
+            ShapeKind::Star,
+            ShapeKind::Rectangle,
+            ShapeKind::Arrow
+        ]
+    );
+    // A repeated id is made new; a color that is not one falls back or means no fill.
+    assert_eq!(read.shapes[0].id, "a");
+    assert_ne!(read.shapes[1].id, "a");
+    assert_eq!(read.shapes[1].fill, InkColor::parse("#FF000080"));
+    let wild = &read.shapes[2];
+    assert_eq!(wild.rot, 270.0);
+    assert_eq!(wild.width, 1.0);
+    assert_eq!(wild.stroke, InkColor::default());
+    assert_eq!(wild.fill, None);
+    assert!(wild.x.abs() <= 1_000_000.0 && wild.w > 0.0 && wild.h > 0.0);
+    // A line given by its end points becomes a box with signed sides.
+    let arrow = &read.shapes[3];
+    assert_eq!(arrow.id, "l");
+    assert_eq!(
+        (arrow.x, arrow.y, arrow.w, arrow.h),
+        (10.0, 20.0, 30.0, -15.0)
+    );
+}
+
+#[test]
+fn a_shape_list_that_is_not_a_list_reads_as_none() {
+    for bad in [
+        "{\"shapes\": 7}",
+        "{\"shapes\": \"x\"}",
+        "{\"shapes\": {\"a\": 1}}",
+        "{\"shapes\": null}",
+    ] {
+        let text = format!("```notecraft-canvas\n{bad}\n```\n");
+        let read = read_canvas(&text);
+        assert_eq!(read.problem, None, "{bad}");
+        assert!(read.shapes.is_empty(), "{bad}");
+    }
+}
+
+#[test]
+fn a_page_keeps_at_most_ten_thousand_shapes() {
+    let entry = "{\"kind\":\"line\",\"x\":1,\"y\":2,\"w\":3,\"h\":4}";
+    let list = vec![entry; 10_050].join(",");
+    let text = format!("```notecraft-canvas\n{{\"shapes\":[{list}]}}\n```\n");
+    assert_eq!(read_canvas(&text).shapes.len(), 10_000);
+}
+
+#[test]
+fn hostile_shape_input_never_panics() {
+    let nasty = [
+        "{\"shapes\":[{\"kind\":\"line\",\"x\":NaN}]}",
+        "{\"shapes\":[{\"kind\":\"line\",\"x\":1,\"y\":2,\"w\":3,\"h\":",
+        "{\"shapes\":[{\"kind\":\"line\",\"from\":[1e999,1],\"to\":[2,2]}]}",
+        "{\"shapes\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]",
+        "{\"shapes\":[{\"kind\":\"cloud\",\"x\":1,\"y\":1,\"w\":1,\"h\":1,\"rot\":1e308,\"width\":-1e308}]}",
+    ];
+    for bad in nasty {
+        let text = format!("```notecraft-canvas\n{bad}\n```\n");
+        let read = read_canvas(&text);
+        // Whatever it read, writing it back does not panic.
+        let _ = write_canvas_full(&text, &[], &[], &[], &read.shapes);
+        for s in &read.shapes {
+            assert!(s.x.is_finite() && s.w.is_finite() && s.rot.is_finite());
+            assert!((0.0..360.0).contains(&s.rot));
+        }
+    }
+}
+
+#[test]
+fn a_block_that_does_not_parse_refuses_a_shape_write() {
+    let broken = "x\n```notecraft-canvas\n{\"shapes\": [\n```\n";
+    assert!(write_canvas_full(
+        broken,
+        &[],
+        &[],
+        &[],
+        &[shape("sh1", ShapeKind::Line, 0.0, 0.0, 1.0, 1.0)]
+    )
+    .is_err());
+}
+
+#[test]
+fn a_fresh_block_carries_the_shapes_it_is_given() {
+    let shapes = [shape("sh1", ShapeKind::Diamond, 5.0, 6.0, 70.0, 80.0)];
+    let block = fresh_block(
+        &[],
+        &[],
+        Placed {
+            images: &[],
+            files: &[],
+        },
+        &shapes,
+        "\n",
+    );
+    let read = read_canvas(&block);
+    assert_eq!(read.shapes.len(), 1);
+    assert_eq!(read.shapes[0].kind, ShapeKind::Diamond);
+}

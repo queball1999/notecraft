@@ -8,8 +8,8 @@ use notecraft_storage::canvas_block::{MAX_COORD, MAX_OBJECTS, MAX_OBJECT_SRC, MA
 use notecraft_storage::notebook_toml::{MAX_ID_CHARS, MAX_LIST_ENTRIES, MAX_NAME_CHARS};
 use notecraft_storage::recovery::MAX_ENTRIES;
 use notecraft_storage::{
-    find_canvas_block, read_canvas, strip_canvas_block, write_canvas_all, write_ink, Journal,
-    NotebookConfig, SectionConfig,
+    find_canvas_block, read_canvas, strip_canvas_block, write_canvas_all, write_canvas_full,
+    write_ink, Journal, NotebookConfig, SectionConfig,
 };
 
 fn text_of(data: &[u8]) -> String {
@@ -51,6 +51,35 @@ pub fn check_canvas(data: &[u8]) {
             "duplicate object id {:?}",
             o.id
         );
+    }
+    // Shapes: bounded, finite, in range, and with unique ids.
+    assert!(read.shapes.len() <= notecraft_core::shape::MAX_SHAPES);
+    let mut shape_ids = std::collections::HashSet::new();
+    for s in &read.shapes {
+        assert!(s.x.is_finite() && s.y.is_finite() && s.w.is_finite() && s.h.is_finite());
+        assert!(s.x.abs() <= MAX_COORD && s.w.abs() <= MAX_COORD);
+        assert!((0.0..360.0).contains(&s.rot));
+        assert!(s.width.is_finite() && s.width > 0.0 && s.width <= 200.0);
+        assert!(s.id.chars().count() <= 64);
+        assert!(
+            shape_ids.insert(s.id.clone()),
+            "duplicate shape id {:?}",
+            s.id
+        );
+    }
+    if let Ok(out) = write_canvas_full(
+        &text,
+        &read.strokes,
+        &read.containers,
+        &read.objects,
+        &read.shapes,
+    ) {
+        let again = read_canvas(&out);
+        assert!(
+            again.problem.is_none(),
+            "written shapes read back as a problem"
+        );
+        assert_eq!(again.shapes.len(), read.shapes.len());
     }
     let _ = strip_canvas_block(&text);
     if let Ok(out) = write_canvas_all(&text, &read.strokes, &read.containers, &read.objects) {

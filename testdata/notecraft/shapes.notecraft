@@ -1,0 +1,29 @@
+<!-- notecraft:container id=c1 -->
+Sixteen shapes sit on the page beside this note.
+
+```notecraft-canvas
+{
+  "format": 1,
+  "units": "px96",
+  "containers": { "c1": { "x": 48, "y": 96, "w": 420 } },
+  "shapes": [
+    { "id": "sh1", "kind": "line", "x": 520, "y": 100, "w": 80, "h": 0, "stroke": "#333333", "width": 1.5 },
+    { "id": "sh2", "kind": "arrow", "x": 620, "y": 100, "w": 80, "h": -30.5, "stroke": "#E81123", "width": 2 },
+    { "id": "sh3", "kind": "double_arrow", "x": 720, "y": 100, "w": 80, "h": 40, "stroke": "#333333", "width": 1.5 },
+    { "id": "sh4", "kind": "rectangle", "x": 520, "y": 180, "w": 100, "h": 60, "stroke": "#333333", "width": 1.5, "fill": "#FFEE99" },
+    { "id": "sh5", "kind": "rounded_rectangle", "x": 640, "y": 180, "w": 100, "h": 60, "rot": 15, "stroke": "#1565C0", "width": 3 },
+    { "id": "sh6", "kind": "ellipse", "x": 760, "y": 180, "w": 100, "h": 60, "stroke": "#333333", "width": 1.5, "fill": "#A5D6A780" },
+    { "id": "sh7", "kind": "triangle", "x": 520, "y": 280, "w": 90, "h": 80, "stroke": "#333333", "width": 1.5 },
+    { "id": "sh8", "kind": "right_triangle", "x": 630, "y": 280, "w": 90, "h": 80, "stroke": "#333333", "width": 1.5 },
+    { "id": "sh9", "kind": "diamond", "x": 740, "y": 280, "w": 90, "h": 80, "rot": 45, "stroke": "#333333", "width": 1.5 },
+    { "id": "sh10", "kind": "pentagon", "x": 520, "y": 380, "w": 90, "h": 90, "stroke": "#333333", "width": 1.5 },
+    { "id": "sh11", "kind": "hexagon", "x": 630, "y": 380, "w": 90, "h": 90, "stroke": "#333333", "width": 1.5 },
+    { "id": "sh12", "kind": "parallelogram", "x": 740, "y": 380, "w": 90, "h": 90, "stroke": "#333333", "width": 1.5 },
+    { "id": "sh13", "kind": "trapezoid", "x": 520, "y": 490, "w": 90, "h": 70, "stroke": "#333333", "width": 1.5 },
+    { "id": "sh14", "kind": "star", "x": 630, "y": 490, "w": 90, "h": 90, "stroke": "#F9A825", "width": 2, "fill": "#FEEED3" },
+    { "id": "sh15", "kind": "cloud", "x": 740, "y": 490, "w": 120, "h": 80, "stroke": "#333333", "width": 1.5 },
+    { "id": "sh16", "kind": "axes", "x": 880, "y": 180, "w": 140, "h": 120, "stroke": "#333333", "width": 1.5 }
+  ],
+  "ink": []
+}
+```

@@ -1,10 +1,10 @@
 //! The `notecraft-canvas` block of a `.notecraft` page (docs/markdown.md sections 3.4 and 9).
 //!
 //! The block is the last fenced code block with the info string `notecraft-canvas`. This module
-//! finds it, reads its ink strokes, container positions, and placed pictures and files, and
-//! writes them back with a minimal diff: only the values of the `"ink"`, `"containers"`,
-//! `"images"`, and `"files"` keys change (and only when they changed), so every other key
-//! (shapes, z, and keys this version does not know) and all spacing stay byte for byte. A
+//! finds it, reads its ink strokes, container positions, placed pictures and files, and shapes,
+//! and writes them back with a minimal diff: only the values of the `"ink"`, `"containers"`,
+//! `"images"`, `"files"`, and `"shapes"` keys change (and only when they changed), so every
+//! other key (z and keys this version does not know) and all spacing stay byte for byte. A
 //! block is created only when there is something to store.
 //!
 //! Reading is lenient and bounded. Unknown fields are skipped, a stroke or point that is not
@@ -18,7 +18,8 @@ use std::fmt;
 use std::ops::Range;
 
 use notecraft_core::ink::{MAX_STROKE_POINTS, MAX_STROKE_WIDTH, MIN_STROKE_WIDTH};
-use notecraft_core::{simplify, InkColor, InkPoint, InkTexture, InkTool, Stroke};
+use notecraft_core::shape::{MAX_SHAPES, MAX_SHAPE_COORD, MAX_SHAPE_ID};
+use notecraft_core::{simplify, InkColor, InkPoint, InkTexture, InkTool, Shape, ShapeKind, Stroke};
 use serde::de::{Deserialize, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 /// The info string of the canvas block.
@@ -127,6 +128,9 @@ pub struct CanvasRead {
     /// The placed pictures, then the placed files, in file order. An entry without a `src` or a
     /// usable `x` and `y` is left out; ids are made unique.
     pub objects: Vec<CanvasObject>,
+    /// The shapes read, in paint order, each forced into range. An entry without a known
+    /// `kind` or a usable box is left out; ids are made unique.
+    pub shapes: Vec<Shape>,
     pub problem: Option<CanvasProblem>,
     /// Strokes dropped because they had no usable points.
     pub skipped: usize,
@@ -659,6 +663,138 @@ impl<'de> Deserialize<'de> for ObjectListRead {
     }
 }
 
+/// A point as two numbers: `[x, y]`.
+#[derive(Default)]
+struct RawPair(Option<(f64, f64)>);
+
+struct PairVisitor;
+
+impl<'de> Visitor<'de> for PairVisitor {
+    type Value = RawPair;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a point")
+    }
+    accept_scalars!(RawPair::default());
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<RawPair, A::Error> {
+        drain_map(map).map(|()| RawPair::default())
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<RawPair, A::Error> {
+        let x = seq.next_element::<Scalar>()?;
+        let y = seq.next_element::<Scalar>()?;
+        drain_seq(seq)?;
+        let both = x
+            .as_ref()
+            .and_then(Scalar::num)
+            .zip(y.as_ref().and_then(Scalar::num));
+        Ok(RawPair(both))
+    }
+}
+
+impl<'de> Deserialize<'de> for RawPair {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(PairVisitor)
+    }
+}
+
+/// One entry of the `shapes` list.
+#[derive(Default)]
+struct RawShape {
+    id: Option<Scalar>,
+    kind: Option<Scalar>,
+    x: Option<Scalar>,
+    y: Option<Scalar>,
+    w: Option<Scalar>,
+    h: Option<Scalar>,
+    rot: Option<Scalar>,
+    stroke: Option<Scalar>,
+    width: Option<Scalar>,
+    fill: Option<Scalar>,
+    /// Older and foreign writers describe a line by its end points.
+    from: RawPair,
+    to: RawPair,
+}
+
+struct ShapeVisitor;
+
+impl<'de> Visitor<'de> for ShapeVisitor {
+    type Value = RawShape;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a shape")
+    }
+    accept_scalars!(RawShape::default());
+    fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<RawShape, A::Error> {
+        drain_seq(seq).map(|()| RawShape::default())
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<RawShape, A::Error> {
+        let mut o = RawShape::default();
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "id" => o.id = Some(map.next_value()?),
+                "kind" => o.kind = Some(map.next_value()?),
+                "x" => o.x = Some(map.next_value()?),
+                "y" => o.y = Some(map.next_value()?),
+                "w" => o.w = Some(map.next_value()?),
+                "h" => o.h = Some(map.next_value()?),
+                "rot" => o.rot = Some(map.next_value()?),
+                "stroke" => o.stroke = Some(map.next_value()?),
+                "width" => o.width = Some(map.next_value()?),
+                "fill" => o.fill = Some(map.next_value()?),
+                "from" => o.from = map.next_value()?,
+                "to" => o.to = map.next_value()?,
+                _ => {
+                    map.next_value::<IgnoredAny>()?;
+                }
+            }
+        }
+        Ok(o)
+    }
+}
+
+impl<'de> Deserialize<'de> for RawShape {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(ShapeVisitor)
+    }
+}
+
+/// The `shapes` list: the first [`MAX_SHAPES`] entries are kept, the rest skipped.
+#[derive(Default)]
+struct ShapeListRead(Vec<RawShape>);
+
+struct ShapeListVisitor;
+
+impl<'de> Visitor<'de> for ShapeListVisitor {
+    type Value = ShapeListRead;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a list of shapes")
+    }
+    accept_scalars!(ShapeListRead::default());
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<ShapeListRead, A::Error> {
+        drain_map(map).map(|()| ShapeListRead::default())
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<ShapeListRead, A::Error> {
+        let mut out = Vec::new();
+        loop {
+            if out.len() >= MAX_SHAPES {
+                if seq.next_element::<IgnoredAny>()?.is_none() {
+                    break;
+                }
+            } else {
+                match seq.next_element::<RawShape>()? {
+                    Some(o) => out.push(o),
+                    None => break,
+                }
+            }
+        }
+        Ok(ShapeListRead(out))
+    }
+}
+
+impl<'de> Deserialize<'de> for ShapeListRead {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(ShapeListVisitor)
+    }
+}
+
 #[derive(Default)]
 struct RawCanvas {
     format: Option<Scalar>,
@@ -666,6 +802,7 @@ struct RawCanvas {
     containers: Option<ContainerMapRead>,
     images: Option<ObjectListRead>,
     files: Option<ObjectListRead>,
+    shapes: Option<ShapeListRead>,
 }
 
 struct CanvasVisitor;
@@ -684,6 +821,7 @@ impl<'de> Visitor<'de> for CanvasVisitor {
                 "containers" => c.containers = Some(map.next_value()?),
                 "images" => c.images = Some(map.next_value()?),
                 "files" => c.files = Some(map.next_value()?),
+                "shapes" => c.shapes = Some(map.next_value()?),
                 _ => {
                     map.next_value::<IgnoredAny>()?;
                 }
@@ -842,6 +980,66 @@ fn finish_objects(
     out
 }
 
+/// Turn raw `shapes` entries into usable ones: an entry with no known `kind` or no usable box
+/// is dropped, numbers are clamped, a color that does not parse falls back (stroke to the
+/// default pen color, fill to none), ids are cut and made unique.
+fn finish_shapes(raw: Vec<RawShape>) -> Vec<Shape> {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut out = Vec::new();
+    for (index, o) in raw.into_iter().enumerate() {
+        let Some(kind) = (match &o.kind {
+            Some(Scalar::Str(s)) => ShapeKind::parse(s),
+            _ => None,
+        }) else {
+            continue;
+        };
+        let num = |v: &Option<Scalar>| v.as_ref().and_then(Scalar::num);
+        let (x, y, w, h) = match (num(&o.x), num(&o.y), num(&o.w), num(&o.h)) {
+            (Some(x), Some(y), Some(w), Some(h)) => (x, y, w, h),
+            // A line may come as its two end points.
+            _ => match (o.from.0, o.to.0) {
+                (Some((x0, y0)), Some((x1, y1))) if kind.is_line() => (x0, y0, x1 - x0, y1 - y0),
+                _ => continue,
+            },
+        };
+        let mut id: String = match &o.id {
+            Some(Scalar::Str(s)) if !s.trim().is_empty() => s.chars().take(MAX_SHAPE_ID).collect(),
+            _ => format!("sh{}", index + 1),
+        };
+        let mut n = index + 1;
+        while !seen.insert(id.clone()) {
+            n += 1;
+            id = format!("sh{n}");
+        }
+        let stroke = match &o.stroke {
+            Some(Scalar::Str(s)) => InkColor::parse(s).unwrap_or_default(),
+            _ => InkColor::default(),
+        };
+        let fill = match &o.fill {
+            Some(Scalar::Str(s)) => InkColor::parse(s),
+            _ => None,
+        };
+        let width = num(&o.width).map_or(1.0, |v| v as f32);
+        let rot = num(&o.rot).map_or(0.0, |v| v as f32);
+        out.push(
+            Shape {
+                id,
+                kind,
+                x: x as f32,
+                y: y as f32,
+                w: w as f32,
+                h: h as f32,
+                rot,
+                stroke,
+                width,
+                fill,
+            }
+            .bounded(),
+        );
+    }
+    out
+}
+
 /// Deepest JSON nesting read. serde_json may be built without its own depth limit (another
 /// crate can turn it off through feature unification), so the reader checks first.
 const MAX_JSON_DEPTH: usize = 32;
@@ -913,6 +1111,9 @@ pub fn read_canvas(text: &str) -> CanvasRead {
     if let Some(list) = raw.files {
         read.objects
             .extend(finish_objects(list.0, true, &mut seen_ids));
+    }
+    if let Some(list) = raw.shapes {
+        read.shapes = finish_shapes(list.0);
     }
     let Some(list) = raw.ink else {
         return read;
@@ -1232,6 +1433,85 @@ fn objects_array(objects: &[CanvasObject], eol: &str, indent: usize) -> String {
     out
 }
 
+/// A shape as the file stores it: forced into range, every number rounded to 2 decimal places.
+pub fn normalized_shape(shape: &Shape) -> Shape {
+    let coord = |v: f32| {
+        round2(if v.is_finite() { v } else { 0.0 }).clamp(-MAX_SHAPE_COORD, MAX_SHAPE_COORD)
+    };
+    let mut s = shape.clone().bounded();
+    s.x = coord(s.x);
+    s.y = coord(s.y);
+    s.w = coord(s.w);
+    s.h = coord(s.h);
+    s.rot = round2(s.rot).rem_euclid(360.0);
+    s.width = round2(s.width).max(notecraft_core::ink::MIN_STROKE_WIDTH);
+    s.bounded()
+}
+
+/// The shapes as they would be written: normalized, an empty or repeated id dropped, paint order
+/// kept, at most [`MAX_SHAPES`].
+fn usable_shapes(shapes: &[Shape]) -> Vec<Shape> {
+    let mut ids = HashSet::new();
+    let mut out = Vec::new();
+    for shape in shapes {
+        let shape = normalized_shape(shape);
+        if shape.id.trim().is_empty() || !ids.insert(shape.id.clone()) {
+            continue;
+        }
+        out.push(shape);
+        if out.len() >= MAX_SHAPES {
+            break;
+        }
+    }
+    out
+}
+
+/// The `[ ... ]` text of the shapes list, one shape per line.
+fn shapes_array(shapes: &[Shape], eol: &str, indent: usize) -> String {
+    if shapes.is_empty() {
+        return "[]".to_owned();
+    }
+    let pad = " ".repeat(indent);
+    let mut out = String::from("[");
+    out.push_str(eol);
+    for (i, s) in shapes.iter().enumerate() {
+        out.push_str(&pad);
+        out.push_str("{ \"id\": ");
+        out.push_str(&json_string(&s.id));
+        out.push_str(", \"kind\": \"");
+        out.push_str(s.kind.id());
+        out.push_str("\", \"x\": ");
+        out.push_str(&num(s.x));
+        out.push_str(", \"y\": ");
+        out.push_str(&num(s.y));
+        out.push_str(", \"w\": ");
+        out.push_str(&num(s.w));
+        out.push_str(", \"h\": ");
+        out.push_str(&num(s.h));
+        if s.rot != 0.0 {
+            out.push_str(", \"rot\": ");
+            out.push_str(&num(s.rot));
+        }
+        out.push_str(", \"stroke\": \"");
+        out.push_str(&s.stroke.to_hex());
+        out.push_str("\", \"width\": ");
+        out.push_str(&num(s.width));
+        if let Some(fill) = s.fill {
+            out.push_str(", \"fill\": \"");
+            out.push_str(&fill.to_hex());
+            out.push('"');
+        }
+        out.push_str(" }");
+        if i + 1 < shapes.len() {
+            out.push(',');
+        }
+        out.push_str(eol);
+    }
+    out.push_str(&" ".repeat(indent.saturating_sub(2)));
+    out.push(']');
+    out
+}
+
 /// The width a container gets when the file stores none (matches the model's default).
 const DEFAULT_CONTAINER_WIDTH: f32 = 720.0;
 
@@ -1269,7 +1549,8 @@ fn containers_object(containers: &[CanvasContainer], eol: &str, indent: usize) -
 pub fn write_ink(text: &str, strokes: &[Stroke]) -> Result<String, WriteInkError> {
     let current = read_canvas(text);
     let (containers, objects) = (current.containers.clone(), current.objects.clone());
-    write_canvas_from(text, strokes, &containers, &objects, current)
+    let shapes = current.shapes.clone();
+    write_canvas_from(text, strokes, &containers, &objects, &shapes, current)
 }
 
 /// The page `text` with its canvas block holding `strokes` and `containers`, changing only
@@ -1289,8 +1570,8 @@ pub fn write_canvas(
     containers: &[CanvasContainer],
 ) -> Result<String, WriteInkError> {
     let current = read_canvas(text);
-    let objects = current.objects.clone();
-    write_canvas_from(text, strokes, containers, &objects, current)
+    let (objects, shapes) = (current.objects.clone(), current.shapes.clone());
+    write_canvas_from(text, strokes, containers, &objects, &shapes, current)
 }
 
 /// [`write_canvas`] that also writes the placed pictures and files (`objects`, both kinds),
@@ -1302,7 +1583,22 @@ pub fn write_canvas_all(
     objects: &[CanvasObject],
 ) -> Result<String, WriteInkError> {
     let current = read_canvas(text);
-    write_canvas_from(text, strokes, containers, objects, current)
+    let shapes = current.shapes.clone();
+    write_canvas_from(text, strokes, containers, objects, &shapes, current)
+}
+
+/// [`write_canvas_all`] that also writes the `shapes` list, changing only the `"shapes"`
+/// value besides the other four. The text comes back unchanged, byte for byte, when the block
+/// already holds exactly these (after rounding).
+pub fn write_canvas_full(
+    text: &str,
+    strokes: &[Stroke],
+    containers: &[CanvasContainer],
+    objects: &[CanvasObject],
+    shapes: &[Shape],
+) -> Result<String, WriteInkError> {
+    let current = read_canvas(text);
+    write_canvas_from(text, strokes, containers, objects, shapes, current)
 }
 
 fn write_canvas_from(
@@ -1310,6 +1606,7 @@ fn write_canvas_from(
     strokes: &[Stroke],
     containers: &[CanvasContainer],
     objects: &[CanvasObject],
+    shapes: &[Shape],
     current: CanvasRead,
 ) -> Result<String, WriteInkError> {
     if let Some(problem) = current.problem {
@@ -1327,14 +1624,18 @@ fn write_canvas_from(
     let containers_changed = new_containers != old_containers;
     let images_changed = new_images != old_images;
     let files_changed = new_files != old_files;
+    let new_shapes = usable_shapes(shapes);
+    let shapes_changed = new_shapes != usable_shapes(&current.shapes);
     let nothing = new.is_empty()
         && new_containers.is_empty()
         && new_images.is_empty()
-        && new_files.is_empty();
+        && new_files.is_empty()
+        && new_shapes.is_empty();
     if !ink_changed
         && !containers_changed
         && !images_changed
         && !files_changed
+        && !shapes_changed
         && (current.block.is_some() || nothing)
     {
         return Ok(text.to_owned());
@@ -1345,7 +1646,7 @@ fn write_canvas_from(
             images: &new_images,
             files: &new_files,
         };
-        let out = append_block(text, &new, &new_containers, placed, eol);
+        let out = append_block(text, &new, &new_containers, placed, &new_shapes, eol);
         // The page may end inside an unclosed code fence, which would swallow the new block.
         // Check that the block really is found; if not, refuse rather than lose the ink.
         return match find_canvas_block(&out) {
@@ -1394,6 +1695,13 @@ fn write_canvas_from(
             None => added.push((name, array)),
         }
     }
+    if shapes_changed {
+        let array = shapes_array(&new_shapes, eol, 4);
+        match member("shapes") {
+            Some((_, value)) => replaced.push((base + value.start..base + value.end, array)),
+            None => added.push(("shapes", array)),
+        }
+    }
     if !added.is_empty() {
         let list: Vec<String> = added
             .iter()
@@ -1433,6 +1741,7 @@ fn fresh_block(
     strokes: &[Stroke],
     containers: &[CanvasContainer],
     placed: Placed<'_>,
+    shapes: &[Shape],
     eol: &str,
 ) -> String {
     let mut out = String::new();
@@ -1457,6 +1766,12 @@ fn fresh_block(
             out.push_str(eol);
         }
     }
+    if !shapes.is_empty() {
+        out.push_str("  \"shapes\": ");
+        out.push_str(&shapes_array(shapes, eol, 4));
+        out.push(',');
+        out.push_str(eol);
+    }
     out.push_str("  \"ink\": ");
     out.push_str(&ink_array(strokes, eol, 4));
     out.push_str(eol);
@@ -1471,6 +1786,7 @@ fn append_block(
     strokes: &[Stroke],
     containers: &[CanvasContainer],
     placed: Placed<'_>,
+    shapes: &[Shape],
     eol: &str,
 ) -> String {
     let mut out = text.to_owned();
@@ -1480,7 +1796,7 @@ fn append_block(
         }
         out.push_str(eol);
     }
-    out.push_str(&fresh_block(strokes, containers, placed, eol));
+    out.push_str(&fresh_block(strokes, containers, placed, shapes, eol));
     out.push_str(eol);
     out
 }
@@ -1514,7 +1830,8 @@ pub fn repair_canvas(text: &str) -> Option<String> {
         images: &images,
         files: &files,
     };
-    let fresh = fresh_block(&strokes, &containers, placed, eol);
+    let shapes = usable_shapes(&read.shapes);
+    let fresh = fresh_block(&strokes, &containers, placed, &shapes, eol);
     let head = text.get(..block.block.start)?;
     let tail = text.get(block.block.end..)?;
     let out = format!("{head}{fresh}{tail}");
