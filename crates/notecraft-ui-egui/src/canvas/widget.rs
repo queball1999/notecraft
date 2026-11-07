@@ -8,8 +8,8 @@ use notecraft_engine::cmd::{ids, Map, Value};
 use notecraft_engine::{mock, DrawTool, Session};
 
 use super::{
-    editing, flow, ink, link_picker, links, paper, picture_ui, pictures, title, CanvasUi,
-    PageToScreen,
+    editing, flow, ink, link_picker, links, paper, picture_ui, pictures, ruler_ui, shape_ui, title,
+    CanvasUi, PageToScreen,
 };
 use crate::ribbon::Clicked;
 use crate::themes::ThemeTokens;
@@ -177,6 +177,18 @@ pub fn show(
                 if !multiply {
                     paint_highlights(ui, session, state, map, shown, &frame, Some(paper_color));
                 }
+                // The ruler and the shapes get the pointer before the page text does.
+                let ruler_took = ruler_ui::interact(
+                    ui,
+                    &response,
+                    map,
+                    session,
+                    &mut state.ruler,
+                    ink::visible_box(map, shown),
+                    clicked,
+                );
+                let took_pointer = ruler_took
+                    || shape_ui::interact(ui, &response, map, session, &mut state.shapes, clicked);
                 if let Some(page) = session.current_page() {
                     let editable = session.page_is_editable(&page.id)
                         && session.ink().tool() == DrawTool::Type;
@@ -234,7 +246,9 @@ pub fn show(
                         panning: space_held(ui),
                         link_click,
                     };
-                    editing::interact(ui, &response, &frame, &mut state.edit, clicked);
+                    if !took_pointer {
+                        editing::interact(ui, &response, &frame, &mut state.edit, clicked);
+                    }
                     if response.has_focus() {
                         editing::paint_caret(ui.painter(), map, flow, tokens);
                     }
@@ -251,10 +265,19 @@ pub fn show(
                         tokens.accent,
                     );
                 }
+                shape_ui::paint(
+                    ui,
+                    map,
+                    ink::visible_box(map, shown),
+                    session,
+                    &state.shapes,
+                    tokens,
+                );
                 if multiply {
                     paint_highlights(ui, session, state, map, shown, &frame, None);
                 }
                 paint_pens(ui, &response, session, state, map, shown, &frame, tokens);
+                ruler_ui::paint(ui, map, session, tokens);
                 if response.has_focus() {
                     // Keyboard focus: a ring just inside the visible part of the page.
                     let stroke = egui::Stroke::new(2.0, tokens.accent);
@@ -364,7 +387,7 @@ fn capture_ink(
     let style = match tool {
         DrawTool::Pen => Some(session.ink().pen()),
         DrawTool::Highlighter => Some(session.ink().highlighter()),
-        DrawTool::Type | DrawTool::Eraser => None,
+        DrawTool::Type | DrawTool::Eraser | DrawTool::Shape => None,
     };
     let capture_tool = match (tool, style) {
         _ if space_held(ui) => ink::Tool::Off,
@@ -397,15 +420,24 @@ fn capture_ink(
             preview: None,
         };
     }
-    let can_start = |at: egui::Pos2| shown.contains(at) && ctx.layer_id_at(at) == Some(layer_id);
+    // A press on the ruler's body moves the ruler; a stroke starts beside it.
+    let can_start = |at: egui::Pos2| {
+        shown.contains(at)
+            && ctx.layer_id_at(at) == Some(layer_id)
+            && !ruler_ui::body_contains(session, map, at)
+    };
     let capture = state.ink.capture(ui, map, capture_tool, can_start, clicked);
     if tool != DrawTool::Type && response.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
     }
+    // The stroke in progress is drawn the way the ruler will lay it down.
+    let preview = capture
+        .preview
+        .map(|points| ruler_ui::snapped_preview(session, map, points));
     InkFrame {
         tool,
         style,
-        preview: capture.preview,
+        preview,
     }
 }
 

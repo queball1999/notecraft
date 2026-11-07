@@ -177,6 +177,11 @@ pub(super) fn button_item(ui: &mut Ui, button: &Button, look: Look<'_>, out: &mu
         Menu::Papers(list) => {
             ui.menu_button(button.label, |ui| papers(ui, list, false, look, out));
         }
+        Menu::Shapes(menu) => {
+            ui.menu_button(button.label, |ui| {
+                super::shapes::gallery(ui, menu, look, out)
+            });
+        }
         Menu::Background(menu) => {
             ui.menu_button(button.label, |ui| background(ui, menu, look, out));
         }

@@ -27,8 +27,34 @@ impl Session {
     /// The selected shape of the page shown now. `None` when nothing is selected or the
     /// selected shape is gone (deleted, or its insert undone).
     pub fn selected_shape(&self) -> Option<&Shape> {
-        let id = self.ink.selected_shape.as_deref()?;
-        self.current_shapes()?.get(id)
+        self.current_shapes()?.get(self.selected_shape_id()?)
+    }
+
+    /// The id of the selected shape when it is on the page shown now.
+    pub fn selected_shape_id(&self) -> Option<&str> {
+        let (page, id) = self.ink.selected_shape_ref()?;
+        (self.selection.page.as_deref() == Some(page)).then_some(id)
+    }
+
+    /// What a new shape gets: the outline color, the outline width in page units, and the
+    /// fill. The pen gives the color and width unless `shape.set_style` set its own for new
+    /// shapes.
+    pub fn new_shape_style(
+        &self,
+    ) -> (
+        notecraft_core::InkColor,
+        f32,
+        Option<notecraft_core::InkColor>,
+    ) {
+        let defaults = self.ink.shape_style();
+        let pen = self.ink.pen();
+        (
+            defaults.stroke.unwrap_or(pen.color),
+            defaults
+                .width_pt
+                .map_or(pen.width_units(), |w| w * crate::ink::PAGE_UNITS_PER_POINT),
+            defaults.fill,
+        )
     }
 
     /// Replace the shapes of `page` (used when a page is loaded or converted). An empty list

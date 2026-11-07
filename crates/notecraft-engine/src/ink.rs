@@ -313,9 +313,9 @@ pub struct InkState {
     pub(crate) shape_kind: ShapeKind,
     /// What new shapes get besides the pen's color and width.
     pub(crate) shape_style: ShapeStyle,
-    /// The id of the selected shape on the page shown (it is ignored when no such shape is
-    /// there, so undo can never leave it dangling).
-    pub(crate) selected_shape: Option<String>,
+    /// The page id and shape id of the selected shape (it is ignored when no such shape is
+    /// on the page shown, so undo can never leave it dangling).
+    pub(crate) selected_shape: Option<(String, String)>,
     /// The ruler: a view aid, not part of the page and never saved.
     pub(crate) ruler: Ruler,
     pub(crate) ruler_visible: bool,
@@ -437,10 +437,12 @@ impl InkState {
         self.shape_style
     }
 
-    /// The id of the shape selected on the page shown (it may no longer exist; ask the session
-    /// for [`crate::Session::selected_shape`] to know).
-    pub fn selected_shape_id(&self) -> Option<&str> {
-        self.selected_shape.as_deref()
+    /// The page id and shape id of the selected shape (the shape may no longer exist; ask the
+    /// session for [`crate::Session::selected_shape`] to know).
+    pub fn selected_shape_ref(&self) -> Option<(&str, &str)> {
+        self.selected_shape
+            .as_ref()
+            .map(|(page, id)| (page.as_str(), id.as_str()))
     }
 
     /// The ruler, and whether it is shown.

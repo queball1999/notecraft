@@ -110,7 +110,7 @@ fn target(
 ) -> Result<(String, usize, Shape), CommandError> {
     let page = editable_page(session, id)?;
     let wanted = match args.get("id") {
-        None | Some(Value::Null) => session.ink().selected_shape_id().map(str::to_owned),
+        None | Some(Value::Null) => session.selected_shape_id().map(str::to_owned),
         Some(value) => value.as_str().map(str::to_owned),
     };
     let wanted = wanted.ok_or_else(|| invalid(id, "no shape is selected"))?;
@@ -203,18 +203,14 @@ pub(super) fn insert(
     let (x, y) = (required(id, args, "x")?, required(id, args, "y")?);
     let (w, h) = (required(id, args, "w")?, required(id, args, "h")?);
     let rot = number(id, args, "rot")?.unwrap_or(0.0);
-    let defaults = session.ink().shape_style();
-    let pen = session.ink().pen();
+    let (default_stroke, default_width, default_fill) = session.new_shape_style();
     let stroke = color(id, args, "stroke", false)?
         .flatten()
-        .or(defaults.stroke)
-        .unwrap_or(pen.color);
-    let width_pt = width_points(id, args)?
-        .or(defaults.width_pt)
-        .unwrap_or(pen.width_pt);
+        .unwrap_or(default_stroke);
+    let width = width_points(id, args)?.map_or(default_width, |w| w * PAGE_UNITS_PER_POINT);
     let fill = match color(id, args, "fill", true)? {
         Some(fill) => fill,
-        None => defaults.fill,
+        None => default_fill,
     };
     let layer = session.page_shapes(&page);
     let new_id = match args.get("id").and_then(Value::as_str) {
@@ -232,7 +228,7 @@ pub(super) fn insert(
         h,
         rot,
         stroke,
-        width: width_pt * PAGE_UNITS_PER_POINT,
+        width,
         fill,
     }
     .bounded();
@@ -302,7 +298,7 @@ pub(super) fn delete(
     if !session.commit_shape_edit(&page, index, Some(shape), None, "Delete shape") {
         return Err(invalid(id, "the shape could not be deleted"));
     }
-    if session.ink().selected_shape_id() == Some(removed.as_str()) {
+    if session.selected_shape_id() == Some(removed.as_str()) {
         session.ink_mut().selected_shape = None;
         session.mark_changed();
     }
@@ -382,8 +378,11 @@ pub(super) fn select(
         }
         session.clear_text_cursor();
     }
-    if session.ink().selected_shape != wanted {
-        session.ink_mut().selected_shape = wanted.clone();
+    let page = session.selection().page.clone();
+    let next = wanted.clone().zip(page);
+    let next = next.map(|(id, page)| (page, id));
+    if session.ink().selected_shape != next {
+        session.ink_mut().selected_shape = next;
         session.mark_changed();
     }
     Ok(CommandOutput {

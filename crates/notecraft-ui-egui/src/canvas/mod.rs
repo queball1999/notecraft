@@ -22,6 +22,8 @@ pub(crate) mod paper;
 mod picture_ui;
 pub(crate) mod pictures;
 mod rawtext;
+mod ruler_ui;
+mod shape_ui;
 mod tag_view;
 mod textures;
 mod title;
@@ -66,6 +68,10 @@ pub struct CanvasUi {
     ink: ink::InkUi,
     /// Textures of the pictures on the page shown.
     pictures: pictures::PictureCache,
+    /// Shapes being drawn or edited.
+    shapes: shape_ui::ShapeUi,
+    /// The ruler being dragged.
+    ruler: ruler_ui::RulerUi,
     /// The page title being edited in place.
     title: Option<title::TitleEdit>,
     /// Where page points land on screen in the last frame, and the canvas area.
@@ -89,6 +95,8 @@ impl Default for CanvasUi {
             edit: editing::EditUi::default(),
             ink: ink::InkUi::default(),
             pictures: pictures::PictureCache::default(),
+            shapes: shape_ui::ShapeUi::default(),
+            ruler: ruler_ui::RulerUi::default(),
             title: None,
             last_map: None,
             insert_at: None,

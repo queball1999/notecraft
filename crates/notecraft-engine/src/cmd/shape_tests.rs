@@ -222,7 +222,7 @@ fn delete_removes_the_shape_clears_the_selection_and_undoes() {
     let out = ok(&mut s, "shape.delete", Value::Null);
     assert_eq!(out["id"], "sh1");
     assert_eq!(shapes(&s).len(), 1);
-    assert_eq!(s.ink().selected_shape_id(), None);
+    assert_eq!(s.selected_shape_id(), None);
     assert!(run(&mut s, "shape.delete", json!({ "id": "sh1" })).is_err());
     ok(&mut s, "edit.undo", Value::Null);
     // Back at its place in paint order (the back), not on top.
@@ -250,7 +250,7 @@ fn selecting_checks_the_page_and_none_clears() {
     rect(&mut s);
     ok(&mut s, "shape.select", json!({ "id": "sh1" }));
     ok(&mut s, "shape.select", Value::Null);
-    assert_eq!(s.ink().selected_shape_id(), None);
+    assert_eq!(s.selected_shape_id(), None);
 }
 
 #[test]

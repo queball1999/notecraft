@@ -801,6 +801,9 @@ impl AppShell {
             can_redo: self.session.can_redo(),
             can_convert: self.session.can_convert_to_markdown(),
             tags: &gallery_tags,
+            shape: (self.session.ink().tool() == notecraft_engine::DrawTool::Shape)
+                .then(|| self.session.ink().shape_kind().id()),
+            ruler: self.session.ink().ruler().1,
         };
         if self.ribbon.backstage_open() {
             let clicked = self
@@ -988,7 +991,7 @@ impl AppShell {
 fn active_pen(ink: &notecraft_engine::InkState) -> Option<ribbon::ActivePen> {
     use notecraft_engine::DrawTool;
     let tool = match ink.tool() {
-        DrawTool::Type => return None,
+        DrawTool::Type | DrawTool::Shape => return None,
         DrawTool::Pen => ribbon::ActiveTool::Pen,
         DrawTool::Highlighter => ribbon::ActiveTool::Highlighter,
         DrawTool::Eraser => ribbon::ActiveTool::Eraser(ink.eraser().id(), ink.eraser_size().id()),

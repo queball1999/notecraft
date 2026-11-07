@@ -104,7 +104,9 @@ pub(super) fn show_sized(
 /// Whether `button` stands for the tool in use, so it shows raised.
 fn is_in_use(button: &Button, look: Look<'_>) -> bool {
     match button.command {
-        ids::DRAW_TYPE => look.pen.is_none(),
+        ids::DRAW_TYPE => look.pen.is_none() && look.shape.is_none(),
+        ids::DRAW_RULER => look.ruler,
+        ids::DRAW_SHAPE => look.shape.is_some(),
         ids::DRAW_ERASER => matches!(
             look.pen,
             Some(ActivePen {
@@ -201,6 +203,11 @@ fn show_enabled(
             Popup::menu(&response)
                 .open_memory(toggle)
                 .show(|ui| menus::papers(ui, items, false, look, out));
+        }
+        Menu::Shapes(menu) => {
+            Popup::menu(&response)
+                .open_memory(toggle)
+                .show(|ui| super::shapes::gallery(ui, menu, look, out));
         }
         Menu::Background(menu) => {
             Popup::menu(&response)

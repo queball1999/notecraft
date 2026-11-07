@@ -18,6 +18,7 @@ mod group;
 pub(crate) mod keytips;
 mod menus;
 mod picker;
+mod shapes;
 mod simplified;
 pub mod spec;
 mod tab;
@@ -97,6 +98,11 @@ pub struct Look<'a> {
     /// The note tags of the gallery in their order (default and custom, hidden ones left out):
     /// the Tags gallery and its list are built from these.
     pub tags: &'a [notecraft_markdown::TagDef],
+    /// The id of the shape preset the shape tool draws, while the shape tool is in use. The
+    /// Shapes gallery marks that cell.
+    pub shape: Option<&'static str>,
+    /// The ruler is shown (the Ruler button is raised).
+    pub ruler: bool,
 }
 
 /// One pen or highlighter of the Draw tab's list, as the ribbon draws it.
