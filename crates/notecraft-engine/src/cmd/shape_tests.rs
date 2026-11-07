@@ -497,3 +497,20 @@ fn converting_to_markdown_drops_the_shapes() {
     let text = std::fs::read_to_string(dir.path().join("Sec/A.md")).unwrap();
     assert!(!text.contains("notecraft-canvas"));
 }
+
+#[test]
+fn the_delete_key_command_removes_the_selected_shape_before_any_text() {
+    let mut s = with_page();
+    s.set_page_source("p1", "Some text");
+    rect(&mut s);
+    ok(&mut s, "shape.select", json!({ "id": "sh1" }));
+    ok(&mut s, "edit.delete", Value::Null);
+    assert!(shapes(&s).is_empty());
+    assert_eq!(s.page_text("p1"), Some("Some text"));
+    ok(&mut s, "edit.undo", Value::Null);
+    assert_eq!(shapes(&s).len(), 1);
+    // With nothing selected it is the text command again.
+    ok(&mut s, "shape.select", Value::Null);
+    ok(&mut s, "edit.delete", Value::Null);
+    assert_eq!(shapes(&s).len(), 1);
+}

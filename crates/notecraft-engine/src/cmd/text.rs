@@ -529,11 +529,16 @@ fn delete_at_caret(session: &mut Session, backward: bool, word: bool) -> bool {
     ctx.apply(session, edit, typing)
 }
 
-/// `edit.delete`: delete the selection, or the character after the caret.
+/// `edit.delete`: delete the selected shape, else the selection, or the character after the
+/// caret. (Selecting a shape ends text editing, so there is never both.)
 pub(super) fn edit_delete(
     session: &mut Session,
-    _args: &Map<String, Value>,
+    args: &Map<String, Value>,
 ) -> Result<CommandOutput, CommandError> {
+    if session.selected_shape().is_some() {
+        return super::shape::delete(session, &Map::new()).map(|_| applied(true));
+    }
+    let _ = args;
     Ok(applied(delete_at_caret(session, false, false)))
 }
 
