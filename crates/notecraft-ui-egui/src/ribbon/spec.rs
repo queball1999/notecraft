@@ -690,7 +690,8 @@ const TEMPLATES: &[Item] = &[
     Item::new("Blank", ids::INSERT_PAGE_TEMPLATE).args(&[str_arg("template", "blank")]),
     Item::new("Meeting Notes", ids::INSERT_PAGE_TEMPLATE).args(&[str_arg("template", "meeting")]),
     Item::new("To Do List", ids::INSERT_PAGE_TEMPLATE).args(&[str_arg("template", "todo")]),
-    Item::new("Lecture Notes", ids::INSERT_PAGE_TEMPLATE).args(&[str_arg("template", "lecture")]),
+    Item::new("Simple Lecture Notes", ids::INSERT_PAGE_TEMPLATE)
+        .args(&[str_arg("template", "lecture")]),
     Item::new("Project Overview", ids::INSERT_PAGE_TEMPLATE)
         .args(&[str_arg("template", "project")]),
 ];

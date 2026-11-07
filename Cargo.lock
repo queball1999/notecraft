@@ -2515,6 +2515,7 @@ dependencies = [
  "notecraft-engine",
  "notecraft-markdown",
  "notecraft-model",
+ "notecraft-storage",
  "serde_json",
  "skrifa",
  "tempfile",

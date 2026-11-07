@@ -1,6 +1,6 @@
 # The NoteCraft file format: markdown and page links
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-05. Change: Phase 2 close review (stage line, review date); earlier: page ids and times written on first save of a `.notecraft` page (feat/page-ids, LK-03 Missing narrowed); earlier: Customize Tags edits the default tags (rename, icon, colors), hides and resets them, and orders the list that sets Ctrl+1 to Ctrl+9 (LK-06); earlier: section 5.4 as built in PR 2.3 (link rewriting on rename, outside renames by id) and index schema version 8 (`pages.fm_id`); earlier: note tags (section 4: the default gallery with slugs, the tag grammar, and index rows) as built in PR 2.5; earlier: section 5.2 and 5.3 as built in PR 2.2 (picker, step 4 also matches paths, creating a missing page); section 8 index schema version 6 (links_hash, page_aliases); earlier: section 3.2 spells out the colored highlight form; earlier: equations (section 3.2) and their limits (section 9) as built in PR 2.7; earlier: page style is saved in the `notecraft:` frontmatter map (new section 2.5: `paper`, `paper_spacing`, `paper_size`, `rule_color`, `color`); earlier: stage line: Phase 1 merged into main (#55); earlier: pictures and file attachments get positions in the canvas block (`images`, `files`, section 3.4); ink stroke `texture` key (textured pens and the pencil); earlier: index schema version 3 adds pages.collapsed; `collapsed` key in section page entries; earlier: PR 1.5 text editing in containers (runs are a view over the section 3.3 markers); PR 1.9 landed (.notecraft pages and saving ink; one save path with auto-save); the folder reader (section 2) is implemented; file name rules in section 2.3 spelled out; reading implemented (PR 1.3); frontmatter limits and entry spans noted. PR 1.2: index refresh and rebuild rules (section 8); writing implemented (PR 1.4); trash layout (`origin.toml` per deleted item) and structure edits writing the order files (PR 1.13). PR 1.6: text formatting (bold, italic, strikethrough, underline, sub and superscript, headings, lists, indent, tasks, quote, code, alignment as commands; TX-02 to TX-06 scored D); Picture display width comment and SVG pictures (section 2.4); PR 1.5 text editing in containers (runs are a view over the section 3.3 markers); container positions written to the canvas block; repair of a block that did not parse (PR 1.9 follow-ups); section 5.1 reader rules (PR 2.1).
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-07. Change: section 10 as built in PR 3.5 (page versions, Recycle Bin, 60 days, page templates) and `default_template` in `.section.toml`; earlier: Phase 2 close review (stage line, review date); earlier: page ids and times written on first save of a `.notecraft` page (feat/page-ids, LK-03 Missing narrowed); earlier: Customize Tags edits the default tags (rename, icon, colors), hides and resets them, and orders the list that sets Ctrl+1 to Ctrl+9 (LK-06); earlier: section 5.4 as built in PR 2.3 (link rewriting on rename, outside renames by id) and index schema version 8 (`pages.fm_id`); earlier: note tags (section 4: the default gallery with slugs, the tag grammar, and index rows) as built in PR 2.5; earlier: section 5.2 and 5.3 as built in PR 2.2 (picker, step 4 also matches paths, creating a missing page); section 8 index schema version 6 (links_hash, page_aliases); earlier: section 3.2 spells out the colored highlight form; earlier: equations (section 3.2) and their limits (section 9) as built in PR 2.7; earlier: page style is saved in the `notecraft:` frontmatter map (new section 2.5: `paper`, `paper_spacing`, `paper_size`, `rule_color`, `color`); earlier: stage line: Phase 1 merged into main (#55); earlier: pictures and file attachments get positions in the canvas block (`images`, `files`, section 3.4); ink stroke `texture` key (textured pens and the pencil); earlier: index schema version 3 adds pages.collapsed; `collapsed` key in section page entries; earlier: PR 1.5 text editing in containers (runs are a view over the section 3.3 markers); PR 1.9 landed (.notecraft pages and saving ink; one save path with auto-save); the folder reader (section 2) is implemented; file name rules in section 2.3 spelled out; reading implemented (PR 1.3); frontmatter limits and entry spans noted. PR 1.2: index refresh and rebuild rules (section 8); writing implemented (PR 1.4); trash layout (`origin.toml` per deleted item) and structure edits writing the order files (PR 1.13). PR 1.6: text formatting (bold, italic, strikethrough, underline, sub and superscript, headings, lists, indent, tasks, quote, code, alignment as commands; TX-02 to TX-06 scored D); Picture display width comment and SVG pictures (section 2.4); PR 1.5 text editing in containers (runs are a view over the section 3.3 markers); container positions written to the canvas block; repair of a block that did not parse (PR 1.9 follow-ups); section 5.1 reader rules (PR 2.1).
 
 This doc is the spec for how NoteCraft stores notebooks on disk and how pages link to each other. The design goal: a notebook is a plain folder of markdown that stays readable and editable in any text editor, while NoteCraft still keeps the freeform canvas, ink, and layout that make it feel like OneNote.
 
@@ -24,7 +24,7 @@ My Notebook/                      <- notebook (a folder)
 |   |-- notebook.toml             <- id, display name, color, section order
 |   |-- index.sqlite              <- rebuildable cache (search, links, tags)
 |   |-- history/                  <- local version history snapshots
-|   `-- trash/                    <- deleted pages and sections (30 days)
+|   `-- trash/                    <- deleted pages and sections (60 days)
 |-- Work/                         <- section (a folder with pages)
 |   |-- .section.toml             <- section color, page order, page levels
 |   |-- Meeting notes.notecraft       <- page with canvas data (markdown + canvas block)
@@ -62,6 +62,7 @@ A folder inside a notebook is:
 format = 1
 kind = "section"
 color = "#3C8DBC"
+default_template = "meeting"   # optional: new pages here start from this template
 pages = [
   { file = "Meeting notes.notecraft", level = 0 },
   { file = "Action items.md",     level = 1 },  # subpage (OneNote page indent)
@@ -407,8 +408,29 @@ Page links (schema version 6): a page's `links` rows (the link text and the byte
 
 ## 10. History and trash
 
-- Version history: before overwriting a page, NoteCraft copies the old file to `.notecraft/history/<page-id>/<timestamp>.<ext>` at most once every 10 minutes per page, keeping 50 snapshots per page by default.
-- Trash: deleted pages and sections move to `.notecraft/trash/<seconds>-<n>/<name>` with an `origin.toml` beside them recording the original path, kind, position, level, and time (PR 1.13). Undo moves them back. Listing, restoring, and purging after 30 days are Phase 3 (PR 3.5).
+### 10.1 Page versions
+
+Before the save path replaces a page file with different text, NoteCraft copies the old file to `.notecraft/history/<key>/<seconds>.<ext>`.
+
+- `<key>` is the page's `notecraft.id` (characters other than letters, digits, `-`, and `_` become `_`, with a short hash added when that changed anything). A page with no id (every `.md` page, and a `.notecraft` page that has not been saved yet) uses `path-<hash>`, the FNV-1a 64 hash of its path in the notebook with `/` separators. A page without an id loses its versions when it is renamed or moved, because its path is its only identity.
+- `<seconds>` is the time the copy was taken, in seconds since the Unix epoch, by the session clock; `<ext>` is the page file's extension. Only names of this shape are versions: the `original-*.bak`, `canvas-unreadable-*`, and `before-convert-*` copies that conversions and repairs keep in the same folders are never listed, restored, deleted, or pruned as versions.
+- At most one copy per page every 10 minutes. The time of the newest copy on disk is read the first time a page is saved in a session, so restarting does not add a copy each time. A copy equal to the newest one is not kept twice.
+- 50 copies per page are kept (the oldest are deleted first). The engine has `Session::set_versions_keep`; there is no settings key yet.
+- A page file over 8 MiB is not copied. A copy that fails is logged and never stops the save. Without a readable clock, and for a page opened on its own (no notebook folder), nothing is copied.
+- Restore (History > Page Versions) makes a version the page as one undo step, after keeping the text the page has now as a version. The page is then an unsaved change and saves through the normal path, so a file that changed outside, a read-only page, and a page with a conflict are never overwritten. Only a version of the page's own kind (`.md` or `.notecraft`) can be restored.
+
+### 10.2 Trash and the Recycle Bin
+
+Deleted pages and sections move to `.notecraft/trash/<seconds>-<n>/<name>` with an `origin.toml` beside them recording the original path, kind (`page`, `section`, or `group`), position, level, and time (PR 1.13). Undo moves them back.
+
+- History > Notebook Recycle Bin lists the items that have an `origin.toml` (name, original place, deleted time). A slot folder with no note holds something an undone create left for a redo; it is not listed.
+- Restore puts an item back at its original place and position (a page also at its level), as one undo step. If the section or group is gone, a page goes to the end of the section shown and a section to the top level; a taken name gets a number.
+- Delete and Empty Recycle Bin remove files for good and cannot be undone; Empty asks first.
+- Items deleted more than 60 days ago (OneNote's limit) are removed when a notebook opens. The age is the time in `origin.toml`, else the one in the slot name; a slot whose age cannot be told is kept.
+
+### 10.3 Page templates
+
+A template is the starting markdown of a new page. NoteCraft has built-in templates (Blank, Simple Lecture Notes, Meeting Notes, To Do List, Project Overview) in the categories Basic, Academic, Business, and Planners; their text may hold `{date}`, which becomes the date of the day. Templates the user saves (Insert > Page Templates > Save current page as a template) are `.md` files in the `templates` folder of the settings folder (`<settings folder>/templates/<name>.md`, ids `user:<name>`); the page's text and style are kept, and its `notecraft.id`, `created`, `modified`, ink, and positions are not. `default_template` in a section's `.section.toml` names the template new pages in that section start from.
 
 ## 11. Compatibility promises
 
@@ -451,3 +473,4 @@ Page links (schema version 6): a page's `links` rows (the link text and the byte
 | 2026-11-05 | 2 | Section 4.1: default tags can be restyled, hidden, and reordered; what `[tags]` keeps (feat/customize-default-tags). |
 | 2026-11-05 | 2 | Section 3.1 as built (feat/page-ids): `notecraft.id`, `created`, and `modified` written on the first save of a `.notecraft` page; section 5.4: duplicate ids pair nothing. |
 | 2026-11-05 | 2 | Phase 2 close: reviewed (Last reviewed bumped), stage line set to Phase 2 closed. |
+| 2026-11-07 | 3 | Section 10 as built in PR 3.5 (feat/trash-history): page versions (keys, 10 minute rule, 50 copies, restore), the Recycle Bin (60 days instead of 30, restore rules), page templates, and `default_template` in `.section.toml`. |
