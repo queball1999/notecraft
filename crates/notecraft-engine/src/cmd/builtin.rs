@@ -5,8 +5,9 @@
 use super::page;
 use super::search;
 use super::{
-    attach, canvas, draw, edit, equation, file, find, format, ids, layout, links, nav, stamp,
-    structure, tag_summary, tags, text, theme, ArgKind, ArgSpec, CommandId, CommandSpec, Handler,
+    attach, canvas, draw, edit, equation, export, file, find, format, ids, layout, links, nav,
+    stamp, structure, tag_summary, tags, text, theme, ArgKind, ArgSpec, CommandId, CommandSpec,
+    Handler,
 };
 
 const FIND_ARGS: &[ArgSpec] = &[ArgSpec::optional(
@@ -86,6 +87,43 @@ const FILE_PATH_ARGS: &[ArgSpec] = &[ArgSpec::optional(
     ArgKind::String,
     "A .md or .notecraft file; the app asks with a file picker when omitted.",
 )];
+const EXPORT_PDF_ARGS: &[ArgSpec] = &[
+    ArgSpec::optional(
+        "scope",
+        ArgKind::String,
+        "page (the page shown, the default) or section (every page of the section shown).",
+    ),
+    ArgSpec::optional(
+        "path",
+        ArgKind::String,
+        "The PDF file to write; the app asks with a save dialog when omitted. A name with no extension gets .pdf.",
+    ),
+    ArgSpec::optional(
+        "paper",
+        ArgKind::String,
+        "auto (each page's own paper, the default), letter, legal, a4, or a5.",
+    ),
+    ArgSpec::optional(
+        "orientation",
+        ArgKind::String,
+        "portrait (the default) or landscape.",
+    ),
+    ArgSpec::optional(
+        "include_title",
+        ArgKind::Bool,
+        "Print the page title and date at the top of each page (true by default).",
+    ),
+    ArgSpec::optional(
+        "paper_lines",
+        ArgKind::Bool,
+        "Print the page's rule lines or grid behind the content (false by default).",
+    ),
+    ArgSpec::optional(
+        "page_color",
+        ArgKind::Bool,
+        "Print the page's background color (false by default).",
+    ),
+];
 const RECENT_REMOVE_ARGS: &[ArgSpec] = &[
     ArgSpec::required(
         "path",
@@ -674,6 +712,13 @@ pub(super) static SPECS: &[CommandSpec] = &[
         "Export",
         "Export a page, section, or notebook to PDF, HTML, or a zip file.",
     ),
+    CommandSpec::new(
+        ids::FILE_EXPORT_PDF,
+        "Export to PDF",
+        "Save the page or section shown as a PDF file.",
+    )
+    .args(EXPORT_PDF_ARGS)
+    .ready(),
     CommandSpec::new(ids::FILE_OPTIONS, "Options", "Open the NoteCraft settings."),
     CommandSpec::new(
         ids::FILE_ABOUT,
@@ -1989,6 +2034,7 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (ids::FILE_NEW_NOTEBOOK, file::new_notebook),
     (ids::FILE_OPEN_NOTEBOOK, file::open_notebook),
     (ids::FILE_OPEN, file::open_file),
+    (ids::FILE_EXPORT_PDF, export::export_pdf),
     (ids::FILE_RECENT_CLEAR, file::recent_clear),
     (ids::FILE_RECENT_REMOVE, file::recent_remove),
     (ids::FILE_ABOUT, file::about),

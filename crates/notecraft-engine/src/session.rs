@@ -23,10 +23,12 @@ pub use save::{ConvertOutcome, CONVERT_WARNING};
 pub use saving::{ReadPurpose, ReadRequest, RecoveryItem, SaveOutcome, SaveState};
 
 mod attach;
+mod export;
 mod find;
 mod objects;
 
 pub use attach::{AttachKind, Attached, InlineEdit, InsertError};
+pub use export::{PdfJob, PdfScope, MAX_EXPORT_PAGES};
 
 use crate::ink::InkState;
 

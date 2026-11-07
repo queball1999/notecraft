@@ -322,35 +322,41 @@ impl Session {
     /// folder is open. The file may
     /// not exist.
     pub fn attachment_path(&self, src: &str) -> Option<PathBuf> {
-        let decoded = decode_link_path(src.trim());
-        if decoded.is_empty() || decoded.starts_with('#') {
-            return None;
-        }
-        // A network share or device path (`\\server\share`, `//server/share`, `\\?\`, `\\.\`):
-        // reading it can reach another computer and hand it the user's sign-in, and pictures
-        // load as soon as the page shows. Only local files are followed.
-        let mut lead = decoded.chars();
-        if matches!(
-            (lead.next(), lead.next()),
-            (Some('/' | '\\'), Some('/' | '\\'))
-        ) {
-            return None;
-        }
-        // A scheme such as `https:` or `mailto:` (a drive letter is one letter, not a scheme).
-        if let Some((scheme, _)) = decoded.split_once(':') {
-            if scheme.len() > 1 && scheme.chars().all(|c| c.is_ascii_alphanumeric()) {
-                return None;
-            }
-        }
-        let path = Path::new(&decoded);
-        if path.is_absolute() {
-            return Some(path.to_path_buf());
-        }
-        if !path.components().all(|c| matches!(c, Component::Normal(_))) {
-            return None;
-        }
-        Some(self.page_folder()?.join(path))
+        attachment_path_in(self.page_folder().as_deref(), src)
     }
+}
+
+/// [`Session::attachment_path`] for a page in `folder` (the PDF export resolves the pictures of
+/// every page of a section this way). With `folder` `None` only absolute links resolve.
+pub(crate) fn attachment_path_in(folder: Option<&Path>, src: &str) -> Option<PathBuf> {
+    let decoded = decode_link_path(src.trim());
+    if decoded.is_empty() || decoded.starts_with('#') {
+        return None;
+    }
+    // A network share or device path (`\\server\share`, `//server/share`, `\\?\`, `\\.\`):
+    // reading it can reach another computer and hand it the user's sign-in, and pictures
+    // load as soon as the page shows. Only local files are followed.
+    let mut lead = decoded.chars();
+    if matches!(
+        (lead.next(), lead.next()),
+        (Some('/' | '\\'), Some('/' | '\\'))
+    ) {
+        return None;
+    }
+    // A scheme such as `https:` or `mailto:` (a drive letter is one letter, not a scheme).
+    if let Some((scheme, _)) = decoded.split_once(':') {
+        if scheme.len() > 1 && scheme.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return None;
+        }
+    }
+    let path = Path::new(&decoded);
+    if path.is_absolute() {
+        return Some(path.to_path_buf());
+    }
+    if !path.components().all(|c| matches!(c, Component::Normal(_))) {
+        return None;
+    }
+    Some(folder?.join(path))
 }
 
 /// The markdown for one inserted object.

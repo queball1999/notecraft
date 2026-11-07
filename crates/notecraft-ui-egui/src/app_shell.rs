@@ -85,6 +85,21 @@ const FILE_OPENS: [CommandId; 3] = [
     ids::FILE_OPEN,
 ];
 
+/// The toast after `file.export_pdf`: how many pages were saved and where.
+fn export_done_text(value: &Value) -> String {
+    let pages = value.get("pages").and_then(Value::as_u64).unwrap_or(1);
+    let path = value
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let what = if pages == 1 {
+        "1 page".to_owned()
+    } else {
+        format!("{pages} pages")
+    };
+    format!("Saved {what} as a PDF: {path}")
+}
+
 /// Most files taken from one drop.
 const MAX_DROPPED_FILES: usize = 50;
 /// How far the insert point moves down and right after each insert or dropped file, in page
@@ -533,6 +548,9 @@ impl AppShell {
             if FILE_OPENS.iter().any(|open| open.as_str() == id) {
                 self.ribbon.close_backstage();
                 self.toast_open_warnings(output);
+            } else if id == ids::FILE_EXPORT_PDF.as_str() {
+                self.ribbon.close_backstage();
+                self.toasts.push(export_done_text(&output.value));
             } else if id == ids::FILE_ABOUT.as_str() {
                 self.ribbon.open_backstage_on(ids::FILE_ABOUT);
             } else if id == ids::HELP_WHATS_NEW.as_str() {
@@ -644,6 +662,14 @@ impl AppShell {
             self.picker.pick_folder("Open Notebook")
         } else if id == ids::FILE_OPEN.as_str() {
             self.picker.pick_file("Open File")
+        } else if id == ids::FILE_EXPORT_PDF.as_str() {
+            let scope = map
+                .get("scope")
+                .and_then(Value::as_str)
+                .and_then(notecraft_engine::session::PdfScope::from_id)
+                .unwrap_or(notecraft_engine::session::PdfScope::Page);
+            let name = format!("{}.pdf", self.session.pdf_file_stem(scope));
+            self.picker.save_pdf("Export to PDF", &name)
         } else if id == ids::INSERT_PICTURE.as_str() {
             self.picker.pick_picture("Insert Picture")
         } else if id == ids::INSERT_FILE_ATTACHMENT.as_str() {
@@ -2285,13 +2311,14 @@ mod tests {
         harness.get_by_label("File").click();
         harness.run();
         assert!(harness.state().ribbon().backstage_open());
-        harness.get_by_label("Export").click();
+        // Print is still Coming Soon (Export has its own page since PR 3.6).
+        harness.get_by_label("Print").click();
         harness.run();
         assert!(harness
             .state()
             .toasts()
             .texts()
-            .any(|t| t == "Coming Soon: Export"));
+            .any(|t| t == "Coming Soon: Print"));
         harness.get_by_label("Back").click();
         harness.run();
         assert!(!harness.state().ribbon().backstage_open());
