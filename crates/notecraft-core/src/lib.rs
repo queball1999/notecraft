@@ -12,10 +12,12 @@
 pub mod geometry;
 pub mod ink;
 pub mod input;
+pub mod shape;
 
 pub use geometry::{Aabb, Vec2};
 pub use ink::{simplify, InkColor, InkPoint, InkTexture, InkTool, Stroke};
 pub use input::{PointerEvent, PointerKind, PointerPhase, PointerSample};
+pub use shape::{Shape, ShapeKind};
 
 /// Layer number, read by `cargo xtask layers`.
 pub const LAYER: u8 = 0;

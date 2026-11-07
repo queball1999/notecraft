@@ -13,6 +13,8 @@ pub mod ink;
 pub mod math;
 pub mod paper;
 pub mod picture;
+pub mod ruler;
+pub mod shape;
 mod svg;
 pub mod text;
 pub mod viewport;
