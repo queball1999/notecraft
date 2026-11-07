@@ -1,10 +1,10 @@
 # Printing and PDF
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-05. Change: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: project renamed to NoteCraft; earlier changes are in the revision history.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-07. Change: PDF export engine landed, writer choice recorded (PR 3.6, section 7); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: project renamed to NoteCraft; earlier changes are in the revision history.
 
 NoteCraft prints the same way the other craft apps do: render to PDF, then hand the PDF to `craft-print`, which talks to the operating system. One renderer serves Print, Export to PDF, and `notecraft-cli render --format pdf`.
 
-Status: not implemented. Until Phase 3, File > Print and Export > PDF show "Coming Soon".
+Status: Export to PDF is implemented (PR 3.6, section 7); File > Print and Print Preview show "Coming Soon" until PR 3.7.
 
 ## 1. Pipeline
 
@@ -16,7 +16,7 @@ page or section
   -> Export:  craft-atomic write to the chosen path
 ```
 
-- The PDF writer lives in `notecraft-engine` so PDFs can be produced without a window (tests, and any future automation). It must not depend on egui.
+- The PDF writer is `krilla`, chosen over `printpdf` (docs/architecture.md section 13.1). It lives in `notecraft-engine` so PDFs can be produced without a window (tests, and any future automation). It must not depend on egui.
 - Printing lives in the desktop app (`notecraft`), because `craft-print` talks to the OS.
 - Never depend on `winprint` directly; `craft-print` wraps it (AGENTS.md section 6).
 
@@ -63,13 +63,37 @@ Color management through `craft-cms` is an optional feature (`color-managed`), o
 
 Full detail in build_plan/05-phase-3-polish-parity.md, PRs 3.6 to 3.8.
 
-1. `notecraft-engine::export::pdf`: page bounds, pagination, text, ink, shapes, images. Golden tests compare PDF text extraction and rasterized output.
+1. `notecraft-engine::export` (done, PR 3.6): page bounds, pagination, text, ink, images, links. Golden tests compare PDF text extraction, page counts, cut points, and link annotations; no rasterized comparison (no practical pure-Rust rasterizer for tests). Shapes wait for PR 3.1.
 2. `notecraft`: File > Print with the `craft-ui` dialog and `craft-print`; Export > PDF.
 3. The Printing workflow (`.github/workflows/printing.yml`) runs app and UI tests on Windows, macOS, and Linux for any change that touches printing.
 
 ## 6. Testing without a printer
 
 `craft-print` can target a file or a virtual printer on CI. Tests assert that the print job is created with the expected PDF bytes and settings; they never require physical paper.
+
+## 7. What the PDF engine does today (PR 3.6)
+
+Written: `notecraft-engine::export` and `file.export_pdf` (File > Export > Export Page or Export Section). Print and Print Preview are still Coming Soon (PR 3.7); they will call the same `export_pdf` function. Writer: `krilla` (docs/architecture.md section 13).
+
+How sections 3 and 4 are met:
+
+- Pagination is as section 3 says, with these details. The 0.5 inch paper margin is the margin of the bounds. Fit to width shrinks and never enlarges, so a normal page (a 7.5 inch text column) prints at 100 percent on Letter and a little smaller on A4. The paper is the page style's size (an automatic size prints on Letter) unless the options name one. "Page n of m" counts the pages of the whole PDF, so a section export numbers straight through. A cut moves up to the nearest gap between text lines within 15 percent of the tile, else down into the bottom margin by at most 24 units, else up within 60 percent; only a page where text fills the whole range with no gap cuts through a line (side-by-side containers that overlap everywhere).
+- The title is drawn only on the first PDF page of a page because it is the first thing on the canvas. The date under it is the page's `created` time when its frontmatter has one.
+- Text is real text in font subsets with a `ToUnicode` map. Line breaking uses glyph advances only (no kerning, ligatures, or complex script shaping); a font that lacks a character falls to the next font.
+- Links: a page link that resolves to a page in the same export is an in-document link to that page's first PDF page; a link to a page outside the export is shown as a link but has no target; `http`, `https`, and `mailto` links are URI annotations. Links on a single page export have only URI targets.
+- Not done yet: shapes (the page model has none; `layout.rs` has a marked hook), embedding file attachments (the icon and name are drawn), pictures above the canvas texture size (pictures are drawn from the canvas's decoded copy, at most 2048 pixels on a side, so a very large picture is not at original resolution), text shaping, and the print dialog options Scale as a custom percent and Copies (the engine has `Fit::Percent`; the dialog is PR 3.7).
+
+### 7.1 Trying it by hand
+
+On each of Windows, macOS, and Linux:
+
+1. Open a notebook with a page that has a heading, formatted text (bold, italic, a highlight, a link to a web address, a page link `[[Other Page]]`), a list, a table, a picture, an equation, a tagged paragraph (Ctrl+1), and some ink including a highlighter stroke over text.
+2. File > Export, then Export Page. The save dialog starts with the page title and the PDF filter. Save it to the Desktop. A toast says how many pages were saved.
+3. Open the PDF in a viewer (Edge or Acrobat on Windows, Preview on macOS, Evince or Okular on Linux, and once in a browser). Check the title and date, the layout against the canvas, the ink, and the highlighter (text under it stays readable).
+4. Select text with the mouse and copy it into a text editor: it is real text, in reading order. Search the PDF for a word.
+5. Click the web link: the browser opens. Export the section (File > Export > Export Section) with two pages that link to each other: clicking `[[Other Page]]` jumps to that page.
+6. Make a long page (30 or more paragraphs): the PDF has several pages, no line of text is cut in half at the bottom of a page, and the footer reads Page n of m.
+7. Try an empty page, a page with only ink, and a section with 20 pages: each exports without an error toast.
 
 ## Revision history
 
@@ -79,3 +103,4 @@ Full detail in build_plan/05-phase-3-polish-parity.md, PRs 3.6 to 3.8.
 | 2026-10-14 | -1 | Renamed the project from QNote 2.0 to NoteCraft (`.qnote` pages are now `.notecraft`); stated that NoteCraft is related to, but independent of, the ArtCraft apps. |
 | 2026-10-18 | 1 | Stage line: Phase 1 merged into main (#55); the v0.0.2 alpha is next. |
 | 2026-11-05 | 2 | Phase 2 close: reviewed (Last reviewed bumped), stage line set to Phase 2 closed. |
+| 2026-11-07 | 3 | Section 7 (new): what the PDF engine does today and how to try it by hand; writer choice recorded (PR 3.6). |
