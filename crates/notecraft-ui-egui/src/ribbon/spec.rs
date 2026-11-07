@@ -1402,6 +1402,12 @@ pub static TABS: &[Tab] = &[
     },
 ];
 
+/// The Shapes gallery's items, for the gallery test.
+#[cfg(test)]
+pub(super) fn shape_gallery_items() -> &'static [Item] {
+    SHAPE_KINDS
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -1659,10 +1665,4 @@ mod tests {
             serde_json::json!({ "style": "heading1", "points": 11.0 })
         );
     }
-}
-
-/// The Shapes gallery's items, for the gallery test.
-#[cfg(test)]
-pub(super) fn shape_gallery_items() -> &'static [Item] {
-    SHAPE_KINDS
 }

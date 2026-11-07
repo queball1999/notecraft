@@ -331,7 +331,7 @@ pub fn point_in_polygon(poly: &[Vec2], p: Vec2) -> bool {
 /// the work is bounded by the square of the point count.
 pub fn triangulate(poly: &[Vec2]) -> Vec<[u32; 3]> {
     let n = poly.len();
-    if n < 3 || n > 4096 {
+    if !(3..=4096).contains(&n) {
         return Vec::new();
     }
     let area: f32 = poly
@@ -473,8 +473,7 @@ const RESIZE_HANDLES: [(i8, i8); 8] = [
 pub fn handles(shape: &Shape, knob: f32) -> Vec<(Handle, Vec2)> {
     let (hw, hh) = (shape.w / 2.0, shape.h / 2.0);
     let mut out = Vec::new();
-    let rotate_at;
-    if shape.kind.is_line() {
+    let rotate_at = if shape.kind.is_line() {
         out.push((Handle::Endpoint(0), to_page(shape, Vec2::new(-hw, -hh))));
         out.push((Handle::Endpoint(1), to_page(shape, Vec2::new(hw, hh))));
         let length = Vec2::new(shape.w, shape.h).length();
@@ -489,14 +488,14 @@ pub fn handles(shape: &Shape, knob: f32) -> Vec<(Handle, Vec2)> {
         } else {
             normal
         };
-        rotate_at = normal * knob;
+        normal * knob
     } else {
         for (sx, sy) in RESIZE_HANDLES {
             let local = Vec2::new(f32::from(sx) * hw, f32::from(sy) * hh);
             out.push((Handle::Resize { sx, sy }, to_page(shape, local)));
         }
-        rotate_at = Vec2::new(0.0, -hh - knob);
-    }
+        Vec2::new(0.0, -hh - knob)
+    };
     out.push((Handle::Rotate, to_page(shape, rotate_at)));
     out
 }

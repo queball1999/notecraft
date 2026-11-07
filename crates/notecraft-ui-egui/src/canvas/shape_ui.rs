@@ -443,15 +443,17 @@ pub(crate) fn paint_shape(painter: &Painter, map: PageToScreen, shape: &Shape) {
         if let Some(area) = local_fill_area(shape) {
             let fill = color32(fill);
             let pts: Vec<Pos2> = area.iter().map(|p| map.pos(to_page(shape, *p))).collect();
-            let mut mesh = Mesh::default();
-            mesh.vertices = pts
-                .iter()
-                .map(|&pos| Vertex {
-                    pos,
-                    uv: WHITE_UV,
-                    color: fill,
-                })
-                .collect();
+            let mut mesh = Mesh {
+                vertices: pts
+                    .iter()
+                    .map(|&pos| Vertex {
+                        pos,
+                        uv: WHITE_UV,
+                        color: fill,
+                    })
+                    .collect(),
+                ..Mesh::default()
+            };
             for [a, b, c] in triangulate(&area) {
                 mesh.add_triangle(a, b, c);
             }
