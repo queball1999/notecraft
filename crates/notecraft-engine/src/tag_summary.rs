@@ -9,9 +9,9 @@
 //! day the page was last modified (OneNote groups by the day each tag was applied, which a
 //! plain text file cannot record).
 
+use crate::search::SearchScope;
 #[cfg(not(target_arch = "wasm32"))]
-use crate::search::SearchRoot;
-use crate::search::{SearchContext, SearchScope};
+use crate::search::{SearchContext, SearchRoot};
 
 /// How the items are grouped, as in OneNote's "Group tags by" list.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
