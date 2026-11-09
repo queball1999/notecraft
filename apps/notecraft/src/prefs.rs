@@ -26,7 +26,42 @@ pub struct Prefs {
     pub draw: DrawPrefs,
     pub tags: TagPrefs,
     pub links: LinkPrefs,
+    pub snap: SnapPrefs,
     pub whats_new: WhatsNewPrefs,
+}
+
+/// Snapping while objects are dragged (View > Snap to Grid and Alignment Guides). A value of
+/// the wrong type is read as the default.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct SnapPrefs {
+    /// Snap to the rule lines or grid of the page (default off).
+    #[serde(deserialize_with = "lenient_false")]
+    pub grid: bool,
+    /// Snap to nearby objects and show guides (default on).
+    #[serde(deserialize_with = "lenient_true")]
+    pub guides: bool,
+}
+
+impl Default for SnapPrefs {
+    fn default() -> Self {
+        Self {
+            grid: false,
+            guides: true,
+        }
+    }
+}
+
+impl SnapPrefs {
+    /// Record the session's settings; leaves them alone when nothing changed.
+    pub fn observe(&mut self, grid: bool, guides: bool) {
+        if self.grid != grid {
+            self.grid = grid;
+        }
+        if self.guides != guides {
+            self.guides = guides;
+        }
+    }
 }
 
 /// Page link settings. `update_on_rename` (default on) rewrites links when a page is renamed or
@@ -59,6 +94,22 @@ where
     Ok(match Any::deserialize(deserializer)? {
         Any::Flag(flag) => flag,
         Any::Other(_) => true,
+    })
+}
+
+fn lenient_false<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Any {
+        Flag(bool),
+        Other(serde::de::IgnoredAny),
+    }
+    Ok(match Any::deserialize(deserializer)? {
+        Any::Flag(flag) => flag,
+        Any::Other(_) => false,
     })
 }
 
@@ -548,6 +599,17 @@ impl ThemePrefs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snap_settings_round_trip_and_bad_values_fall_back() {
+        let mut prefs = Prefs::default();
+        assert!(!prefs.snap.grid && prefs.snap.guides);
+        prefs.snap.observe(true, false);
+        let back: Prefs = toml::from_str(&toml::to_string(&prefs).unwrap()).unwrap();
+        assert!(back.snap.grid && !back.snap.guides);
+        let bad: Prefs = toml::from_str("[snap]\ngrid = \"x\"\nguides = 4\n").unwrap();
+        assert!(!bad.snap.grid && bad.snap.guides);
+    }
 
     #[test]
     fn whats_new_opens_on_the_first_launch_and_records_the_version() {

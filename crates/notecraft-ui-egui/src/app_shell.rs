@@ -292,6 +292,13 @@ impl AppShell {
         self.session.default_rule_lines().id()
     }
 
+    /// Restore the snapping settings (View > Snap to Grid, Alignment Guides).
+    pub fn set_snap(&mut self, grid: bool, guides: bool) {
+        let view = self.session.view_mut();
+        view.snap_to_grid = grid;
+        view.alignment_guides = guides;
+    }
+
     /// Restore `links.update_on_rename` from the saved settings.
     pub fn set_link_update_on_rename(&mut self, on: bool) {
         self.session.set_link_update_on_rename(on);

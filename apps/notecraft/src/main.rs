@@ -104,6 +104,8 @@ impl eframe::App for App {
         self.store.update(|p| p.tags.observe(tag_set));
         let rules = self.shell.default_rule_lines();
         self.store.update(|p| p.draw.observe_rules(rules));
+        let (grid, guides) = (view.snap_to_grid, view.alignment_guides);
+        self.store.update(|p| p.snap.observe(grid, guides));
         let update_links = self.shell.session().link_update_on_rename();
         self.store.update(|p| p.links.observe(update_links));
 
@@ -244,6 +246,7 @@ fn main() -> eframe::Result<()> {
     let tag_set = store.get().tags.tag_set();
     let default_rules = store.get().draw.default_rules().to_owned();
     let update_links = store.get().links.update_on_rename;
+    let snap = store.get().snap.clone();
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("NoteCraft")
         .with_app_id(APP_ID)
@@ -303,6 +306,7 @@ fn main() -> eframe::Result<()> {
             shell.set_templates_dir(store.dir().map(|dir| dir.join("templates")));
             shell.set_default_rule_lines(&default_rules);
             shell.set_link_update_on_rename(update_links);
+            shell.set_snap(snap.grid, snap.guides);
             shell.set_clock(clock::local());
             // A path on the command line wins; if it cannot open (the shell toasts why), or
             // none was given, reopen what was open last. With nothing recent, the start page
