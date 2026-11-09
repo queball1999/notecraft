@@ -4,6 +4,7 @@
 //! are kept in the session per page; the canvas block stores them in PR 1.9.
 
 use notecraft_canvas::ink::erase as erase_geometry;
+use notecraft_canvas::ink::recognize::THRESHOLD;
 use notecraft_canvas::RuleLines;
 use notecraft_core::ink::MAX_STROKE_POINTS;
 use notecraft_core::{InkColor, InkPoint, InkTexture, InkTool, Stroke, Vec2};
@@ -615,6 +616,15 @@ pub(super) fn add_stroke(
             id,
             "the page cannot hold another stroke".to_owned(),
         ));
+    }
+    // Ink to Shape (PR 3.2): a pen stroke the recognizer is sure of is replaced by the shape,
+    // as a second undo step, so undoing it brings the ink back.
+    if tool == InkTool::Pen && session.ink().ink_to_shape() {
+        if let Some(shape) = super::ink_shape::convert(session, &page, &stroke_id, THRESHOLD) {
+            return Ok(CommandOutput {
+                value: json!({ "id": stroke_id, "shape": shape.id }),
+            });
+        }
     }
     Ok(CommandOutput {
         value: json!({ "id": stroke_id }),

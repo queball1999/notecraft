@@ -1039,7 +1039,7 @@ const DRAW_GROUPS: &[Group] = &[
                 Button::large("Shapes", Icon::Shapes, ids::DRAW_SHAPE).shapes(&SHAPES_MENU),
             ),
             Column::Large(Button::large(
-                "Automatic Shapes",
+                "Ink to Shape",
                 Icon::InkToShape,
                 ids::DRAW_INK_TO_SHAPE,
             )),

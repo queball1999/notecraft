@@ -128,7 +128,7 @@ fn target(
     Ok((page, index, shape))
 }
 
-fn shape_json(shape: &Shape) -> Value {
+pub(super) fn shape_json(shape: &Shape) -> Value {
     json!({
         "id": shape.id,
         "kind": shape.kind.id(),

@@ -783,6 +783,7 @@ const UNDO_CASES: &[(&str, &str)] = &[
         "shape.insert",
         r#"{ "kind": "star", "x": 10, "y": 20, "w": 80, "h": 60 }"#,
     ),
+    ("ink.to_shape", r#"{ "id": "s1" }"#),
     ("shape.move", r#"{ "id": "sh1", "dx": 10, "dy": 5 }"#),
     (
         "shape.resize",

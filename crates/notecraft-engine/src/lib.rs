@@ -23,6 +23,7 @@ pub mod mock;
 pub mod open;
 pub mod panes;
 pub mod recent;
+pub mod replay;
 pub mod search;
 pub mod session;
 pub mod stamp;

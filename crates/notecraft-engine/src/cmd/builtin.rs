@@ -2,7 +2,9 @@
 //! every id in [`ids`]. Commands whose engine work is not done yet are Coming Soon; a
 //! feature PR flips its command to Ready and adds its handler to [`HANDLERS`].
 
+use super::ink_shape;
 use super::page;
+use super::replay;
 use super::search;
 use super::shape;
 use super::{
@@ -674,6 +676,38 @@ const RULER_ARGS: &[ArgSpec] = &[
     ArgSpec::optional("angle", ArgKind::Number, "Degrees clockwise."),
     ArgSpec::optional("length", ArgKind::Number, "Length in page units."),
 ];
+const INK_TO_SHAPE_MODE_ARGS: &[ArgSpec] = &[ArgSpec::optional(
+    "enabled",
+    ArgKind::Bool,
+    "Turn Ink to Shape on or off; toggled when left out.",
+)];
+const INK_TO_SHAPE_ARGS: &[ArgSpec] = &[
+    ArgSpec::optional(
+        "id",
+        ArgKind::String,
+        "The stroke to convert; the topmost pen stroke of the page when left out.",
+    ),
+    ArgSpec::optional(
+        "threshold",
+        ArgKind::Number,
+        "How sure the recognizer must be, 0 to 1 (default 0.6).",
+    ),
+];
+const INK_REPLAY_ARGS: &[ArgSpec] = &[ArgSpec::optional(
+    "enabled",
+    ArgKind::Bool,
+    "Start (true) or end (false) the replay; toggled when left out.",
+)];
+const REPLAY_SEEK_ARGS: &[ArgSpec] = &[ArgSpec::required(
+    "time",
+    ArgKind::Number,
+    "Seconds from the start of the replay.",
+)];
+const REPLAY_ADVANCE_ARGS: &[ArgSpec] = &[ArgSpec::required(
+    "seconds",
+    ArgKind::Number,
+    "Seconds of time to let pass.",
+)];
 const LINK_FOLLOW_ARGS: &[ArgSpec] = &[
     ArgSpec::required(
         "target",
@@ -1559,7 +1593,44 @@ pub(super) static SPECS: &[CommandSpec] = &[
         ids::DRAW_INK_REPLAY,
         "Ink Replay",
         "Play back how the ink on the page was drawn.",
-    ),
+    )
+    .args(INK_REPLAY_ARGS)
+    .ready(),
+    CommandSpec::new(ids::REPLAY_PLAY, "Play", "Play the ink replay.").ready(),
+    CommandSpec::new(ids::REPLAY_PAUSE, "Pause", "Pause the ink replay.").ready(),
+    CommandSpec::new(
+        ids::REPLAY_REWIND,
+        "Rewind",
+        "Go back to the start of the ink replay.",
+    )
+    .ready(),
+    CommandSpec::new(
+        ids::REPLAY_SKIP_BACK,
+        "Skip Back",
+        "Go back to the start of the stroke being drawn, or the one before it.",
+    )
+    .ready(),
+    CommandSpec::new(
+        ids::REPLAY_SKIP_FORWARD,
+        "Skip Forward",
+        "Go forward to the start of the next stroke.",
+    )
+    .ready(),
+    CommandSpec::new(
+        ids::REPLAY_SEEK,
+        "Seek Replay",
+        "Go to a time in the ink replay.",
+    )
+    .args(REPLAY_SEEK_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::REPLAY_ADVANCE,
+        "Advance Replay",
+        "Let time pass in the ink replay.",
+    )
+    .args(REPLAY_ADVANCE_ARGS)
+    .ready(),
+    CommandSpec::new(ids::REPLAY_CLOSE, "Close Replay", "End the ink replay.").ready(),
     CommandSpec::new(
         ids::DRAW_COLOR,
         "Color",
@@ -1756,7 +1827,17 @@ pub(super) static SPECS: &[CommandSpec] = &[
         ids::DRAW_INK_TO_SHAPE,
         "Ink to Shape",
         "Turn new drawings into clean shapes.",
-    ),
+    )
+    .args(INK_TO_SHAPE_MODE_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::INK_TO_SHAPE,
+        "Convert Stroke to Shape",
+        "Turn a pen stroke into the shape it looks like.",
+    )
+    .args(INK_TO_SHAPE_ARGS)
+    .undoable()
+    .ready(),
     CommandSpec::new(
         ids::DRAW_INK_TO_TEXT,
         "Ink to Text",
@@ -2379,6 +2460,17 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (ids::DRAW_COLOR, draw::draw_color),
     (ids::DRAW_THICKNESS, draw::draw_thickness),
     (ids::INK_ADD_STROKE, draw::add_stroke),
+    (ids::DRAW_INK_TO_SHAPE, ink_shape::toggle),
+    (ids::INK_TO_SHAPE, ink_shape::to_shape),
+    (ids::DRAW_INK_REPLAY, replay::ink_replay),
+    (ids::REPLAY_PLAY, replay::play),
+    (ids::REPLAY_PAUSE, replay::pause),
+    (ids::REPLAY_REWIND, replay::rewind),
+    (ids::REPLAY_SKIP_BACK, replay::skip_back),
+    (ids::REPLAY_SKIP_FORWARD, replay::skip_forward),
+    (ids::REPLAY_SEEK, replay::seek),
+    (ids::REPLAY_ADVANCE, replay::advance),
+    (ids::REPLAY_CLOSE, replay::close),
     (ids::DRAW_SHAPE, shape::draw_shape),
     (ids::DRAW_RULER, shape::ruler),
     (ids::SHAPE_INSERT, shape::insert),

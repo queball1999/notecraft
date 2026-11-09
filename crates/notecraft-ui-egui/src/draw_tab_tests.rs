@@ -50,7 +50,7 @@ fn the_draw_tab_has_onenote_groups_and_buttons() {
         "Insert Space",
         "Format Background",
         "Shapes",
-        "Automatic Shapes",
+        "Ink to Shape",
         "Ink to Text",
         "Ink to Math",
         "Ink Replay",

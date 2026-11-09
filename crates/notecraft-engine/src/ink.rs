@@ -10,6 +10,8 @@ use notecraft_canvas::ruler::Ruler;
 use notecraft_canvas::shape::ShapeLayer;
 use notecraft_core::{InkColor, InkTexture, ShapeKind};
 
+use crate::replay::Replay;
+
 /// Page units per point: the page is 96 per inch, a point is 1/72 inch.
 pub const PAGE_UNITS_PER_POINT: f32 = 96.0 / 72.0;
 /// Thinnest and thickest pen the commands accept, in points.
@@ -319,6 +321,11 @@ pub struct InkState {
     /// The ruler: a view aid, not part of the page and never saved.
     pub(crate) ruler: Ruler,
     pub(crate) ruler_visible: bool,
+    /// Ink to Shape is on: a finished pen stroke the recognizer is sure of becomes a shape
+    /// (PR 3.2).
+    pub(crate) ink_to_shape: bool,
+    /// The Ink Replay in progress, a view aid that is never saved (PR 3.2).
+    pub(crate) replay: Option<Replay>,
 }
 
 impl Default for InkState {
@@ -338,6 +345,8 @@ impl Default for InkState {
             selected_shape: None,
             ruler: Ruler::default(),
             ruler_visible: false,
+            ink_to_shape: false,
+            replay: None,
         }
     }
 }
@@ -443,6 +452,11 @@ impl InkState {
         self.selected_shape
             .as_ref()
             .map(|(page, id)| (page.as_str(), id.as_str()))
+    }
+
+    /// Whether Ink to Shape is on.
+    pub fn ink_to_shape(&self) -> bool {
+        self.ink_to_shape
     }
 
     /// The ruler, and whether it is shown.

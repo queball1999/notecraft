@@ -1,6 +1,6 @@
 # Phase 3: polish and parity
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-07. Change: PR 3.6 landed (PDF export engine, EX-02); earlier: PR 3.1 landed: Notes (landed) added (feat/shapes); earlier: PR 3.5 landed (Notes (landed) added); earlier: release numbering stays on 0.0.x until the plan is complete (v0.1.0; maintainer decision); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: Phase 3 estimate 664-1,126 hours with OneNote import; OneNote import of every OneNote file type (`.one`, `.onex`, `.onetoc2`, `.onepkg`) moved into Phase 3 with full fidelity (PR 3.16, 3.17; maintainer decision, 2026-10-16); Ink Replay scheduled in PR 3.2 (maintainer decision, 2026-10-15); Phase 3 estimate 404-686 hours.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-09. Change: PR 3.2 landed (Notes (landed) added); earlier: PR 3.6 landed (PDF export engine, EX-02); earlier: PR 3.1 landed: Notes (landed) added (feat/shapes); earlier: PR 3.5 landed (Notes (landed) added); earlier: release numbering stays on 0.0.x until the plan is complete (v0.1.0; maintainer decision); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: Phase 3 estimate 664-1,126 hours with OneNote import; OneNote import of every OneNote file type (`.one`, `.onex`, `.onetoc2`, `.onepkg`) moved into Phase 3 with full fidelity (PR 3.16, 3.17; maintainer decision, 2026-10-16); Ink Replay scheduled in PR 3.2 (maintainer decision, 2026-10-15); Phase 3 estimate 404-686 hours.
 
 
 Goal: close the gap to OneNote for everyday use. Shapes, ink to shape, selection tools, table editing, spell check, trash and page versions, templates, print and PDF, HTML export, copy link to page, new window, Quick Access Toolbar, touch, localization plumbing, performance, and import of OneNote's own files (`.one`, `.onex`, `.onetoc2`, `.onepkg`). Ends with the v0.0.4 beta.
@@ -59,6 +59,8 @@ Commits:
 4. `feat(ui): replay ink in drawing order`
 
 PR title: `feat(canvas): convert ink to shapes and replay ink`.
+
+Notes (landed): Branch `feat/ink-to-shape`. Commits: `feat(canvas): recognize basic shapes from strokes` (includes the accuracy table test, the plan's commit 3), `feat(ui): add ink to shape toggle and replay ink in drawing order` (commits 2 and 4 together: the engine commands and the window came as one piece). The recognizer, its fits, and the accuracy table are in docs/architecture.md section 10.5; Ink Replay is in 10.6. Decisions: (1) the recognizer is written from the plan's description, not ported, so no ATTRIBUTION.md row. (2) The stroke is added as one undo step and the conversion is the next one, so undo restores the ink as asked. (3) Confidence comes from the real outline distance, the better of ellipse and polygon wins for a closed stroke (a hexagon is nearly round), and recognition adds Diamond, Parallelogram, Trapezoid, Pentagon, Hexagon, and turned rectangles beyond the plan's list. (4) The Draw button reads "Ink to Shape" (it was "Automatic Shapes"); the mode is remembered in the settings. (5) Replay is session view state; commands `replay.*` are the transport bar, and transport commands with no replay running answer `active: false` instead of failing. (6) Replay takes no speed control, and the bar is also shown in Full Page View. No new dependencies. Not done: recognition of rounded rectangles, stars, clouds, scalene triangles; real-pen tuning of the threshold (hand check).
 
 ## PR 3.3: selection, z-order, snapping, insert space
 
@@ -419,3 +421,4 @@ Beta hardening (section above) adds 80-160 hours outside the phase.
 | 2026-11-07 | 3 | PR 3.5 landed on feat/trash-history: Notes (landed) added; templates live in the settings folder, not a Templates section. |
 | 2026-11-07 | 3 | PR 3.1 landed: Notes (landed) added to PR 3.1. |
 | 2026-11-07 | 3 | PR 3.6 landed (feat/pdf-export): Notes (landed) added to the PR section. |
+| 2026-11-09 | 3 | PR 3.2 landed (feat/ink-to-shape): Notes (landed) added to PR 3.2. |

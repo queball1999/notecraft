@@ -20,7 +20,7 @@ use crate::ribbon::{self, Clicked, Ribbon};
 use crate::shortcuts::Shortcuts;
 use crate::themes::{self, Mode, OsFonts, Preset, ThemeTokens};
 use crate::toast::{self, Toasts};
-use crate::{bars, find_bar, start, status};
+use crate::{bars, find_bar, replay_bar, start, status};
 /// Height of the status bar, in points.
 pub const STATUS_HEIGHT: f32 = 24.0;
 /// Default width of the notebook and page panes, in points.
@@ -290,6 +290,16 @@ impl AppShell {
     /// Create Pages with Rule Lines is off).
     pub fn default_rule_lines(&self) -> &'static str {
         self.session.default_rule_lines().id()
+    }
+
+    /// Restore Draw > Ink to Shape from the saved settings.
+    pub fn set_ink_to_shape(&mut self, on: bool) {
+        self.session.set_ink_to_shape(on);
+    }
+
+    /// Whether Ink to Shape is on, for saving in the settings.
+    pub fn ink_to_shape(&self) -> bool {
+        self.session.ink().ink_to_shape()
     }
 
     /// Restore `links.update_on_rename` from the saved settings.
@@ -718,6 +728,15 @@ impl AppShell {
         // The open History panes list the page and notebook shown now, and what a save or an
         // undo changed.
         self.session.refresh_panes();
+        // Ink Replay: leaving the page ends it, and while it plays the time of the frame goes
+        // to it (a long frame counts for at most a tenth of a second, so no stroke is skipped).
+        self.session.end_stale_replay();
+        if self.session.replay().is_some_and(|replay| replay.playing()) {
+            let dt = ctx.input(|input| input.unstable_dt).clamp(0.0, 0.1);
+            if self.session.replay_advance(dt) {
+                ctx.request_repaint();
+            }
+        }
         // Ctrl+=, Ctrl+-, and Ctrl+0 belong to OneNote's shortcuts, not to egui's UI scaling.
         if ctx.options(|options| options.zoom_with_keyboard) {
             ctx.options_mut(|options| options.zoom_with_keyboard = false);
@@ -842,6 +861,8 @@ impl AppShell {
             shape: (self.session.ink().tool() == notecraft_engine::DrawTool::Shape)
                 .then(|| self.session.ink().shape_kind().id()),
             ruler: self.session.ink().ruler().1,
+            ink_to_shape: self.session.ink().ink_to_shape(),
+            replay: self.session.replay().is_some(),
         };
         if self.ribbon.backstage_open() {
             let clicked = self
@@ -980,7 +1001,12 @@ impl AppShell {
                     egui::vec2(full.width(), find_bar::height(session)),
                 );
                 find_bar::show(ui, find, session, &tokens, &mut clicked);
-                let page = egui::Rect::from_min_max(egui::pos2(full.min.x, find.max.y), full.max);
+                let replay = egui::Rect::from_min_size(
+                    egui::pos2(full.min.x, find.max.y),
+                    egui::vec2(full.width(), replay_bar::height(session)),
+                );
+                replay_bar::show(ui, replay, session, &tokens, &mut clicked);
+                let page = egui::Rect::from_min_max(egui::pos2(full.min.x, replay.max.y), full.max);
                 canvas::show(ui, page, session, canvas_ui, &tokens, &mut clicked)
             })
             .inner;
@@ -1009,7 +1035,13 @@ impl AppShell {
         let canvas_width = egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(tokens.canvas_bg))
             .show(ui, |ui| {
-                let page = ui.max_rect();
+                let full = ui.max_rect();
+                let bar = egui::Rect::from_min_size(
+                    full.min,
+                    egui::vec2(full.width(), replay_bar::height(session)),
+                );
+                replay_bar::show(ui, bar, session, tokens, &mut clicked);
+                let page = egui::Rect::from_min_max(egui::pos2(full.min.x, bar.max.y), full.max);
                 let width = canvas::show(ui, page, session, canvas_ui, tokens, &mut clicked);
                 let size = egui::vec2(32.0, 32.0);
                 // Left of the vertical scroll bar.

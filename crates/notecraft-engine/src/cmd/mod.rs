@@ -21,6 +21,9 @@ mod format_tests;
 mod guard;
 mod history;
 pub mod ids;
+mod ink_shape;
+#[cfg(test)]
+mod ink_shape_tests;
 mod layout;
 mod links;
 #[cfg(test)]
@@ -28,6 +31,9 @@ mod links_tests;
 mod nav;
 mod page;
 mod registry;
+mod replay;
+#[cfg(test)]
+mod replay_tests;
 mod search;
 mod shape;
 #[cfg(test)]
