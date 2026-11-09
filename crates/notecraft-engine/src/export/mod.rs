@@ -19,6 +19,7 @@ mod ink;
 mod layout;
 mod model;
 mod paginate;
+mod shapes;
 mod tags;
 mod text;
 mod write;

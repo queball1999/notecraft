@@ -445,3 +445,60 @@ fn equations_are_drawn_as_images_and_bad_ones_fall_back_to_source() {
     let bad = export(&[page("b.md", "B", "$$\\frac{$$\n")]);
     assert_eq!(bad.out.page_count, 1);
 }
+
+/// The decoded content stream of PDF page `n` as text.
+fn content_of(made: &Made, n: u32) -> String {
+    let id = *made.doc.get_pages().get(&n).expect("page");
+    String::from_utf8_lossy(&made.doc.get_page_content(id)).into_owned()
+}
+
+#[test]
+fn shapes_are_vector_paths_in_paint_order_under_the_ink() {
+    use notecraft_core::{Shape, ShapeKind, Vec2};
+    let mut p = page("nb/shapes.md", "Shapes", "Some text.\n");
+    let mut boxed = Shape::from_corners(
+        "a",
+        ShapeKind::Rectangle,
+        Vec2::new(100.0, 200.0),
+        Vec2::new(300.0, 300.0),
+        InkColor([200, 0, 0, 255]),
+        4.0,
+    );
+    boxed.fill = Some(InkColor([0, 0, 255, 255]));
+    boxed.rot = 30.0;
+    let arrow = Shape::from_corners(
+        "b",
+        ShapeKind::Arrow,
+        Vec2::new(100.0, 400.0),
+        Vec2::new(300.0, 450.0),
+        InkColor([0, 128, 0, 255]),
+        2.0,
+    );
+    p.shapes = vec![boxed, arrow];
+    p.strokes = vec![Stroke {
+        id: "s1".into(),
+        tool: InkTool::Pen,
+        color: InkColor([255, 0, 255, 255]),
+        width: 3.0,
+        texture: InkTexture::Plain,
+        points: vec![
+            InkPoint::new(50.0, 250.0, 0.5),
+            InkPoint::new(200.0, 260.0, 1.0),
+        ],
+    }];
+    let made = export(&[p]);
+    let content = content_of(&made, 1);
+    // Fill blue, then the green arrow, then the magenta ink.
+    let blue = content.find("0 0 1 rg").expect("blue fill");
+    let green = content.find("0.50196").expect("green arrow");
+    let magenta = content.find("1 0 1 rg").expect("ink");
+    assert!(blue < green && green < magenta, "{content}");
+    assert!(content.contains("0.78431374 0 0 RG 4 w"), "red outline, 4 wide");
+    // The box (100,200)-(300,300) turned 30 degrees about (200,250): first corner is exact.
+    assert!(content.contains("138.39746 156.69873 m"), "{content}");
+    // The arrow head is filled and stroked (B) in the outline color.
+    assert!(content.contains("\nB\n"), "{content}");
+    // Without shapes the colors are absent.
+    let plain = export(&[page("nb/p.md", "Plain", "Some text.\n")]);
+    assert!(!content_of(&plain, 1).contains("0 0 1 rg"));
+}

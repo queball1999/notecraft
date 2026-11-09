@@ -191,6 +191,10 @@ impl Session {
                 .layer(&page.id)
                 .map(|layer| layer.strokes().to_vec())
                 .unwrap_or_default();
+            out.shapes = self
+                .page_shapes(&page.id)
+                .map(|layer| layer.shapes().to_vec())
+                .unwrap_or_default();
             out.style = self.page_styles.get(&page.id).copied().unwrap_or_default();
             return out;
         }
@@ -228,6 +232,7 @@ impl Session {
                 })
                 .collect();
             out.strokes = canvas.strokes;
+            out.shapes = canvas.shapes;
             out.style = if read.truncated {
                 PageStyle::default()
             } else {

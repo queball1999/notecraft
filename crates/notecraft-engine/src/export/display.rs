@@ -228,10 +228,30 @@ pub struct InkShape {
     pub bounds: Rect,
 }
 
+/// One part of a drawn shape: a polygon or polyline, with the shape's turn already applied.
+#[derive(Clone, Debug)]
+pub struct ShapePart {
+    pub points: Vec<(f32, f32)>,
+    pub closed: bool,
+    /// The fill color and its opacity (0 to 1).
+    pub fill: Option<(Rgb, f32)>,
+    /// The outline color, width, and opacity (0 to 1).
+    pub stroke: Option<(Rgb, f32, f32)>,
+}
+
+/// One shape of the page ready to draw: the fill first, then the outline parts and arrow heads.
+#[derive(Clone, Debug)]
+pub struct ShapeDraw {
+    pub parts: Vec<ShapePart>,
+    pub bounds: Rect,
+}
+
 /// A page laid out in page units.
 #[derive(Clone, Debug, Default)]
 pub struct Laid {
     pub items: Vec<Item>,
+    /// Shapes in paint order: over the text, under the ink.
+    pub shapes: Vec<ShapeDraw>,
     pub ink: Vec<InkShape>,
     /// The vertical extent of every line of text, for finding places to cut.
     pub text_bands: Vec<(f32, f32)>,
@@ -242,6 +262,7 @@ impl Laid {
     pub fn bounds(&self) -> Option<Rect> {
         let items = self.items.iter().map(Item::bounds);
         let ink = self.ink.iter().map(|s| s.bounds);
-        items.chain(ink).reduce(Rect::union)
+        let shapes = self.shapes.iter().map(|s| s.bounds);
+        items.chain(shapes).chain(ink).reduce(Rect::union)
     }
 }

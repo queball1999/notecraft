@@ -6,8 +6,8 @@
 //! sizes, and spacing, in page units (96 per inch), so a page prints the way it looks. The
 //! result is a [`Laid`] display list; `paginate` cuts it and `write` draws it.
 //!
-//! Hook for shapes: the page model has no shapes yet. When it does, add them as `Item::Poly`
-//! and `Item::Frame` values in [`lay_page`], after the containers and before the ink.
+//! Shapes (PR 3.1) become [`super::display::ShapeDraw`] values from the canvas's own geometry
+//! (`super::shapes`), drawn after the text and before the ink, as on the canvas.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -147,6 +147,7 @@ pub fn lay_page(env: &Env<'_>, faces: &mut FaceSet, page: &PdfPage) -> Laid {
             y_flow = top + height + CONTAINER_GAP;
         }
     }
+    layout.laid.shapes = super::shapes::draw(&page.shapes);
     layout.laid.ink = super::ink::shapes(&page.strokes);
     layout.laid
 }

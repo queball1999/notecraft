@@ -6,7 +6,7 @@
 
 use notecraft_canvas::picture::Picture;
 use notecraft_canvas::PaperSize;
-use notecraft_core::Stroke;
+use notecraft_core::{Shape, Stroke};
 use notecraft_markdown::{LinkIndex, TagSet};
 use notecraft_model::{Container, PlacedObject};
 
@@ -84,6 +84,8 @@ pub struct PdfPage {
     pub objects: Vec<PlacedObject>,
     /// Ink, in paint order.
     pub strokes: Vec<Stroke>,
+    /// Shapes, in paint order (over the text, under the ink).
+    pub shapes: Vec<Shape>,
     pub style: PageStyle,
 }
 
