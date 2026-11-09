@@ -474,7 +474,7 @@ impl Group {
 /// and the File backstage entries.
 pub fn all_commands() -> Vec<(&'static str, CommandId, &'static [Arg])> {
     let mut out = Vec::new();
-    for tab in TABS {
+    for tab in TABS.iter().chain(CONTEXT_TABS) {
         match tab.kind {
             TabKind::Backstage(items) => {
                 out.extend(items.iter().map(|i| (i.label, i.command, i.args)));
@@ -1205,6 +1205,66 @@ const REVIEW_GROUPS: &[Group] = &[
     },
 ];
 
+// Table Layout tab (contextual: shown while the caret is in a table, PR 3.4)
+
+const TABLE_SELECT_ITEMS: &[Item] = &[
+    Item::new("Select Cell", ids::TABLE_SELECT_CELL),
+    Item::new("Select Row", ids::TABLE_SELECT_ROW),
+    Item::new("Select Column", ids::TABLE_SELECT_COLUMN),
+    Item::new("Select Table", ids::TABLE_SELECT),
+];
+
+const TABLE_DELETE_ITEMS: &[Item] = &[
+    Item::new("Delete Columns", ids::TABLE_DELETE_COLUMNS),
+    Item::new("Delete Rows", ids::TABLE_DELETE_ROWS),
+    Item::new("Delete Table", ids::TABLE_DELETE),
+];
+
+const TABLE_GROUPS: &[Group] = &[
+    Group {
+        name: "Table",
+        columns: &[
+            Column::Large(
+                Button::large("Select", Icon::SelectTable, ids::TABLE_SELECT)
+                    .dropdown(TABLE_SELECT_ITEMS),
+            ),
+            Column::Large(Button::large(
+                "Header Row",
+                Icon::HeaderRow,
+                ids::TABLE_HEADER_ROW,
+            )),
+        ],
+    },
+    Group {
+        name: "Rows & Columns",
+        columns: &[
+            Column::Large(
+                Button::large("Delete", Icon::DeleteRows, ids::TABLE_DELETE_ROWS)
+                    .dropdown(TABLE_DELETE_ITEMS),
+            ),
+            Column::Stack(&[
+                Button::small("Insert Above", Icon::InsertAbove, ids::TABLE_INSERT_ABOVE),
+                Button::small("Insert Below", Icon::InsertBelow, ids::TABLE_INSERT_BELOW),
+            ]),
+            Column::Stack(&[
+                Button::small("Insert Left", Icon::InsertLeft, ids::TABLE_INSERT_LEFT),
+                Button::small("Insert Right", Icon::InsertRight, ids::TABLE_INSERT_RIGHT),
+            ]),
+        ],
+    },
+    Group {
+        name: "Alignment",
+        columns: &[Column::Stack(&[
+            Button::small("Align Left", Icon::AlignLeft, ids::TABLE_ALIGN)
+                .args(&[str_arg("align", "left")]),
+            Button::small("Align Center", Icon::AlignCenter, ids::TABLE_ALIGN)
+                .args(&[str_arg("align", "center")]),
+            Button::small("Align Right", Icon::AlignRight, ids::TABLE_ALIGN)
+                .args(&[str_arg("align", "right")]),
+        ])],
+    },
+];
+
 // View tab
 
 pub(crate) const RULE_LINES: &[Item] = &[
@@ -1419,6 +1479,26 @@ pub static TABS: &[Tab] = &[
     },
 ];
 
+/// Tabs that appear only while they apply, after the Help tab. Their index in the tab strip is
+/// `TABS.len()` plus their place here. The table layout tab shows while the caret is in a table.
+pub static CONTEXT_TABS: &[Tab] = &[Tab {
+    name: "Table Layout",
+    // Key tips cover the tabs of [`TABS`] only.
+    key: "",
+    kind: TabKind::Groups(TABLE_GROUPS),
+}];
+
+/// The tab at strip `index`: a tab of [`TABS`], or a contextual one after them.
+pub fn tab_at(index: usize) -> Option<&'static Tab> {
+    TABS.get(index)
+        .or_else(|| CONTEXT_TABS.get(index.checked_sub(TABS.len())?))
+}
+
+/// Index in the tab strip of the table layout tab.
+pub fn table_tab() -> usize {
+    TABS.len()
+}
+
 /// The Shapes gallery's items, for the gallery test.
 #[cfg(test)]
 pub(super) fn shape_gallery_items() -> &'static [Item] {
@@ -1437,7 +1517,7 @@ mod tests {
     /// every menu item and backstage entry. A dropdown button only opens its menu.
     fn dispatched() -> Vec<(&'static str, CommandId, Vec<Arg>)> {
         let mut out = Vec::new();
-        for tab in TABS {
+        for tab in TABS.iter().chain(CONTEXT_TABS) {
             match tab.kind {
                 TabKind::Backstage(items) => {
                     out.extend(items.iter().map(|i| (i.label, i.command, i.args.to_vec())));

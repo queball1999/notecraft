@@ -152,6 +152,8 @@ pub struct AppShell {
     customize_tags: crate::customize_tags::CustomizeTags,
     /// The dialog for a recent notebook or page that no longer exists.
     missing_item: crate::missing_item::MissingItem,
+    /// The Insert Table dialog (a typed number of rows and columns).
+    insert_table: crate::insert_table::InsertTable,
     /// Text for the clipboard, put there on the next frame.
     pending_copy: Option<String>,
     /// The temporary file holding a clipboard picture while Paste as Picture runs.
@@ -214,6 +216,7 @@ impl AppShell {
             whats_new: crate::whats_new::WhatsNew::new(),
             customize_tags: crate::customize_tags::CustomizeTags::new(),
             missing_item: crate::missing_item::MissingItem::default(),
+            insert_table: crate::insert_table::InsertTable::default(),
             pending_copy: None,
             #[cfg(test)]
             ran: Vec::new(),
@@ -307,6 +310,18 @@ impl AppShell {
         let view = self.session.view_mut();
         view.snap_to_grid = grid;
         view.alignment_guides = guides;
+    }
+
+    /// Whether the Insert Table size dialog is open (tests).
+    #[cfg(test)]
+    pub(crate) fn insert_table_open(&self) -> bool {
+        self.insert_table.is_open()
+    }
+
+    /// Restore the spell checking setting and the user dictionary from the saved settings.
+    pub fn set_spelling(&mut self, enabled: bool, user_words: &[String]) {
+        self.session.set_spelling_enabled(enabled);
+        self.session.set_user_words(user_words);
     }
 
     /// Restore `links.update_on_rename` from the saved settings.
@@ -555,6 +570,11 @@ impl AppShell {
         id: &str,
         args: Value,
     ) -> Option<Result<CommandOutput, CommandError>> {
+        if id == ids::INSERT_TABLE.as_str() && args.is_null() {
+            // The Insert Table button without a size asks for one.
+            self.insert_table.open();
+            return None;
+        }
         let args = self.fill_path(id, args)?;
         let result = self.registry.run(&mut self.session, id, args);
         if let Some(temp) = self.paste_temp.take() {
@@ -823,6 +843,9 @@ impl AppShell {
         self.missing_item
             .show(ui.ctx(), &tokens, &mut missing_clicks);
         self.dispatch_all(missing_clicks);
+        let mut table_clicks = Vec::new();
+        self.insert_table.show(ui.ctx(), &tokens, &mut table_clicks);
+        self.dispatch_all(table_clicks);
         let pressed = self.shortcuts.pressed(ui.ctx());
         self.dispatch_all(pressed);
         self.insert_dropped_files(ui.ctx());
@@ -874,6 +897,8 @@ impl AppShell {
             insert_space: self.session.ink().tool() == notecraft_engine::DrawTool::InsertSpace,
             snap_to_grid: self.session.view().snap_to_grid,
             alignment_guides: self.session.view().alignment_guides,
+            table: canvas::take_table(ui.ctx()).map(|header| ribbon::TableLook { header }),
+            spelling: self.session.spelling_enabled(),
         };
         if self.ribbon.backstage_open() {
             let clicked = self
@@ -2387,7 +2412,9 @@ mod tests {
         let _ = harness.get_by_label("Table size");
         harness.get_by_label("Insert Table").click();
         harness.run();
-        assert_eq!(toasts(&harness), ["Coming Soon: Table"]);
+        // Insert Table without a size asks for one.
+        assert!(harness.state().insert_table_open());
+        assert!(toasts(&harness).is_empty());
     }
 
     #[test]

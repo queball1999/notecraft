@@ -42,8 +42,14 @@ mod shape;
 #[cfg(test)]
 mod shape_tests;
 pub mod shortcuts;
+mod spell;
+#[cfg(test)]
+mod spell_tests;
 mod stamp;
 pub(crate) mod structure;
+mod table;
+#[cfg(test)]
+mod table_tests;
 mod tag_summary;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tag_summary_tests;
@@ -62,6 +68,7 @@ use std::fmt;
 
 pub use registry::{is_valid_id, RegisterError, Registry};
 pub use serde_json::{Map, Value};
+pub use table::{DEFAULT_SIZE as DEFAULT_TABLE_SIZE, MAX_INSERT_ROWS as MAX_INSERT_TABLE_ROWS};
 
 use crate::session::Session;
 

@@ -100,6 +100,13 @@ enum Item {
     },
 }
 
+/// The skip ranges of a piece that spell checking leaves out entirely.
+// One range is intended: the field is a list of ranges, and this piece has a single whole-text one.
+#[allow(clippy::single_range_in_vec_init)]
+fn whole_piece() -> Vec<Range<usize>> {
+    vec![0..usize::MAX]
+}
+
 /// One laid-out piece of page text that find on page searches: a paragraph, heading, table
 /// cell, or code block. `notecraft_engine::find::page_units` lists the same pieces in the same
 /// order.
@@ -109,6 +116,9 @@ pub(super) struct Unit {
     pub galley: Arc<Galley>,
     /// The page links in the piece of text.
     pub links: Vec<LinkSpan>,
+    /// Character ranges of the text that spell checking leaves alone: code, links, page links,
+    /// equations, and pictures. `0..usize::MAX` leaves the whole piece alone (a code block).
+    pub spell_skip: Vec<Range<usize>>,
 }
 
 /// What a page link on the canvas points at (docs/markdown.md section 5.3).
@@ -1037,6 +1047,7 @@ impl Layout<'_> {
             pos: Pos2::new(x + pad, top + pad),
             galley: galley.clone(),
             links: Vec::new(),
+            spell_skip: whole_piece(),
         });
         self.items.push(Item::Text {
             pos: Pos2::new(x + pad, top + pad),
@@ -1062,6 +1073,13 @@ impl Layout<'_> {
         let top = *y;
         let rows =
             std::iter::once((&table.header, true)).chain(table.rows.iter().map(|r| (r, false)));
+        // An empty header row (GFM needs one) is not drawn: the table looks as if it had none.
+        let header_hidden = !table.rows.is_empty()
+            && table.header.iter().all(|cell| {
+                cell.runs
+                    .iter()
+                    .all(|r| r.text.trim().is_empty() && !r.image && r.page_link.is_none())
+            });
         for (row, is_header) in rows {
             if self.full() || row.is_empty() {
                 continue;
@@ -1073,7 +1091,21 @@ impl Layout<'_> {
                 let align = table.align.get(c).copied().unwrap_or_default();
                 let (galley, marks) = self.cell(cell, is_header, col_w - 2.0 * pad);
                 row_h = row_h.max(galley.size().y / self.zoom + 2.0 * pad);
-                cells.push((c, galley, marks, align));
+                let skip = self.skip_ranges(&cell.runs, BODY_SIZE);
+                cells.push((c, galley, marks, align, skip));
+            }
+            if is_header && header_hidden {
+                // Find on page still lists its (empty) cells, so the pieces keep their order.
+                for (c, galley, _, _, _) in cells {
+                    let pos = Pos2::new(x + c as f32 * col_w + pad, row_top + pad);
+                    self.units.push(Unit {
+                        pos,
+                        galley,
+                        links: Vec::new(),
+                        spell_skip: Vec::new(),
+                    });
+                }
+                continue;
             }
             if is_header {
                 self.items.push(Item::Fill {
@@ -1081,7 +1113,7 @@ impl Layout<'_> {
                     color: mix(self.tokens.canvas_bg, self.tokens.text, 0.07),
                 });
             }
-            for (c, galley, marks, align) in cells {
+            for (c, galley, marks, align, skip) in cells {
                 let gw = galley.size().x / self.zoom;
                 let room = (col_w - 2.0 * pad - gw).max(0.0);
                 let dx = match align {
@@ -1096,6 +1128,7 @@ impl Layout<'_> {
                     pos,
                     galley: galley.clone(),
                     links,
+                    spell_skip: skip,
                 });
                 self.items.push(Item::Text { pos, galley, bold });
             }
@@ -1119,6 +1152,37 @@ impl Layout<'_> {
                 color: grid,
             });
         }
+    }
+
+    /// The character ranges of the text laid out for `runs` that spell checking skips: code,
+    /// links, page links, equations, and pictures. The ranges follow `job`'s text.
+    fn skip_ranges(&self, runs: &[Run], size: f32) -> Vec<Range<usize>> {
+        let mut out = Vec::new();
+        let mut at = 0usize;
+        for run in runs {
+            let len = if run.math == Math::Inline
+                && self
+                    .inline_math
+                    .contains_key(&(run.text.clone(), size.to_bits()))
+            {
+                // The formula's drawing leaves one placeholder character.
+                1
+            } else if run.math == Math::None {
+                run.text.chars().count()
+            } else {
+                math::source_run(run).text.chars().count()
+            };
+            let skipped = run.code
+                || run.link.is_some()
+                || run.page_link.is_some()
+                || run.image
+                || run.math != Math::None;
+            if skipped && len > 0 {
+                out.push(at..at + len);
+            }
+            at += len;
+        }
+        out
     }
 
     fn cell(&self, cell: &Cell, header: bool, width: f32) -> (Arc<Galley>, Vec<LinkMark>) {
@@ -1151,10 +1215,12 @@ impl Layout<'_> {
             egui::Align::Max => x + width,
         };
         let links = self.link_spans(&galley, &marks, Pos2::new(x, y));
+        let spell_skip = self.skip_ranges(runs, size);
         self.units.push(Unit {
             pos: Pos2::new(x, y),
             galley: galley.clone(),
             links,
+            spell_skip,
         });
         self.place_inline_math(runs, size, &galley, Pos2::new(x, y));
         self.items.push(Item::Text {
@@ -1362,6 +1428,11 @@ impl Layout<'_> {
 }
 
 impl Flow {
+    /// The zoom the page was laid out at (galley sizes are in screen points at this zoom).
+    pub(super) fn zoom(&self) -> f32 {
+        self.zoom
+    }
+
     /// The matches of `query` in the page text, in page order. Each match is the rectangles
     /// it covers (one per row of text it spans), in page units. Case-insensitive; at most
     /// `notecraft_engine::find::MAX_MATCHES`.
@@ -1428,7 +1499,13 @@ impl Flow {
 
 /// The rectangles, in page units, of characters `from..to` of `galley`, which sits at `pos` and
 /// was laid out at `zoom`. One per row; an empty range gives none.
-fn galley_rects(galley: &Galley, pos: Pos2, zoom: f32, from: usize, to: usize) -> Vec<Rect> {
+pub(super) fn galley_rects(
+    galley: &Galley,
+    pos: Pos2,
+    zoom: f32,
+    from: usize,
+    to: usize,
+) -> Vec<Rect> {
     use egui::text::CCursor;
     if to <= from {
         return Vec::new();

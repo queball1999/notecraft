@@ -10,8 +10,8 @@ use super::select;
 use super::shape;
 use super::{
     attach, canvas, draw, edit, equation, export, file, find, format, history, ids, layout, links,
-    nav, stamp, structure, tag_summary, tags, templates, text, theme, ArgKind, ArgSpec, CommandId,
-    CommandSpec, Handler,
+    nav, spell, stamp, structure, table, tag_summary, tags, templates, text, theme, ArgKind,
+    ArgSpec, CommandId, CommandSpec, Handler,
 };
 
 const FIND_ARGS: &[ArgSpec] = &[ArgSpec::optional(
@@ -378,6 +378,25 @@ const TABLE_ARGS: &[ArgSpec] = &[
     ArgSpec::optional("rows", ArgKind::Integer, "Number of rows."),
     ArgSpec::optional("columns", ArgKind::Integer, "Number of columns."),
 ];
+const SPELLING_ARGS: &[ArgSpec] = &[ArgSpec::optional(
+    "enabled",
+    ArgKind::Bool,
+    "True or false; the setting is flipped when omitted.",
+)];
+const SPELL_WORD_ARGS: &[ArgSpec] = &[ArgSpec::required(
+    "word",
+    ArgKind::String,
+    "The word, 1 to 40 letters.",
+)];
+const SPELL_REPLACE_ARGS: &[ArgSpec] = &[
+    ArgSpec::required("at", ArgKind::Integer, "Byte offset in the page text."),
+    ArgSpec::required("replacement", ArgKind::String, "The word to put there."),
+];
+const TABLE_ALIGN_ARGS: &[ArgSpec] = &[ArgSpec::required(
+    "align",
+    ArgKind::String,
+    "left, center, right, or none.",
+)];
 const TEMPLATE_ARGS: &[ArgSpec] = &[
     ArgSpec::optional(
         "template",
@@ -1435,7 +1454,8 @@ pub(super) static SPECS: &[CommandSpec] = &[
     .ready(),
     CommandSpec::new(ids::INSERT_TABLE, "Table", "Insert a table.")
         .undoable()
-        .args(TABLE_ARGS),
+        .args(TABLE_ARGS)
+        .ready(),
     CommandSpec::new(
         ids::INSERT_FILE_ATTACHMENT,
         "File Attachment",
@@ -1572,6 +1592,89 @@ pub(super) static SPECS: &[CommandSpec] = &[
         .undoable()
         .shortcut("Alt+=")
         .ready(),
+    // Table tab (contextual, PR 3.4)
+    CommandSpec::new(
+        ids::TABLE_INSERT_ABOVE,
+        "Insert Above",
+        "Insert a row above the selected cells.",
+    )
+    .undoable()
+    .ready(),
+    CommandSpec::new(
+        ids::TABLE_INSERT_BELOW,
+        "Insert Below",
+        "Insert a row below the selected cells.",
+    )
+    .undoable()
+    .ready(),
+    CommandSpec::new(
+        ids::TABLE_INSERT_LEFT,
+        "Insert Left",
+        "Insert a column to the left of the selected cells.",
+    )
+    .undoable()
+    .ready(),
+    CommandSpec::new(
+        ids::TABLE_INSERT_RIGHT,
+        "Insert Right",
+        "Insert a column to the right of the selected cells.",
+    )
+    .undoable()
+    .ready(),
+    CommandSpec::new(
+        ids::TABLE_DELETE_ROWS,
+        "Delete Rows",
+        "Delete the rows of the selected cells.",
+    )
+    .undoable()
+    .destructive()
+    .ready(),
+    CommandSpec::new(
+        ids::TABLE_DELETE_COLUMNS,
+        "Delete Columns",
+        "Delete the columns of the selected cells.",
+    )
+    .undoable()
+    .destructive()
+    .ready(),
+    CommandSpec::new(ids::TABLE_DELETE, "Delete Table", "Delete the table.")
+        .undoable()
+        .destructive()
+        .ready(),
+    CommandSpec::new(
+        ids::TABLE_SELECT_CELL,
+        "Select Cell",
+        "Select the text of the cell the caret is in.",
+    )
+    .ready(),
+    CommandSpec::new(
+        ids::TABLE_SELECT_ROW,
+        "Select Row",
+        "Select the row the caret is in.",
+    )
+    .ready(),
+    CommandSpec::new(
+        ids::TABLE_SELECT_COLUMN,
+        "Select Column",
+        "Select the column the caret is in.",
+    )
+    .ready(),
+    CommandSpec::new(ids::TABLE_SELECT, "Select Table", "Select the whole table.").ready(),
+    CommandSpec::new(
+        ids::TABLE_HEADER_ROW,
+        "Header Row",
+        "Turn the header row of the table on or off.",
+    )
+    .undoable()
+    .ready(),
+    CommandSpec::new(
+        ids::TABLE_ALIGN,
+        "Align",
+        "Align the text of the selected columns.",
+    )
+    .args(TABLE_ALIGN_ARGS)
+    .undoable()
+    .ready(),
     CommandSpec::new(ids::INSERT_SYMBOL, "Symbol", "Insert a symbol.")
         .undoable()
         .args(SYMBOL_ARGS),
@@ -2066,9 +2169,33 @@ pub(super) static SPECS: &[CommandSpec] = &[
     CommandSpec::new(
         ids::REVIEW_SPELLING,
         "Spelling",
-        "Check spelling on the current page.",
+        "Underline misspelled words as you type, or stop underlining them.",
     )
-    .shortcut("F7"),
+    .args(SPELLING_ARGS)
+    .shortcut("F7")
+    .ready(),
+    CommandSpec::new(
+        ids::SPELL_IGNORE,
+        "Ignore All",
+        "Stop flagging a word until NoteCraft closes.",
+    )
+    .args(SPELL_WORD_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::SPELL_ADD,
+        "Add to Dictionary",
+        "Add a word to your dictionary so it is never flagged.",
+    )
+    .args(SPELL_WORD_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::SPELL_REPLACE,
+        "Replace Misspelling",
+        "Replace the misspelled word at a position with a suggestion.",
+    )
+    .args(SPELL_REPLACE_ARGS)
+    .undoable()
+    .ready(),
     CommandSpec::new(
         ids::REVIEW_THESAURUS,
         "Thesaurus",
@@ -2613,6 +2740,24 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (ids::VIEW_ALIGNMENT_GUIDES, select::alignment_guides),
     (ids::INSERT_PICTURE, attach::insert_picture),
     (ids::INSERT_EQUATION, equation::insert_equation),
+    (ids::REVIEW_SPELLING, spell::toggle),
+    (ids::SPELL_IGNORE, spell::ignore),
+    (ids::SPELL_ADD, spell::add),
+    (ids::SPELL_REPLACE, spell::replace),
+    (ids::INSERT_TABLE, table::insert_table),
+    (ids::TABLE_INSERT_ABOVE, table::insert_above),
+    (ids::TABLE_INSERT_BELOW, table::insert_below),
+    (ids::TABLE_INSERT_LEFT, table::insert_left),
+    (ids::TABLE_INSERT_RIGHT, table::insert_right),
+    (ids::TABLE_DELETE_ROWS, table::delete_rows),
+    (ids::TABLE_DELETE_COLUMNS, table::delete_columns),
+    (ids::TABLE_DELETE, table::delete_table),
+    (ids::TABLE_SELECT_CELL, table::select_cell),
+    (ids::TABLE_SELECT_ROW, table::select_row),
+    (ids::TABLE_SELECT_COLUMN, table::select_column),
+    (ids::TABLE_SELECT, table::select_table),
+    (ids::TABLE_HEADER_ROW, table::header_row),
+    (ids::TABLE_ALIGN, table::align),
     (ids::INSERT_FILE_ATTACHMENT, attach::insert_file),
     (ids::EDIT_PASTE_PICTURE, attach::paste_picture),
     (ids::PICTURE_RESIZE, attach::resize_picture),

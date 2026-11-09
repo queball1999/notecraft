@@ -70,6 +70,34 @@ fn about_info(
     }
 }
 
+/// The user dictionary, in the settings folder: one word per line.
+const USER_DICTIONARY: &str = "user-dictionary.txt";
+
+fn read_user_words(path: &std::path::Path) -> Vec<String> {
+    std::fs::read_to_string(path)
+        .map(|text| text.lines().map(|l| l.trim().to_owned()).collect())
+        .unwrap_or_default()
+}
+
+impl App {
+    /// Write the user dictionary when "Add to Dictionary" changed it.
+    fn save_user_dictionary(&mut self) {
+        let revision = self.shell.session().user_dictionary_revision();
+        let Some((path, saved)) = &mut self.user_dictionary else {
+            return;
+        };
+        if *saved == revision {
+            return;
+        }
+        *saved = revision;
+        let mut text = self.shell.session().user_words().join("\n");
+        text.push('\n');
+        if let Err(e) = craft_atomic::atomic_write(path, text.as_bytes()) {
+            tracing::warn!(error = %e, "saving the user dictionary failed");
+        }
+    }
+}
+
 struct App {
     shell: AppShell,
     store: SettingsStore<Prefs>,
@@ -77,6 +105,8 @@ struct App {
     control: Option<control::Control>,
     /// Last settings save error already logged, so a failing disk is logged once, not per frame.
     logged_save_error: Option<String>,
+    /// The user dictionary file, and the revision of the dictionary last written to it.
+    user_dictionary: Option<(std::path::PathBuf, u64)>,
 }
 
 impl eframe::App for App {
@@ -111,6 +141,9 @@ impl eframe::App for App {
         self.store.update(|p| p.snap.observe(grid, guides));
         let update_links = self.shell.session().link_update_on_rename();
         self.store.update(|p| p.links.observe(update_links));
+        let spelling = self.shell.session().spelling_enabled();
+        self.store.update(|p| p.spelling.observe(spelling));
+        self.save_user_dictionary();
 
         // Remember the window geometry; update() only marks the store dirty on a real change.
         let info = ctx.input(|i| i.viewport().clone());
@@ -251,6 +284,12 @@ fn main() -> eframe::Result<()> {
     let update_links = store.get().links.update_on_rename;
     let ink_to_shape = store.get().draw.ink_to_shape;
     let snap = store.get().snap.clone();
+    let spelling = store.get().spelling.enabled;
+    let user_dictionary = store.dir().map(|dir| dir.join(USER_DICTIONARY));
+    let user_words = user_dictionary
+        .as_deref()
+        .map(read_user_words)
+        .unwrap_or_default();
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("NoteCraft")
         .with_app_id(APP_ID)
@@ -312,6 +351,7 @@ fn main() -> eframe::Result<()> {
             shell.set_link_update_on_rename(update_links);
             shell.set_ink_to_shape(ink_to_shape);
             shell.set_snap(snap.grid, snap.guides);
+            shell.set_spelling(spelling, &user_words);
             shell.set_clock(clock::local());
             // A path on the command line wins; if it cannot open (the shell toasts why), or
             // none was given, reopen what was open last. With nothing recent, the start page
@@ -350,6 +390,7 @@ fn main() -> eframe::Result<()> {
                 store,
                 control,
                 logged_save_error: None,
+                user_dictionary: user_dictionary.map(|path| (path, 0)),
             }))
         }),
     );

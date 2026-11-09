@@ -267,6 +267,34 @@ command_ids! {
     /// Add a stroke drawn with the current pen to the page.
     INK_ADD_STROKE = "ink.add_stroke";
 
+    // Table tab (contextual: shown while the caret is in a table, PR 3.4)
+    /// Insert a row above the selected cell.
+    TABLE_INSERT_ABOVE = "table.insert_above";
+    /// Insert a row below the selected cell.
+    TABLE_INSERT_BELOW = "table.insert_below";
+    /// Insert a column to the left of the selected cell.
+    TABLE_INSERT_LEFT = "table.insert_left";
+    /// Insert a column to the right of the selected cell.
+    TABLE_INSERT_RIGHT = "table.insert_right";
+    /// Delete the rows of the selected cells.
+    TABLE_DELETE_ROWS = "table.delete_rows";
+    /// Delete the columns of the selected cells.
+    TABLE_DELETE_COLUMNS = "table.delete_columns";
+    /// Delete the table.
+    TABLE_DELETE = "table.delete";
+    /// Select the cell the caret is in.
+    TABLE_SELECT_CELL = "table.select_cell";
+    /// Select the row the caret is in.
+    TABLE_SELECT_ROW = "table.select_row";
+    /// Select the column the caret is in.
+    TABLE_SELECT_COLUMN = "table.select_column";
+    /// Select the whole table.
+    TABLE_SELECT = "table.select";
+    /// Turn the header row of the table on or off.
+    TABLE_HEADER_ROW = "table.header_row";
+    /// Align the text of the selected columns.
+    TABLE_ALIGN = "table.align";
+
     // Text editing in containers (not on the ribbon; keys and clicks send them)
     /// Put the text caret at a position, or extend the selection to it.
     TEXT_SET_CARET = "text.set_caret";
@@ -398,8 +426,14 @@ command_ids! {
     HISTORY_RECYCLE_CLOSE = "history.recycle.close";
 
     // Review tab
-    /// Check spelling on the current page.
+    /// Turn spell checking on or off.
     REVIEW_SPELLING = "review.spelling";
+    /// Stop flagging a word until the app closes.
+    SPELL_IGNORE = "spell.ignore";
+    /// Add a word to the user dictionary.
+    SPELL_ADD = "spell.add";
+    /// Replace a misspelled word with a suggestion.
+    SPELL_REPLACE = "spell.replace";
     /// Find other words with a similar meaning.
     REVIEW_THESAURUS = "review.thesaurus";
     /// Set the proofing language of the selection.

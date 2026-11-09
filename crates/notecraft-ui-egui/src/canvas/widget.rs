@@ -7,6 +7,7 @@ use notecraft_core::Vec2;
 use notecraft_engine::cmd::{ids, Map, Value};
 use notecraft_engine::{mock, DrawTool, Session};
 
+use super::spell_ui;
 use super::{
     editing, flow, ink, link_picker, links, paper, picture_ui, pictures, ruler_ui, select_ui,
     shape_ui, title, CanvasUi, PageToScreen,
@@ -270,6 +271,16 @@ pub fn show(
                         panning: space_held(ui),
                         link_click,
                     };
+                    editing::publish_table(ui.ctx(), &frame);
+                    let visible = {
+                        let clip = ui.clip_rect();
+                        let (a, b) = (map.page(clip.min), map.page(clip.max));
+                        egui::Rect::from_min_max(egui::pos2(a.x, a.y), egui::pos2(b.x, b.y))
+                    };
+                    let caret = session.text_cursor().map(|c| c.head);
+                    let marks = state.spell.marks(ui.ctx(), flow, session, visible, caret);
+                    spell_ui::paint(ui.painter(), map, &marks);
+                    spell_ui::interact(ui, &response, &frame, &marks, &mut state.spell, clicked);
                     let select_took = !took_pointer
                         && select_ui::interact(
                             ui,

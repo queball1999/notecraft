@@ -4,7 +4,7 @@
 //! id. The caret and selection live in the session, so this module keeps only what lasts a
 //! gesture: a drag in progress, the remembered column for Up and Down, and the IME composition.
 
-use egui::{CursorIcon, EventFilter, PointerButton, Pos2, Rect, Sense, Stroke};
+use egui::{CursorIcon, EventFilter, Id, PointerButton, Pos2, Rect, Sense, Stroke};
 use notecraft_core::Vec2;
 use notecraft_engine::cmd::{ids, CommandId, Value};
 use notecraft_engine::{DrawTool, Session};
@@ -204,6 +204,32 @@ fn hit(frame: &Frame<'_>, painter: &egui::Painter, point: Pos2) -> Hit {
     }
 }
 
+/// Tell the shell whether the caret is in a table (and whether it has a header row), so the
+/// Table Layout tab shows. Asks for another frame when that changed.
+pub(super) fn publish_table(ctx: &egui::Context, frame: &Frame<'_>) {
+    let table = frame.session.text_cursor().and_then(|cursor| {
+        let found = notecraft_markdown::table::locate(frame.text, &frame.parsed.doc, cursor.head)?;
+        Some(!found.header_hidden(frame.text))
+    });
+    let last = Id::new("notecraft.canvas.table.last");
+    let before = ctx.data(|d| d.get_temp::<Option<bool>>(last));
+    ctx.data_mut(|d| {
+        d.insert_temp(super::table_flag(), table);
+        d.insert_temp(last, table);
+    });
+    if before != Some(table) {
+        ctx.request_repaint();
+    }
+}
+
+/// The place in the text under `point` (page units), if there is one.
+pub(super) fn offset_at(frame: &Frame<'_>, painter: &egui::Painter, point: Pos2) -> Option<usize> {
+    match hit(frame, painter, point) {
+        Hit::Offset(at) => Some(at),
+        Hit::Empty => None,
+    }
+}
+
 /// Handle the pointer, the keyboard, and the IME for one frame, and paint the container
 /// handles. Does nothing unless the page can be edited and the Type tool is active.
 pub(super) fn interact(
@@ -221,7 +247,11 @@ pub(super) fn interact(
             .data_mut(|d| d.insert_temp(super::typing_flag(), false));
         return;
     }
-    if response.clicked() || response.drag_started() {
+    let focus_asked = ui
+        .ctx()
+        .data_mut(|d| d.remove_temp::<bool>(super::focus_flag()))
+        .unwrap_or(false);
+    if response.clicked() || response.drag_started() || focus_asked {
         // Keys go to the canvas once the user has clicked in it.
         response.request_focus();
     }

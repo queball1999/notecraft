@@ -10,6 +10,7 @@ mod help;
 mod home;
 mod insert;
 mod review;
+mod table;
 mod tags;
 mod view;
 
@@ -125,6 +126,16 @@ icons! {
     PageVersions => |p, _| review::page_versions(p);
     RecycleBin => |p, _| review::recycle_bin(p);
     RecentEdits => |p, _| review::recent_edits(p);
+    // Table Layout (contextual)
+    InsertAbove => |p, c| table::grid(p, table::Mark::RowAbove, c.accent);
+    InsertBelow => |p, c| table::grid(p, table::Mark::RowBelow, c.accent);
+    InsertLeft => |p, c| table::grid(p, table::Mark::ColumnLeft, c.accent);
+    InsertRight => |p, c| table::grid(p, table::Mark::ColumnRight, c.accent);
+    DeleteRows => |p, c| table::grid(p, table::Mark::DeleteRow, c.accent);
+    DeleteColumns => |p, c| table::grid(p, table::Mark::DeleteColumn, c.accent);
+    DeleteTable => |p, c| table::grid(p, table::Mark::DeleteTable, c.accent);
+    SelectTable => |p, c| table::grid(p, table::Mark::SelectTable, c.accent);
+    HeaderRow => |p, c| table::grid(p, table::Mark::Header, c.accent);
     // Review
     Spelling => |p, _| review::spelling(p);
     Thesaurus => |p, _| review::thesaurus(p);

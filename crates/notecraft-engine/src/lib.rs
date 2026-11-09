@@ -51,7 +51,7 @@ pub use search::{
 pub use session::{
     AttachKind, Attached, ConvertOutcome, InsertError, LinkFixOffer, LinkUpdateReport, PageNotice,
     PageSource, ReadPurpose, ReadRequest, RecoveryItem, Restored, SaveOutcome, SaveState,
-    Selection, Session, TextCursor, Utf8Outcome,
+    Selection, Session, SpellHit, TextCursor, Utf8Outcome,
 };
 pub use tag_summary::{ItemGroup, SummaryGroup, SummaryItem, TagSummary, TagSummaryState};
 pub use view::PageStyle;

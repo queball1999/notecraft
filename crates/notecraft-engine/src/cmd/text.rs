@@ -546,11 +546,15 @@ pub(super) fn edit_delete(
 }
 
 /// `text.enter { soft? }`: Enter. A new paragraph, or with `soft` a line break; list items
-/// continue, and Enter on an empty item ends the list.
+/// continue, and Enter on an empty item ends the list. In a table it moves to the same column
+/// of the next row (a GFM cell is one line).
 pub(super) fn enter(
     session: &mut Session,
     args: &Map<String, Value>,
 ) -> Result<CommandOutput, CommandError> {
+    if let Some(done) = super::table::navigate(session, true, false) {
+        return Ok(applied(done));
+    }
     let Some(ctx) = Ctx::new(session) else {
         return Ok(applied(false));
     };
@@ -560,11 +564,15 @@ pub(super) fn enter(
     Ok(applied(ctx.apply(session, edit, false)))
 }
 
-/// `text.tab { shift? }`: Tab and Shift+Tab move list items in and out a level.
+/// `text.tab { shift? }`: Tab and Shift+Tab move list items in and out a level; in a table they
+/// move to the next and previous cell (and Tab in the last cell adds a row).
 pub(super) fn tab(
     session: &mut Session,
     args: &Map<String, Value>,
 ) -> Result<CommandOutput, CommandError> {
+    if let Some(done) = super::table::navigate(session, false, bool_arg(args, "shift")) {
+        return Ok(applied(done));
+    }
     let Some(ctx) = Ctx::new(session) else {
         return Ok(applied(false));
     };

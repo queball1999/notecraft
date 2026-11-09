@@ -114,6 +114,8 @@ fn is_in_use(button: &Button, look: Look<'_>) -> bool {
         ids::INSERT_SPACE => look.insert_space,
         ids::VIEW_SNAP_TO_GRID => look.snap_to_grid,
         ids::VIEW_ALIGNMENT_GUIDES => look.alignment_guides,
+        ids::TABLE_HEADER_ROW => look.table.is_some_and(|table| table.header),
+        ids::REVIEW_SPELLING => look.spelling,
         ids::DRAW_SHAPE => look.shape.is_some(),
         ids::DRAW_ERASER => matches!(
             look.pen,
