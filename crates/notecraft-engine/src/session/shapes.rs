@@ -14,6 +14,14 @@ use super::Session;
 use crate::undo::{Op, Scope, Transaction};
 
 impl Session {
+    /// Turn Ink to Shape on or off without a command (restoring the saved setting).
+    pub fn set_ink_to_shape(&mut self, on: bool) {
+        if self.ink.ink_to_shape != on {
+            self.ink.ink_to_shape = on;
+            self.mark_changed();
+        }
+    }
+
     /// The shapes of the page shown now, if it has any.
     pub fn current_shapes(&self) -> Option<&ShapeLayer> {
         self.ink.shape_layer(self.selection.page.as_deref()?)

@@ -308,6 +308,24 @@ command_ids! {
     SHAPE_SET_STYLE = "shape.set_style";
     /// Select a shape.
     SHAPE_SELECT = "shape.select";
+    /// Turn a pen stroke into the shape it looks like.
+    INK_TO_SHAPE = "ink.to_shape";
+    /// Start playing the replay.
+    REPLAY_PLAY = "replay.play";
+    /// Pause the replay.
+    REPLAY_PAUSE = "replay.pause";
+    /// Go back to the start of the replay.
+    REPLAY_REWIND = "replay.rewind";
+    /// Go back to the start of the stroke being drawn, or the one before it.
+    REPLAY_SKIP_BACK = "replay.skip_back";
+    /// Go forward to the start of the next stroke.
+    REPLAY_SKIP_FORWARD = "replay.skip_forward";
+    /// Go to a time in the replay.
+    REPLAY_SEEK = "replay.seek";
+    /// Let time pass in the replay.
+    REPLAY_ADVANCE = "replay.advance";
+    /// End the replay.
+    REPLAY_CLOSE = "replay.close";
     /// Move the selection in front of all other objects.
     DRAW_BRING_TO_FRONT = "draw.bring_to_front";
     /// Move the selection one step forward.

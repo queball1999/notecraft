@@ -100,7 +100,7 @@ fn trace(points: &[InkPoint]) -> Option<Trace> {
             path.push(v);
         }
     }
-    if path.len() < 3 {
+    if path.len() < 2 {
         return None;
     }
     let (mut min, mut max) = (*path.first()?, *path.first()?);

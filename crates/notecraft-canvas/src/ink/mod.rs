@@ -8,6 +8,7 @@ pub mod filter;
 pub mod index;
 pub mod layer;
 pub mod recognize;
+pub mod replay;
 pub mod tessellate;
 pub mod texture;
 

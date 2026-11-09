@@ -151,6 +151,12 @@ pub fn show(
                     }
                 });
                 let paper_color = paper::paper_color(style, tokens);
+                // While an Ink Replay runs, the ink drawn is the part of it replayed so far;
+                // the page's own strokes are not touched.
+                let replay_layer = session
+                    .replay_strokes()
+                    .map(notecraft_canvas::ink::InkLayer::from_strokes);
+                let ink_layer = replay_layer.as_ref().or_else(|| session.current_ink());
                 let frame = capture_ink(
                     ui,
                     &response,
@@ -169,26 +175,34 @@ pub fn show(
                 // Highlighter ink multiplies over the page content when the app installed the
                 // paint callback (drawn after the text, below). Without it, the ink is an
                 // opaque pre-blend above the paper and under the text.
-                let multiply = ink::InkUi::can_multiply(
-                    ui.ctx(),
-                    session.current_ink(),
-                    ink::visible_box(map, shown),
-                );
+                let multiply =
+                    ink::InkUi::can_multiply(ui.ctx(), ink_layer, ink::visible_box(map, shown));
                 if !multiply {
-                    paint_highlights(ui, session, state, map, shown, &frame, Some(paper_color));
+                    let paper = Some(paper_color);
+                    paint_highlights(ui, session, state, map, shown, (&frame, ink_layer), paper);
                 }
                 // The ruler and the shapes get the pointer before the page text does.
-                let ruler_took = ruler_ui::interact(
-                    ui,
-                    &response,
-                    map,
-                    session,
-                    &mut state.ruler,
-                    ink::visible_box(map, shown),
-                    clicked,
-                );
+                let replaying = session.replay().is_some();
+                let ruler_took = !replaying
+                    && ruler_ui::interact(
+                        ui,
+                        &response,
+                        map,
+                        session,
+                        &mut state.ruler,
+                        ink::visible_box(map, shown),
+                        clicked,
+                    );
                 let took_pointer = ruler_took
-                    || shape_ui::interact(ui, &response, map, session, &mut state.shapes, clicked);
+                    || (!replaying
+                        && shape_ui::interact(
+                            ui,
+                            &response,
+                            map,
+                            session,
+                            &mut state.shapes,
+                            clicked,
+                        ));
                 if let Some(page) = session.current_page() {
                     let editable = session.page_is_editable(&page.id)
                         && session.ink().tool() == DrawTool::Type;
@@ -274,9 +288,18 @@ pub fn show(
                     tokens,
                 );
                 if multiply {
-                    paint_highlights(ui, session, state, map, shown, &frame, None);
+                    paint_highlights(ui, session, state, map, shown, (&frame, ink_layer), None);
                 }
-                paint_pens(ui, &response, session, state, map, shown, &frame, tokens);
+                paint_pens(
+                    ui,
+                    &response,
+                    session,
+                    state,
+                    map,
+                    shown,
+                    (&frame, ink_layer),
+                    tokens,
+                );
                 ruler_ui::paint(ui, map, session, tokens);
                 if response.has_focus() {
                     // Keyboard focus: a ring just inside the visible part of the page.
@@ -390,7 +413,8 @@ fn capture_ink(
         DrawTool::Type | DrawTool::Eraser | DrawTool::Shape => None,
     };
     let capture_tool = match (tool, style) {
-        _ if space_held(ui) => ink::Tool::Off,
+        // A replay is view-only: no pen, eraser, or shape starts while it runs.
+        _ if space_held(ui) || session.replay().is_some() => ink::Tool::Off,
         (DrawTool::Eraser, _) => ink::Tool::Erase(
             session.ink().eraser().id(),
             session.ink().eraser_size().id(),
@@ -477,7 +501,7 @@ fn paint_highlights(
     state: &mut CanvasUi,
     map: PageToScreen,
     shown: Rect,
-    frame: &InkFrame,
+    (frame, layer): (&InkFrame, Option<&notecraft_canvas::ink::InkLayer>),
     paper: Option<egui::Color32>,
 ) {
     let preview = frame
@@ -488,23 +512,16 @@ fn paint_highlights(
     let visible = ink::visible_box(map, shown);
     let page = session.selection().page.as_deref();
     match paper {
-        Some(paper) => state.ink.paint_highlights(
-            ui.painter(),
-            map,
-            visible,
-            page,
-            session.current_ink(),
-            preview,
-            paper,
-        ),
-        None => state.ink.paint_highlights_multiply(
-            ui.painter(),
-            map,
-            visible,
-            page,
-            session.current_ink(),
-            preview,
-        ),
+        Some(paper) => {
+            state
+                .ink
+                .paint_highlights(ui.painter(), map, visible, page, layer, preview, paper)
+        }
+        None => {
+            state
+                .ink
+                .paint_highlights_multiply(ui.painter(), map, visible, page, layer, preview)
+        }
     }
 }
 
@@ -516,7 +533,7 @@ fn paint_pens(
     state: &mut CanvasUi,
     map: PageToScreen,
     shown: Rect,
-    frame: &InkFrame,
+    (frame, layer): (&InkFrame, Option<&notecraft_canvas::ink::InkLayer>),
     tokens: &ThemeTokens,
 ) {
     let preview = frame
@@ -529,7 +546,7 @@ fn paint_pens(
         map,
         ink::visible_box(map, shown),
         session.selection().page.as_deref(),
-        session.current_ink(),
+        layer,
         preview,
     );
     if frame.tool == DrawTool::Eraser && response.hovered() && !space_held(ui) {

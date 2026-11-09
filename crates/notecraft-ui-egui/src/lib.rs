@@ -37,6 +37,9 @@ mod link_tests;
 mod missing_item;
 pub mod nav;
 pub mod picker;
+pub mod replay_bar;
+#[cfg(test)]
+mod replay_tests;
 pub mod ribbon;
 mod search_pane;
 #[cfg(test)]

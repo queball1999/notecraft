@@ -141,6 +141,25 @@ pub struct DrawPrefs {
     /// The rule style new pages start with (Always Create Pages with Rule Lines): a
     /// `view.rule_lines` id, or `none`. An id this version does not know is read as `none`.
     pub new_page_rules: String,
+    /// Draw > Ink to Shape is on. A value of the wrong type is read as off.
+    #[serde(deserialize_with = "lenient_false")]
+    pub ink_to_shape: bool,
+}
+
+fn lenient_false<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Any {
+        Flag(bool),
+        Other(serde::de::IgnoredAny),
+    }
+    Ok(match Any::deserialize(deserializer)? {
+        Any::Flag(flag) => flag,
+        Any::Other(_) => false,
+    })
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -175,6 +194,13 @@ impl DrawPrefs {
             "none"
         } else {
             &self.new_page_rules
+        }
+    }
+
+    /// Record whether Ink to Shape is on; leaves it alone when nothing changed.
+    pub fn observe_ink_to_shape(&mut self, on: bool) {
+        if self.ink_to_shape != on {
+            self.ink_to_shape = on;
         }
     }
 
@@ -819,6 +845,24 @@ tools = [{}]",
         );
         let prefs: Prefs = toml::from_str(&many).unwrap();
         assert_eq!(prefs.draw.tools().len(), MAX_PEN_TOOLS);
+    }
+
+    #[test]
+    fn ink_to_shape_is_remembered_and_a_bad_value_reads_as_off() {
+        let mut prefs = DrawPrefs::default();
+        assert!(!prefs.ink_to_shape);
+        prefs.observe_ink_to_shape(true);
+        let text = toml::to_string(&Prefs {
+            draw: prefs,
+            ..Prefs::default()
+        })
+        .unwrap();
+        let back: Prefs = toml::from_str(&text).unwrap();
+        assert!(back.draw.ink_to_shape);
+        let odd: Prefs = toml::from_str("[draw]\nink_to_shape = \"yes\"\n").unwrap();
+        assert!(!odd.draw.ink_to_shape);
+        let none: Prefs = toml::from_str("[draw]\n").unwrap();
+        assert!(!none.draw.ink_to_shape);
     }
 
     #[test]

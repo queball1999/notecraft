@@ -27,6 +27,7 @@ mod attach;
 mod export;
 mod find;
 mod objects;
+mod replay;
 mod shapes;
 
 pub use attach::{AttachKind, Attached, InlineEdit, InsertError};

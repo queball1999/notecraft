@@ -103,6 +103,10 @@ pub struct Look<'a> {
     pub shape: Option<&'static str>,
     /// The ruler is shown (the Ruler button is raised).
     pub ruler: bool,
+    /// Ink to Shape is on (its button is raised).
+    pub ink_to_shape: bool,
+    /// An Ink Replay is running (its button is raised).
+    pub replay: bool,
 }
 
 /// One pen or highlighter of the Draw tab's list, as the ribbon draws it.
