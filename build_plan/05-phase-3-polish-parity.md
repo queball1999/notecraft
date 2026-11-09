@@ -1,6 +1,6 @@
 # Phase 3: polish and parity
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-09. Change: PR 3.2 landed (Notes (landed) added); earlier: PR 3.6 landed (PDF export engine, EX-02); earlier: PR 3.1 landed: Notes (landed) added (feat/shapes); earlier: PR 3.5 landed (Notes (landed) added); earlier: release numbering stays on 0.0.x until the plan is complete (v0.1.0; maintainer decision); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: Phase 3 estimate 664-1,126 hours with OneNote import; OneNote import of every OneNote file type (`.one`, `.onex`, `.onetoc2`, `.onepkg`) moved into Phase 3 with full fidelity (PR 3.16, 3.17; maintainer decision, 2026-10-16); Ink Replay scheduled in PR 3.2 (maintainer decision, 2026-10-15); Phase 3 estimate 404-686 hours.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-09. Change: PR 3.3 landed: Notes (landed) added (feat/selection-tools); earlier: PR 3.2 landed (Notes (landed) added); earlier: PR 3.6 landed (PDF export engine, EX-02); earlier: PR 3.1 landed: Notes (landed) added (feat/shapes); earlier: PR 3.5 landed (Notes (landed) added); earlier: release numbering stays on 0.0.x until the plan is complete (v0.1.0; maintainer decision); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: Phase 3 estimate 664-1,126 hours with OneNote import; OneNote import of every OneNote file type (`.one`, `.onex`, `.onetoc2`, `.onepkg`) moved into Phase 3 with full fidelity (PR 3.16, 3.17; maintainer decision, 2026-10-16); Ink Replay scheduled in PR 3.2 (maintainer decision, 2026-10-15); Phase 3 estimate 404-686 hours.
 
 
 Goal: close the gap to OneNote for everyday use. Shapes, ink to shape, selection tools, table editing, spell check, trash and page versions, templates, print and PDF, HTML export, copy link to page, new window, Quick Access Toolbar, touch, localization plumbing, performance, and import of OneNote's own files (`.one`, `.onex`, `.onetoc2`, `.onepkg`). Ends with the v0.0.4 beta.
@@ -80,6 +80,8 @@ Commits:
 6. `test(canvas): selection and z-order`
 
 PR title: `feat(canvas): add selection tools, z-order, and snapping`.
+
+Notes (landed): Branch `feat/selection-tools`. Commits: `feat(canvas): add lasso and rectangle selection, snapping, and insert space math`, `feat(markdown): find the text span of a picture or file attachment`, `feat(engine): select, move, delete, recolor, arrange, and insert space`, `feat(ui): lasso, rubber band, selection box, arrange, snapping, insert space`, plus settings and docs (the plan's six commits were regrouped by layer; tests live with each). Design is in docs/architecture.md section 10.4. Decisions: (1) one engine selection across five kinds; the layout-measured kinds (pictures, files, containers) travel as `boxes` arguments. (2) Z-order reorders strokes among strokes and shapes among shapes only; the canvas block `z` list stays unused, so shapes still paint below ink and pictures and containers are not ordered. (3) `insert.space` picks the tool and `space.insert` does the work; the tool returns to typing after one use. (4) Snapping defaults: grid off, guides on; ink is not an alignment target. (5) A press inside a multi-selection moves the whole selection, even on a selected shape, picture, or file. (6) `draw.color` and `draw.thickness` recolor the selection and also change the pen. Not done: live preview of picture and container movement (a ghost box is shown), containers dragged by their move bar do not snap. No new dependencies.
 
 ## PR 3.4: table editing and spell check
 
@@ -422,3 +424,4 @@ Beta hardening (section above) adds 80-160 hours outside the phase.
 | 2026-11-07 | 3 | PR 3.1 landed: Notes (landed) added to PR 3.1. |
 | 2026-11-07 | 3 | PR 3.6 landed (feat/pdf-export): Notes (landed) added to the PR section. |
 | 2026-11-09 | 3 | PR 3.2 landed (feat/ink-to-shape): Notes (landed) added to PR 3.2. |
+| 2026-11-09 | 3 | PR 3.3 landed (feat/selection-tools): Notes (landed) added to the PR section. |

@@ -56,6 +56,22 @@ pub(super) fn rule_lines(p: &Pen) {
     p.line(&[(5.0, 1.5), (5.0, 14.5)]);
 }
 
+pub(super) fn snap_grid(p: &Pen) {
+    // A grid with a dot snapped onto one of its crossings.
+    for at in [3.0, 8.0, 13.0] {
+        p.line(&[(at, 1.5), (at, 14.5)]);
+        p.line(&[(1.5, at), (14.5, at)]);
+    }
+    p.dot(8.0, 8.0, 2.2);
+}
+
+pub(super) fn guides(p: &Pen) {
+    // Two boxes lined up along a dashed guide.
+    p.outline(2.0, 2.5, 7.0, 7.0);
+    p.outline(2.0, 9.5, 11.0, 14.0);
+    p.dashed(&[(2.0, 1.0), (2.0, 15.0)]);
+}
+
 pub(super) fn hide_title(p: &Pen) {
     p.outline(2.5, 1.5, 13.5, 14.5);
     p.dashed(&[(4.5, 4.5), (11.5, 4.5)]);

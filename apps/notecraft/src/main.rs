@@ -107,6 +107,8 @@ impl eframe::App for App {
         let ink_to_shape = self.shell.ink_to_shape();
         self.store
             .update(|p| p.draw.observe_ink_to_shape(ink_to_shape));
+        let (grid, guides) = (view.snap_to_grid, view.alignment_guides);
+        self.store.update(|p| p.snap.observe(grid, guides));
         let update_links = self.shell.session().link_update_on_rename();
         self.store.update(|p| p.links.observe(update_links));
 
@@ -248,6 +250,7 @@ fn main() -> eframe::Result<()> {
     let default_rules = store.get().draw.default_rules().to_owned();
     let update_links = store.get().links.update_on_rename;
     let ink_to_shape = store.get().draw.ink_to_shape;
+    let snap = store.get().snap.clone();
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("NoteCraft")
         .with_app_id(APP_ID)
@@ -308,6 +311,7 @@ fn main() -> eframe::Result<()> {
             shell.set_default_rule_lines(&default_rules);
             shell.set_link_update_on_rename(update_links);
             shell.set_ink_to_shape(ink_to_shape);
+            shell.set_snap(snap.grid, snap.guides);
             shell.set_clock(clock::local());
             // A path on the command line wins; if it cannot open (the shell toasts why), or
             // none was given, reopen what was open last. With nothing recent, the start page

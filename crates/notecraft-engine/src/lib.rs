@@ -25,6 +25,7 @@ pub mod panes;
 pub mod recent;
 pub mod replay;
 pub mod search;
+pub mod selection;
 pub mod session;
 pub mod stamp;
 pub mod tag_summary;

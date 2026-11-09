@@ -15,9 +15,11 @@ use notecraft_canvas::shape::{
 };
 use notecraft_core::{Aabb, InkColor, Shape, ShapeKind, Vec2};
 use notecraft_engine::cmd::{ids, Map, Value};
+use notecraft_engine::selection::ObjectRef;
 use notecraft_engine::{DrawTool, Session};
 use serde_json::json;
 
+use super::select_ui::SnapContext;
 use super::PageToScreen;
 use crate::ribbon::Clicked;
 use crate::themes::ThemeTokens;
@@ -193,6 +195,7 @@ pub(super) fn interact(
     map: PageToScreen,
     session: &Session,
     state: &mut ShapeUi,
+    snap: &SnapContext<'_>,
     clicked: &mut Vec<Clicked>,
 ) -> bool {
     let tool = session.ink().tool();
@@ -231,9 +234,12 @@ pub(super) fn interact(
     // The body of a shape: a click selects it and a drag moves it.
     if state.edit.is_none() {
         let reach = REACH / map.zoom.max(0.01);
+        // A shape in a selection of several objects moves with the selection (select_ui).
+        let picked = session.selected_objects();
         let hit_at = |screen: Pos2| {
             layer
                 .and_then(|l| l.topmost_at(map.page(screen), reach))
+                .filter(|shape| !picked.contains(&ObjectRef::Shape(shape.id.clone())))
                 .cloned()
         };
         if response.drag_started_by(PointerButton::Primary) {
@@ -265,10 +271,15 @@ pub(super) fn interact(
         }
     }
     if let Some(edit) = state.edit.as_mut() {
-        if let Action::Move { now, .. } = &mut edit.action {
+        if let Action::Move { start, now } = &mut edit.action {
             if response.dragged_by(PointerButton::Primary) {
                 if let Some(at) = response.interact_pointer_pos() {
-                    *now = map.page(at);
+                    // The shape lines up with the rule lines and nearby objects (Alt turns
+                    // that off).
+                    let raw = map.page(at) - *start;
+                    let this = [ObjectRef::Shape(edit.orig.id.clone())];
+                    let own = notecraft_canvas::shape::bounds(&edit.orig);
+                    *now = *start + snap.snap(ui.ctx(), own, raw, &this);
                 }
                 ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
                 ui.ctx().request_repaint();

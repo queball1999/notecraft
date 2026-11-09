@@ -35,6 +35,9 @@ mod replay;
 #[cfg(test)]
 mod replay_tests;
 mod search;
+mod select;
+#[cfg(test)]
+mod select_tests;
 mod shape;
 #[cfg(test)]
 mod shape_tests;

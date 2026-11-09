@@ -43,6 +43,8 @@ mod replay_tests;
 pub mod ribbon;
 mod search_pane;
 #[cfg(test)]
+mod select_tests;
+#[cfg(test)]
 mod shape_tests;
 pub mod shortcuts;
 pub mod start;

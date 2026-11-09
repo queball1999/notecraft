@@ -302,6 +302,13 @@ impl AppShell {
         self.session.ink().ink_to_shape()
     }
 
+    /// Restore the snapping settings (View > Snap to Grid, Alignment Guides).
+    pub fn set_snap(&mut self, grid: bool, guides: bool) {
+        let view = self.session.view_mut();
+        view.snap_to_grid = grid;
+        view.alignment_guides = guides;
+    }
+
     /// Restore `links.update_on_rename` from the saved settings.
     pub fn set_link_update_on_rename(&mut self, on: bool) {
         self.session.set_link_update_on_rename(on);
@@ -863,6 +870,10 @@ impl AppShell {
             ruler: self.session.ink().ruler().1,
             ink_to_shape: self.session.ink().ink_to_shape(),
             replay: self.session.replay().is_some(),
+            lasso: self.session.ink().tool() == notecraft_engine::DrawTool::Lasso,
+            insert_space: self.session.ink().tool() == notecraft_engine::DrawTool::InsertSpace,
+            snap_to_grid: self.session.view().snap_to_grid,
+            alignment_guides: self.session.view().alignment_guides,
         };
         if self.ribbon.backstage_open() {
             let clicked = self
@@ -1089,7 +1100,7 @@ impl AppShell {
 fn active_pen(ink: &notecraft_engine::InkState) -> Option<ribbon::ActivePen> {
     use notecraft_engine::DrawTool;
     let tool = match ink.tool() {
-        DrawTool::Type | DrawTool::Shape => return None,
+        DrawTool::Type | DrawTool::Shape | DrawTool::Lasso | DrawTool::InsertSpace => return None,
         DrawTool::Pen => ribbon::ActiveTool::Pen,
         DrawTool::Highlighter => ribbon::ActiveTool::Highlighter,
         DrawTool::Eraser => ribbon::ActiveTool::Eraser(ink.eraser().id(), ink.eraser_size().id()),

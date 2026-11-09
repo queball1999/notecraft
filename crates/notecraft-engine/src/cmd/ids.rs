@@ -326,6 +326,18 @@ command_ids! {
     REPLAY_ADVANCE = "replay.advance";
     /// End the replay.
     REPLAY_CLOSE = "replay.close";
+    /// Select the objects inside a lasso loop or a rectangle.
+    SELECT_REGION = "select.region";
+    /// Select the named objects.
+    SELECT_SET = "select.set";
+    /// Select nothing.
+    SELECT_CLEAR = "select.clear";
+    /// Move the selected objects.
+    SELECT_MOVE = "select.move";
+    /// Delete the selected objects.
+    SELECT_DELETE = "select.delete";
+    /// Push content beyond a line away, or pull it back.
+    SPACE_INSERT = "space.insert";
     /// Move the selection in front of all other objects.
     DRAW_BRING_TO_FRONT = "draw.bring_to_front";
     /// Move the selection one step forward.
@@ -424,6 +436,10 @@ command_ids! {
     VIEW_HIDE_TITLE = "view.hide_title";
     /// Set the paper size of the page.
     VIEW_PAPER_SIZE = "view.paper_size";
+    /// Snap dragged objects to the rule lines or grid of the page.
+    VIEW_SNAP_TO_GRID = "view.snap_to_grid";
+    /// Snap dragged objects to nearby objects and show alignment guides.
+    VIEW_ALIGNMENT_GUIDES = "view.alignment_guides";
     /// Zoom in on the page.
     VIEW_ZOOM_IN = "view.zoom_in";
     /// Zoom out of the page.

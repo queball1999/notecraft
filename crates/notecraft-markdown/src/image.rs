@@ -69,11 +69,17 @@ fn image_end(line: &str, from: usize) -> Option<(usize, &str)> {
     Some((close, dest))
 }
 
-/// The edit that records `width` for the `nth` image (counting from 0, in page order) whose
-/// destination is `link`, or removes the recorded width when `width` is `None`. `None` if the
-/// page has no such image. The edit may change nothing (the width was already that); compare
-/// the text of its span with its replacement to tell. Images in fenced code are not counted.
-pub fn set_image_width(text: &str, link: &str, nth: usize, width: Option<u16>) -> Option<Edit> {
+/// Where an image sits in the text: from `![` to the end of its `)`, and the byte length of
+/// the width comment right after it (0 when there is none).
+struct Found {
+    start: usize,
+    end: usize,
+    comment: usize,
+}
+
+/// Find the `nth` image (counting from 0, in page order) whose destination is `link`. Images
+/// in fenced code are not counted.
+fn locate(text: &str, link: &str, nth: usize) -> Option<Found> {
     let mut seen = 0;
     let mut inspected = 0;
     let mut offset = 0;
@@ -114,20 +120,38 @@ pub fn set_image_width(text: &str, link: &str, nth: usize, width: Option<u16>) -
                 seen += 1;
                 continue;
             }
-            let after = line_start + end;
-            let existing = body
-                .get(end..)
-                .and_then(width_at)
-                .map(|(_, len)| Span::new(after, after + len));
-            return Some(match (existing, width) {
-                (Some(span), Some(w)) => Edit::new(span, width_comment(w)),
-                (Some(span), None) => Edit::new(span, ""),
-                (None, Some(w)) => Edit::new(Span::new(after, after), width_comment(w)),
-                (None, None) => Edit::new(Span::new(after, after), ""),
+            let comment = body.get(end..).and_then(width_at).map_or(0, |(_, len)| len);
+            return Some(Found {
+                start: line_start + start,
+                end: line_start + end,
+                comment,
             });
         }
     }
     None
+}
+
+/// The edit that records `width` for the `nth` image (counting from 0, in page order) whose
+/// destination is `link`, or removes the recorded width when `width` is `None`. `None` if the
+/// page has no such image. The edit may change nothing (the width was already that); compare
+/// the text of its span with its replacement to tell. Images in fenced code are not counted.
+pub fn set_image_width(text: &str, link: &str, nth: usize, width: Option<u16>) -> Option<Edit> {
+    let found = locate(text, link, nth)?;
+    let after = found.end;
+    let existing = (found.comment > 0).then(|| Span::new(after, after + found.comment));
+    Some(match (existing, width) {
+        (Some(span), Some(w)) => Edit::new(span, width_comment(w)),
+        (Some(span), None) => Edit::new(span, ""),
+        (None, Some(w)) => Edit::new(Span::new(after, after), width_comment(w)),
+        (None, None) => Edit::new(Span::new(after, after), ""),
+    })
+}
+
+/// The span of the `nth` image whose destination is `link`: from `![` to the end of the image,
+/// including its width comment. Deleting the span deletes the picture.
+pub fn image_span(text: &str, link: &str, nth: usize) -> Option<Span> {
+    let found = locate(text, link, nth)?;
+    Some(Span::new(found.start, found.end + found.comment))
 }
 
 #[cfg(test)]
@@ -178,6 +202,16 @@ mod tests {
         assert!(again.contains("width=450 -->") && !again.contains("width=300"));
         let edit = set_image_width(&again, "attachments/a.png", 0, None).expect("found");
         assert_eq!(apply(&again, edit), text);
+    }
+
+    #[test]
+    fn the_span_of_an_image_includes_its_width_comment() {
+        let text = "a ![x](p.png)<!-- notecraft:width=100 --> b ![y](p.png)\n";
+        let span = image_span(text, "p.png", 0).expect("first");
+        assert_eq!(span.slice(text), "![x](p.png)<!-- notecraft:width=100 -->");
+        let span = image_span(text, "p.png", 1).expect("second");
+        assert_eq!(span.slice(text), "![y](p.png)");
+        assert!(image_span(text, "p.png", 2).is_none());
     }
 
     #[test]

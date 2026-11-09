@@ -6,6 +6,7 @@ use super::ink_shape;
 use super::page;
 use super::replay;
 use super::search;
+use super::select;
 use super::shape;
 use super::{
     attach, canvas, draw, edit, equation, export, file, find, format, history, ids, layout, links,
@@ -655,6 +656,69 @@ const SHAPE_ROTATE_ARGS: &[ArgSpec] = &[
     SHAPE_ID_ARG,
 ];
 const SHAPE_ONLY_ID_ARGS: &[ArgSpec] = &[SHAPE_ID_ARG];
+const BOXES_ARG: ArgSpec = ArgSpec::optional(
+    "boxes",
+    ArgKind::Array,
+    "Boxes of pictures, files, and containers from the layout, each { kind, id or src + nth, x, y, w, h }.",
+);
+const SELECT_REGION_ARGS: &[ArgSpec] = &[
+    ArgSpec::optional(
+        "polygon",
+        ArgKind::Array,
+        "A lasso loop: page points, each [x, y].",
+    ),
+    ArgSpec::optional(
+        "rect",
+        ArgKind::Array,
+        "A rectangle: [x0, y0, x1, y1] in page units.",
+    ),
+    ArgSpec::optional(
+        "add",
+        ArgKind::Bool,
+        "True to add to the selection instead of replacing it.",
+    ),
+    BOXES_ARG,
+];
+const SELECT_SET_ARGS: &[ArgSpec] = &[
+    ArgSpec::required(
+        "items",
+        ArgKind::Array,
+        "Objects to select, each { kind: stroke, shape, container, picture, or file; id, or src and nth }.",
+    ),
+    ArgSpec::optional(
+        "add",
+        ArgKind::Bool,
+        "True to add to the selection instead of replacing it.",
+    ),
+];
+const SELECT_MOVE_ARGS: &[ArgSpec] = &[
+    ArgSpec::required("dx", ArgKind::Number, "Page units to move right."),
+    ArgSpec::required("dy", ArgKind::Number, "Page units to move down."),
+    BOXES_ARG,
+];
+const SPACE_INSERT_ARGS: &[ArgSpec] = &[
+    ArgSpec::required(
+        "at",
+        ArgKind::Number,
+        "Where the line is, as a page y (or x for the x axis).",
+    ),
+    ArgSpec::required(
+        "amount",
+        ArgKind::Number,
+        "Page units to push content away; negative pulls it back.",
+    ),
+    ArgSpec::optional(
+        "axis",
+        ArgKind::String,
+        "y (default): a horizontal line pushes content down; x: a vertical line pushes it right.",
+    ),
+    BOXES_ARG,
+];
+const ENABLED_ARGS: &[ArgSpec] = &[ArgSpec::optional(
+    "enabled",
+    ArgKind::Bool,
+    "True or false; the setting is flipped when left out.",
+)];
 const SHAPE_STYLE_ARGS: &[ArgSpec] = &[
     ArgSpec::optional(
         "stroke",
@@ -1366,9 +1430,9 @@ pub(super) static SPECS: &[CommandSpec] = &[
     CommandSpec::new(
         ids::INSERT_SPACE,
         "Insert Space",
-        "Add or remove space on the page by dragging.",
+        "Pick up the Insert Space tool: drag a line on the page to push content below or right of it away, or pull it back.",
     )
-    .undoable(),
+    .ready(),
     CommandSpec::new(ids::INSERT_TABLE, "Table", "Insert a table.")
         .undoable()
         .args(TABLE_ARGS),
@@ -1522,7 +1586,8 @@ pub(super) static SPECS: &[CommandSpec] = &[
         ids::DRAW_LASSO,
         "Lasso Select",
         "Select ink and objects by drawing around them.",
-    ),
+    )
+    .ready(),
     CommandSpec::new(
         ids::DRAW_PAN,
         "Panning Hand",
@@ -1776,29 +1841,67 @@ pub(super) static SPECS: &[CommandSpec] = &[
         .args(SHAPE_ONLY_ID_ARGS)
         .ready(),
     CommandSpec::new(
+        ids::SELECT_REGION,
+        "Select Region",
+        "Select the objects inside a lasso loop or a rectangle.",
+    )
+    .args(SELECT_REGION_ARGS)
+    .ready(),
+    CommandSpec::new(ids::SELECT_SET, "Select Objects", "Select the named objects.")
+        .args(SELECT_SET_ARGS)
+        .ready(),
+    CommandSpec::new(ids::SELECT_CLEAR, "Select Nothing", "Clear the selection.").ready(),
+    CommandSpec::new(
+        ids::SELECT_MOVE,
+        "Move Selection",
+        "Move the selected objects.",
+    )
+    .args(SELECT_MOVE_ARGS)
+    .undoable()
+    .ready(),
+    CommandSpec::new(
+        ids::SELECT_DELETE,
+        "Delete Selection",
+        "Delete the selected objects.",
+    )
+    .undoable()
+    .ready(),
+    CommandSpec::new(
+        ids::SPACE_INSERT,
+        "Insert Space Here",
+        "Push content beyond a line away, or pull it back.",
+    )
+    .args(SPACE_INSERT_ARGS)
+    .undoable()
+    .ready(),
+    CommandSpec::new(
         ids::DRAW_BRING_TO_FRONT,
         "Bring to Front",
         "Move the selection in front of all other objects.",
     )
-    .undoable(),
+    .undoable()
+    .ready(),
     CommandSpec::new(
         ids::DRAW_BRING_FORWARD,
         "Bring Forward",
         "Move the selection one step forward.",
     )
-    .undoable(),
+    .undoable()
+    .ready(),
     CommandSpec::new(
         ids::DRAW_SEND_BACKWARD,
         "Send Backward",
         "Move the selection one step back.",
     )
-    .undoable(),
+    .undoable()
+    .ready(),
     CommandSpec::new(
         ids::DRAW_SEND_TO_BACK,
         "Send to Back",
         "Move the selection behind all other objects.",
     )
-    .undoable(),
+    .undoable()
+    .ready(),
     CommandSpec::new(
         ids::DRAW_ROTATE_RIGHT,
         "Rotate Right 90",
@@ -2072,6 +2175,20 @@ pub(super) static SPECS: &[CommandSpec] = &[
     )
     .undoable()
     .args(PAPER_SIZE_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::VIEW_SNAP_TO_GRID,
+        "Snap to Grid",
+        "Snap dragged objects to the rule lines or grid of the page.",
+    )
+    .args(ENABLED_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::VIEW_ALIGNMENT_GUIDES,
+        "Alignment Guides",
+        "Snap dragged objects to nearby objects and show alignment guides.",
+    )
+    .args(ENABLED_ARGS)
     .ready(),
     CommandSpec::new(ids::VIEW_ZOOM_IN, "Zoom In", "Zoom in on the page.")
         .shortcut("Ctrl+Alt+=")
@@ -2480,6 +2597,20 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (ids::SHAPE_DELETE, shape::delete),
     (ids::SHAPE_SET_STYLE, shape::set_style),
     (ids::SHAPE_SELECT, shape::select),
+    (ids::DRAW_LASSO, draw::draw_lasso),
+    (ids::INSERT_SPACE, draw::insert_space_tool),
+    (ids::SELECT_REGION, select::region),
+    (ids::SELECT_SET, select::set),
+    (ids::SELECT_CLEAR, select::clear),
+    (ids::SELECT_MOVE, select::move_selection),
+    (ids::SELECT_DELETE, select::delete),
+    (ids::SPACE_INSERT, select::insert_space),
+    (ids::DRAW_BRING_TO_FRONT, select::bring_to_front),
+    (ids::DRAW_BRING_FORWARD, select::bring_forward),
+    (ids::DRAW_SEND_BACKWARD, select::send_backward),
+    (ids::DRAW_SEND_TO_BACK, select::send_to_back),
+    (ids::VIEW_SNAP_TO_GRID, select::snap_to_grid),
+    (ids::VIEW_ALIGNMENT_GUIDES, select::alignment_guides),
     (ids::INSERT_PICTURE, attach::insert_picture),
     (ids::INSERT_EQUATION, equation::insert_equation),
     (ids::INSERT_FILE_ATTACHMENT, attach::insert_file),

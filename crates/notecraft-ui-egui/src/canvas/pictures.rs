@@ -193,8 +193,11 @@ pub(super) struct MoveDrag {
     pub nth: usize,
     /// Top-left corner when the drag started, in page units.
     pub start: Vec2,
-    /// How far the pointer moved since, in page units.
+    /// How far the object is shown moved, in page units: the pointer's distance, after
+    /// snapping.
     pub delta: Vec2,
+    /// How far the pointer moved since, in page units, before snapping.
+    pub raw: Vec2,
 }
 
 impl MoveDrag {

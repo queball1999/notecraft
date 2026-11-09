@@ -104,10 +104,16 @@ pub(super) fn show_sized(
 /// Whether `button` stands for the tool in use, so it shows raised.
 fn is_in_use(button: &Button, look: Look<'_>) -> bool {
     match button.command {
-        ids::DRAW_TYPE => look.pen.is_none() && look.shape.is_none(),
+        ids::DRAW_TYPE => {
+            look.pen.is_none() && look.shape.is_none() && !look.lasso && !look.insert_space
+        }
         ids::DRAW_RULER => look.ruler,
         ids::DRAW_INK_TO_SHAPE => look.ink_to_shape,
         ids::DRAW_INK_REPLAY => look.replay,
+        ids::DRAW_LASSO => look.lasso,
+        ids::INSERT_SPACE => look.insert_space,
+        ids::VIEW_SNAP_TO_GRID => look.snap_to_grid,
+        ids::VIEW_ALIGNMENT_GUIDES => look.alignment_guides,
         ids::DRAW_SHAPE => look.shape.is_some(),
         ids::DRAW_ERASER => matches!(
             look.pen,

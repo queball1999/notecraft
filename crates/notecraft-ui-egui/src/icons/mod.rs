@@ -140,6 +140,8 @@ icons! {
     PageColor => |p, c| view::page_color(p, c.accent);
     RuleLines => |p, _| view::rule_lines(p);
     HideTitle => |p, _| view::hide_title(p);
+    SnapGrid => |p, _| view::snap_grid(p);
+    Guides => |p, _| view::guides(p);
     PaperSize => |p, _| view::paper_size(p);
     ZoomIn => |p, _| view::zoom_in(p);
     ZoomOut => |p, _| view::zoom_out(p);

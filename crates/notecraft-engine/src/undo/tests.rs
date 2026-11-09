@@ -761,6 +761,14 @@ const UNDO_TESTED_ELSEWHERE: &[&str] = &[
     "attachment.move",
     // A second delete has no shape left to delete; cmd/shape_tests.rs covers its undo.
     "shape.delete",
+    // The selection commands need a selection first; cmd/select_tests.rs covers their undo.
+    "select.move",
+    "select.delete",
+    "space.insert",
+    "draw.bring_to_front",
+    "draw.bring_forward",
+    "draw.send_backward",
+    "draw.send_to_back",
     // The page picker commands need the picker open first; cmd/links_tests.rs covers them.
     "link.picker.open",
     "link.picker.choose",

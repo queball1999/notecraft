@@ -54,6 +54,8 @@ impl Session {
     /// Put the caret on `page`. Not a command: the commands call it after they validate.
     pub(crate) fn set_text_cursor(&mut self, page: &str, cursor: TextCursor) {
         self.text_cursor = Some((page.to_owned(), cursor));
+        // Clicking into text ends a selection of objects.
+        self.ink.objects.clear();
         self.mark_changed();
     }
 

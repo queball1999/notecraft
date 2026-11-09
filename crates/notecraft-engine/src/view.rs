@@ -163,6 +163,12 @@ pub struct ViewState {
     /// Width of the canvas in screen points, as last reported by the front end. Only used
     /// by `view.zoom_page_width`; zero until the canvas is first drawn.
     pub canvas_width: u32,
+    /// View > Snap to Grid (`view.snap_to_grid`): dragged objects snap to the rule lines or
+    /// grid of the page. A setting, kept in the app settings.
+    pub snap_to_grid: bool,
+    /// View > Alignment Guides (`view.alignment_guides`): dragged objects snap to the edges
+    /// and centers of nearby objects and show guide lines. On by default.
+    pub alignment_guides: bool,
 }
 
 impl Default for ViewState {
@@ -176,6 +182,8 @@ impl Default for ViewState {
             full_page: false,
             zoom_percent: 100,
             canvas_width: 0,
+            snap_to_grid: false,
+            alignment_guides: true,
         }
     }
 }

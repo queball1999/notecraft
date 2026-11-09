@@ -9,13 +9,15 @@
 //! container leaves it when dropped (docs/markdown.md section 3.4).
 
 use egui::{CursorIcon, Rect, Sense, Stroke};
-use notecraft_core::Vec2;
+use notecraft_core::{Aabb, Vec2};
 use notecraft_engine::cmd::{ids, CommandId, Map, Value};
+use notecraft_engine::selection::ObjectRef;
 use notecraft_markdown::image::MIN_WIDTH;
 use notecraft_model::ObjectKind;
 
 use super::flow::{Flow, PictureHit};
 use super::pictures::{MoveDrag, PictureCache, ResizeDrag};
+use super::select_ui::SnapContext;
 use super::PageToScreen;
 use crate::ribbon::Clicked;
 use crate::themes::ThemeTokens;
@@ -114,6 +116,7 @@ fn drag_object(
     map: PageToScreen,
     cache: &mut PictureCache,
     object: (ObjectKind, &str, usize, Rect),
+    snap: &SnapContext<'_>,
     clicked: &mut Vec<Clicked>,
 ) -> bool {
     let (kind, link, nth, rect) = object;
@@ -125,13 +128,30 @@ fn drag_object(
             nth,
             start: Vec2::new(rect.min.x, rect.min.y),
             delta: Vec2::ZERO,
+            raw: Vec2::ZERO,
         });
     }
     let mut dragging = false;
     if response.dragged() {
         let delta = response.drag_delta() / map.zoom;
         if let Some(moving) = cache.moving.as_mut().filter(|m| ours(m)) {
-            moving.delta = Vec2::new(moving.delta.x + delta.x, moving.delta.y + delta.y);
+            moving.raw = Vec2::new(moving.raw.x + delta.x, moving.raw.y + delta.y);
+            // Lines up with the rule lines and nearby objects (Alt turns that off).
+            let this = match kind {
+                ObjectKind::Picture => ObjectRef::Picture {
+                    src: link.to_owned(),
+                    nth,
+                },
+                ObjectKind::File => ObjectRef::File {
+                    src: link.to_owned(),
+                    nth,
+                },
+            };
+            let start = Aabb::new(
+                Vec2::new(rect.min.x, rect.min.y),
+                Vec2::new(rect.max.x, rect.max.y),
+            );
+            moving.delta = snap.snap(ui.ctx(), start, moving.raw, &[this]);
             dragging = true;
             ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
             ui.ctx().request_repaint();
@@ -152,12 +172,15 @@ fn drag_object(
 /// Returns true if a picture was clicked this frame, so the canvas does not treat the click as
 /// one on the page. `editable` is false for a read-only page: pictures can be selected but
 /// show no handles.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn show(
     ui: &egui::Ui,
     map: PageToScreen,
     flow: &Flow,
     cache: &mut PictureCache,
     editable: bool,
+    snap: &SnapContext<'_>,
+    locked: &[ObjectRef],
     tokens: &ThemeTokens,
     clicked: &mut Vec<Clicked>,
 ) -> bool {
@@ -171,6 +194,12 @@ pub(super) fn show(
             continue;
         }
         let id = ui.id().with(("picture", &hit.link, hit.nth));
+        // A picture in a selection of several objects moves with the selection.
+        let own = ObjectRef::Picture {
+            src: hit.link.clone(),
+            nth: hit.nth,
+        };
+        let editable = editable && !locked.contains(&own);
         let sense = if editable {
             Sense::click_and_drag()
         } else {
@@ -183,7 +212,7 @@ pub(super) fn show(
         });
         if editable {
             let object = (ObjectKind::Picture, hit.link.as_str(), hit.nth, hit.rect);
-            if drag_object(ui, &response, map, cache, object, clicked) && hit.ready {
+            if drag_object(ui, &response, map, cache, object, snap, clicked) && hit.ready {
                 cache.selected = Some((hit.link.clone(), hit.nth));
             }
             if response.drag_started() {
@@ -228,6 +257,8 @@ pub(super) fn files(
     flow: &Flow,
     cache: &mut PictureCache,
     movable: bool,
+    snap: &SnapContext<'_>,
+    locked: &[ObjectRef],
     clicked: &mut Vec<Clicked>,
 ) {
     for (index, hit) in flow.files.iter().enumerate() {
@@ -239,6 +270,11 @@ pub(super) fn files(
             continue;
         }
         let id = ui.id().with(("attachment", index));
+        let own = ObjectRef::File {
+            src: hit.link.clone(),
+            nth: hit.nth,
+        };
+        let movable = movable && !locked.contains(&own);
         let sense = if movable {
             Sense::click_and_drag()
         } else {
@@ -251,7 +287,7 @@ pub(super) fn files(
         });
         if movable {
             let object = (ObjectKind::File, hit.link.as_str(), hit.nth, hit.rect);
-            drag_object(ui, &response, map, cache, object, clicked);
+            drag_object(ui, &response, map, cache, object, snap, clicked);
         }
         if response.hovered() && !response.dragged() {
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);

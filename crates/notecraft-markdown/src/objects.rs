@@ -6,6 +6,7 @@
 
 use notecraft_model::ObjectKind;
 
+use crate::block::Span;
 use crate::{Block, BlockKind, Document, Run};
 
 /// Most nested levels walked when looking for objects.
@@ -69,6 +70,37 @@ fn walk(blocks: &[Block], depth: usize, out: &mut Vec<(ObjectKind, String)>) {
     }
 }
 
+/// The span of the paragraph of the `nth` file attachment with link `link`, or `None`. A
+/// picture is part of a paragraph and has no span of its own here (see [`crate::image::image_span`]).
+pub fn file_span(doc: &Document, link: &str, nth: usize) -> Option<Span> {
+    let mut found = Vec::new();
+    walk_files(&doc.blocks, 0, link, &mut found);
+    found.get(nth).copied()
+}
+
+fn walk_files(blocks: &[Block], depth: usize, link: &str, out: &mut Vec<Span>) {
+    if depth > MAX_DEPTH || out.len() >= MAX_SLOTS {
+        return;
+    }
+    for block in blocks {
+        match &block.kind {
+            BlockKind::Paragraph { runs }
+                if is_file_paragraph(runs)
+                    && runs.first().and_then(|r| r.link.as_deref()) == Some(link) =>
+            {
+                out.push(block.span);
+            }
+            BlockKind::Quote { blocks } => walk_files(blocks, depth + 1, link, out),
+            BlockKind::List { items, .. } => {
+                for item in items {
+                    walk_files(&item.blocks, depth + 1, link, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 /// How many times `link` occurs as an object of `kind` in `slots`.
 pub fn count_of(slots: &[(ObjectKind, String)], kind: ObjectKind, link: &str) -> usize {
     slots
@@ -98,6 +130,18 @@ mod tests {
         );
         assert_eq!(count_of(&slots, ObjectKind::Picture, "x.png"), 2);
         assert_eq!(count_of(&slots, ObjectKind::File, "x.png"), 0);
+    }
+
+    #[test]
+    fn a_file_paragraph_has_a_span() {
+        let text = "intro\n\n[Doc](a.pdf)\n\n[Doc](a.pdf)\n";
+        let doc = parse(text);
+        let first = file_span(&doc, "a.pdf", 0).expect("first");
+        assert_eq!(first.slice(text).trim_end(), "[Doc](a.pdf)");
+        let second = file_span(&doc, "a.pdf", 1).expect("second");
+        assert!(second.start > first.start);
+        assert!(file_span(&doc, "a.pdf", 2).is_none());
+        assert!(file_span(&doc, "b.pdf", 0).is_none());
     }
 
     #[test]

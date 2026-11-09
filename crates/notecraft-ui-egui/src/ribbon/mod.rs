@@ -107,6 +107,14 @@ pub struct Look<'a> {
     pub ink_to_shape: bool,
     /// An Ink Replay is running (its button is raised).
     pub replay: bool,
+    /// The Lasso Select tool is in use.
+    pub lasso: bool,
+    /// The Insert Space tool is in use.
+    pub insert_space: bool,
+    /// View > Snap to Grid is on.
+    pub snap_to_grid: bool,
+    /// View > Alignment Guides is on.
+    pub alignment_guides: bool,
 }
 
 /// One pen or highlighter of the Draw tab's list, as the ribbon draws it.

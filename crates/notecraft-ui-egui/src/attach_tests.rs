@@ -389,6 +389,12 @@ fn with_no_click_a_picture_flows_with_the_text() {
 #[test]
 fn dragging_a_picture_moves_it_in_one_undo_step() {
     let mut s = setup(None);
+    // Exact distances: no alignment guides in the way.
+    dispatch(
+        &mut s,
+        "view.alignment_guides",
+        serde_json::json!({ "enabled": false }),
+    );
     let args = serde_json::json!({
         "path": s.dir.path().join("photo.png").to_string_lossy(),
         "x": 600, "y": 300

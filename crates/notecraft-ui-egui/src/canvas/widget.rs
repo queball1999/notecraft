@@ -8,8 +8,8 @@ use notecraft_engine::cmd::{ids, Map, Value};
 use notecraft_engine::{mock, DrawTool, Session};
 
 use super::{
-    editing, flow, ink, link_picker, links, paper, picture_ui, pictures, ruler_ui, shape_ui, title,
-    CanvasUi, PageToScreen,
+    editing, flow, ink, link_picker, links, paper, picture_ui, pictures, ruler_ui, select_ui,
+    shape_ui, title, CanvasUi, PageToScreen,
 };
 use crate::ribbon::Clicked;
 use crate::themes::ThemeTokens;
@@ -181,6 +181,11 @@ pub fn show(
                     let paper = Some(paper_color);
                     paint_highlights(ui, session, state, map, shown, (&frame, ink_layer), paper);
                 }
+                // Dragged objects snap to the rule lines and to each other.
+                let runs: &[notecraft_markdown::ContainerRun] =
+                    page.as_ref().map_or(&[], |(_, _, parsed, _)| &parsed.runs);
+                let snap = select_ui::SnapContext::new(ui, session, flow, runs, zoom);
+                let locked = session.selected_objects();
                 // The ruler and the shapes get the pointer before the page text does.
                 let replaying = session.replay().is_some();
                 let ruler_took = !replaying
@@ -201,6 +206,7 @@ pub fn show(
                             map,
                             session,
                             &mut state.shapes,
+                            &snap,
                             clicked,
                         ));
                 if let Some(page) = session.current_page() {
@@ -227,6 +233,8 @@ pub fn show(
                         flow,
                         &mut state.pictures,
                         type_tool && session.page_is_editable(page_id),
+                        &snap,
+                        &locked,
                         clicked,
                     );
                     let on_picture = type_tool
@@ -236,6 +244,8 @@ pub fn show(
                             flow,
                             &mut state.pictures,
                             session.page_is_editable(page_id),
+                            &snap,
+                            &locked,
                             tokens,
                             clicked,
                         );
@@ -260,7 +270,19 @@ pub fn show(
                         panning: space_held(ui),
                         link_click,
                     };
-                    if !took_pointer {
+                    let select_took = !took_pointer
+                        && select_ui::interact(
+                            ui,
+                            &response,
+                            map,
+                            session,
+                            flow,
+                            &parsed.runs,
+                            space_held(ui),
+                            &mut state.select,
+                            clicked,
+                        );
+                    if !took_pointer && !select_took {
                         editing::interact(ui, &response, &frame, &mut state.edit, clicked);
                     }
                     if response.has_focus() {
@@ -300,6 +322,7 @@ pub fn show(
                     (&frame, ink_layer),
                     tokens,
                 );
+                select_ui::paint(ui, map, session, flow, runs, &state.select, tokens, shown);
                 ruler_ui::paint(ui, map, session, tokens);
                 if response.has_focus() {
                     // Keyboard focus: a ring just inside the visible part of the page.
@@ -410,7 +433,11 @@ fn capture_ink(
     let style = match tool {
         DrawTool::Pen => Some(session.ink().pen()),
         DrawTool::Highlighter => Some(session.ink().highlighter()),
-        DrawTool::Type | DrawTool::Eraser | DrawTool::Shape => None,
+        DrawTool::Type
+        | DrawTool::Eraser
+        | DrawTool::Shape
+        | DrawTool::Lasso
+        | DrawTool::InsertSpace => None,
     };
     let capture_tool = match (tool, style) {
         // A replay is view-only: no pen, eraser, or shape starts while it runs.
