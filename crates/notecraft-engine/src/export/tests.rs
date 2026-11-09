@@ -430,3 +430,18 @@ fn hostile_pages_export_without_panicking() {
         assert!(made.out.page_count >= 1);
     }
 }
+
+#[test]
+fn equations_are_drawn_as_images_and_bad_ones_fall_back_to_source() {
+    let good = export(&[page(
+        "a.md",
+        "A",
+        "Before\n\n$$x^2 + y^2$$\n\nAfter $a+b$ inline\n",
+    )]);
+    let raw = String::from_utf8_lossy(&good.out.bytes).into_owned();
+    assert!(raw.contains("/Image"), "formulas are drawn as images");
+    let text = squash(&good.all_text());
+    assert!(text.contains("Before") && text.contains("After"));
+    let bad = export(&[page("b.md", "B", "$$\\frac{$$\n")]);
+    assert_eq!(bad.out.page_count, 1);
+}
