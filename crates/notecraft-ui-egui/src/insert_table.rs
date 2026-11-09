@@ -51,6 +51,7 @@ impl InsertTable {
         self.focus_pending = true;
     }
 
+    #[cfg(test)]
     pub(crate) fn is_open(&self) -> bool {
         self.open
     }
@@ -71,7 +72,7 @@ impl InsertTable {
             .open(&mut open)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .show(ctx, |ui| {
-                let mut field = |ui: &mut egui::Ui, label: &str, value: &mut String, max: usize| {
+                let field = |ui: &mut egui::Ui, label: &str, value: &mut String, max: usize| {
                     ui.horizontal(|ui| {
                         let name = ui.label(label);
                         let edit = ui

@@ -295,6 +295,18 @@ impl AppShell {
         self.session.default_rule_lines().id()
     }
 
+    /// Whether the Insert Table size dialog is open (tests).
+    #[cfg(test)]
+    pub(crate) fn insert_table_open(&self) -> bool {
+        self.insert_table.is_open()
+    }
+
+    /// Restore the spell checking setting and the user dictionary from the saved settings.
+    pub fn set_spelling(&mut self, enabled: bool, user_words: &[String]) {
+        self.session.set_spelling_enabled(enabled);
+        self.session.set_user_words(user_words);
+    }
+
     /// Restore `links.update_on_rename` from the saved settings.
     pub fn set_link_update_on_rename(&mut self, on: bool) {
         self.session.set_link_update_on_rename(on);
@@ -2357,7 +2369,9 @@ mod tests {
         let _ = harness.get_by_label("Table size");
         harness.get_by_label("Insert Table").click();
         harness.run();
-        assert_eq!(toasts(&harness), ["Coming Soon: Table"]);
+        // Insert Table without a size asks for one.
+        assert!(harness.state().insert_table_open());
+        assert!(toasts(&harness).is_empty());
     }
 
     #[test]

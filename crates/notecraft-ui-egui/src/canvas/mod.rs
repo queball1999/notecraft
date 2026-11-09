@@ -24,6 +24,7 @@ pub(crate) mod pictures;
 mod rawtext;
 mod ruler_ui;
 mod shape_ui;
+mod spell_ui;
 mod tag_view;
 mod textures;
 mod title;
@@ -89,6 +90,8 @@ pub struct CanvasUi {
     parsed: Option<(String, u64, std::sync::Arc<Parsed>)>,
     /// Pointer and keyboard editing state.
     edit: editing::EditUi,
+    /// Spell checking results and the suggestion menu.
+    spell: spell_ui::SpellUi,
     /// The stroke being drawn and the stroke mesh cache.
     ink: ink::InkUi,
     /// Textures of the pictures on the page shown.
@@ -118,6 +121,7 @@ impl Default for CanvasUi {
             force_offset: false,
             parsed: None,
             edit: editing::EditUi::default(),
+            spell: spell_ui::SpellUi::default(),
             ink: ink::InkUi::default(),
             pictures: pictures::PictureCache::default(),
             shapes: shape_ui::ShapeUi::default(),

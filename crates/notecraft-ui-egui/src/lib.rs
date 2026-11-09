@@ -45,6 +45,8 @@ mod shape_tests;
 pub mod shortcuts;
 pub mod start;
 pub mod status;
+#[cfg(test)]
+mod table_tests;
 mod tag_summary_pane;
 #[cfg(test)]
 mod tag_summary_tests;

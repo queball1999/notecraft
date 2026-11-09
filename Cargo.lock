@@ -2694,6 +2694,7 @@ version = "0.0.3"
 dependencies = [
  "arboard",
  "chrono",
+ "craft-atomic",
  "craft-quit",
  "craft-settings",
  "eframe",

@@ -222,6 +222,14 @@ pub(super) fn publish_table(ctx: &egui::Context, frame: &Frame<'_>) {
     }
 }
 
+/// The place in the text under `point` (page units), if there is one.
+pub(super) fn offset_at(frame: &Frame<'_>, painter: &egui::Painter, point: Pos2) -> Option<usize> {
+    match hit(frame, painter, point) {
+        Hit::Offset(at) => Some(at),
+        Hit::Empty => None,
+    }
+}
+
 /// Handle the pointer, the keyboard, and the IME for one frame, and paint the container
 /// handles. Does nothing unless the page can be edited and the Type tool is active.
 pub(super) fn interact(

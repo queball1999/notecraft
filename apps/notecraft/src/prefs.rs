@@ -26,7 +26,33 @@ pub struct Prefs {
     pub draw: DrawPrefs,
     pub tags: TagPrefs,
     pub links: LinkPrefs,
+    pub spelling: SpellingPrefs,
     pub whats_new: WhatsNewPrefs,
+}
+
+/// Spell checking settings. `enabled` (default on) underlines misspelled words
+/// (`review.spelling`). A value of the wrong type is read as the default. The user dictionary
+/// is a separate file, `user-dictionary.txt`, in the settings folder.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct SpellingPrefs {
+    #[serde(deserialize_with = "lenient_true")]
+    pub enabled: bool,
+}
+
+impl Default for SpellingPrefs {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+impl SpellingPrefs {
+    /// Record the session's setting.
+    pub fn observe(&mut self, on: bool) {
+        if self.enabled != on {
+            self.enabled = on;
+        }
+    }
 }
 
 /// Page link settings. `update_on_rename` (default on) rewrites links when a page is renamed or
