@@ -32,7 +32,9 @@ fn entries() -> &'static [Item] {
 
 /// Entries whose page has its own buttons instead of running the entry's command.
 fn has_own_page(item: &Item) -> bool {
-    item.command == ids::FILE_NEW_NOTEBOOK || item.command == ids::FILE_OPEN
+    item.command == ids::FILE_NEW_NOTEBOOK
+        || item.command == ids::FILE_OPEN
+        || item.command == ids::FILE_EXPORT
 }
 
 /// The index of the entry that runs `command`.
@@ -157,6 +159,10 @@ pub(super) fn show(
                 start::recent_list(ui, recents, t, out);
                 return;
             }
+            if item.command == ids::FILE_EXPORT {
+                export_page(ui, t, out);
+                return;
+            }
             let spec = look.registry.get(item.command.as_str());
             if let Some(spec) = spec {
                 ui.label(RichText::new(spec.description).color(t.text));
@@ -183,4 +189,35 @@ pub(super) fn show(
                 ui.label(RichText::new("Coming Soon").color(t.text_muted));
             }
         });
+}
+
+/// The Export page: PDF of the page or of the section, each asking for a file name.
+fn export_page(ui: &mut Ui, t: &crate::themes::ThemeTokens, out: &mut Vec<Clicked>) {
+    ui.label(
+        RichText::new("Save as a PDF file. Text stays selectable and links keep working.")
+            .color(t.text),
+    );
+    for (label, scope, hint) in [
+        (
+            "Export Page",
+            "page",
+            "The page shown now, cut into paper-sized pages if it is long.",
+        ),
+        (
+            "Export Section",
+            "section",
+            "Every page of the section shown now, one after another. Links between those pages jump inside the PDF.",
+        ),
+    ] {
+        ui.add_space(16.0);
+        ui.label(RichText::new(hint).color(t.text_muted));
+        ui.add_space(6.0);
+        let button = start::framed(label, 14.0, t).min_size(egui::vec2(160.0, 34.0));
+        if ui.add(button).clicked() {
+            out.push(Clicked {
+                command: ids::FILE_EXPORT_PDF,
+                args: serde_json::json!({ "scope": scope }),
+            });
+        }
+    }
 }

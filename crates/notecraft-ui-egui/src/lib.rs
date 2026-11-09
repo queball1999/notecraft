@@ -22,6 +22,8 @@ mod customize_tags;
 mod customize_tags_tests;
 #[cfg(test)]
 mod draw_tab_tests;
+#[cfg(test)]
+mod export_tests;
 pub mod find_bar;
 #[cfg(test)]
 mod find_tests;

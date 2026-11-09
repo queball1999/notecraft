@@ -15,6 +15,10 @@ pub trait FilePicker: std::fmt::Debug {
     fn pick_attachment(&mut self, _title: &str) -> Option<String> {
         None
     }
+    /// Where to save a PDF, named `file_name` to start with. `None` means the user canceled.
+    fn save_pdf(&mut self, _title: &str, _file_name: &str) -> Option<String> {
+        None
+    }
     /// The picture on the clipboard, saved as a temporary PNG file. The shell deletes the
     /// file after the command ran. `None` when the clipboard holds no picture.
     fn clipboard_picture(&mut self) -> Option<String> {

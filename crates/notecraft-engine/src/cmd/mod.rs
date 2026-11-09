@@ -10,6 +10,7 @@ mod edit;
 mod equation;
 #[cfg(test)]
 mod equation_tests;
+mod export;
 mod file;
 mod find;
 #[cfg(test)]

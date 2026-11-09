@@ -62,6 +62,15 @@ impl FilePicker for OsPicker {
         Some(file.to_string_lossy().into_owned())
     }
 
+    fn save_pdf(&mut self, title: &str, file_name: &str) -> Option<String> {
+        let file = rfd::FileDialog::new()
+            .set_title(title)
+            .set_file_name(file_name)
+            .add_filter("PDF", &["pdf"])
+            .save_file()?;
+        Some(file.to_string_lossy().into_owned())
+    }
+
     fn clipboard_picture(&mut self) -> Option<String> {
         clipboard_png()
     }

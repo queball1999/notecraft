@@ -40,6 +40,8 @@ command_ids! {
     FILE_PRINT_PREVIEW = "file.print_preview";
     /// Export a page, section, or notebook to PDF, HTML, or a zip file.
     FILE_EXPORT = "file.export";
+    /// Export the page or section shown to a PDF file.
+    FILE_EXPORT_PDF = "file.export_pdf";
     /// Open the NoteCraft settings.
     FILE_OPTIONS = "file.options";
     /// Show the version, build, and licenses.

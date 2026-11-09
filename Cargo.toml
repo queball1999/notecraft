@@ -77,6 +77,12 @@ resvg = { version = "0.48", default-features = false }
 unicode-normalization = { version = "0.1", default-features = false, features = ["std"] }
 # Equation layout and drawing (PR 2.7): pure Rust TeX-style math layout with an embedded OpenType math font; MIT OR Apache-2.0. Depends only on ttf-parser. docs/architecture.md records the evaluation.
 latex-rust = "=2.1.1"
+# PDF writer for the export engine (PR 3.6). krilla is MIT OR Apache-2.0, pure Rust, builds for wasm32; docs/architecture.md records the evaluation against printpdf. raster-images is on because the image API needs it (the engine hands over decoded RGBA pixels; the PNG, JPEG, GIF, and WebP decoders it pulls are pure Rust and are not used). simple-text (a shaper) is off: the engine lays out text itself.
+krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }
+# The fonts egui ships (Ubuntu-Light and Hack), as bytes: the PDF export falls back to them when no OS font is passed in. Licenses: (MIT OR Apache-2.0) AND OFL-1.1 AND Ubuntu-font-1.0; the app already carries them through egui. Pure data, builds for wasm32.
+epaint_default_fonts = "0.36"
+# Reads the PDFs the export tests produce (dev-dependency only). MIT; pure Rust.
+lopdf = { version = "0.47", default-features = false }
 # craft-libs: every crate from one pinned commit (docs/craft-libs.md section 5).
 craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "457a078809690994b22debdffb703ff36d3129df" }
 craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "457a078809690994b22debdffb703ff36d3129df" }

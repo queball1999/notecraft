@@ -30,3 +30,4 @@ egui-wgpu = { workspace = true, features = ["default"] }
 tempfile.workspace = true
 notecraft-storage.workspace = true
 image.workspace = true
+lopdf.workspace = true

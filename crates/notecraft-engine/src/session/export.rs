@@ -1,0 +1,256 @@
+//! Building a PDF export from the session (PR 3.6): the page shown, or every page of the section
+//! shown, as [`PdfPage`] values for [`crate::export::export_pdf`].
+//!
+//! A page the session has open is exported as it is now, unsaved text and ink included. A page
+//! it has not read yet is read from its file, the way opening it would. Pages with no file
+//! (the sample notebooks) export their text alone.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use notecraft_canvas::picture::{load_picture, Picture};
+use notecraft_core::Vec2;
+use notecraft_markdown::{parse_frontmatter, LinkIndex};
+use notecraft_model::{Container, PageRef};
+use notecraft_storage::{find_canvas_block, read_canvas, read_page_file};
+
+use super::attach::attachment_path_in;
+use super::page_style::style_from_text;
+use super::Session;
+use crate::export::{
+    export_pdf, PdfError, PdfFonts, PdfInput, PdfOptions, PdfOutput, PdfPage, PictureSource,
+};
+use crate::view::PageStyle;
+
+/// Most pages one section export takes.
+pub const MAX_EXPORT_PAGES: usize = 2_000;
+
+/// What an export covers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PdfScope {
+    /// The page shown now.
+    Page,
+    /// Every page of the section shown now, in page list order.
+    Section,
+}
+
+impl PdfScope {
+    /// The `scope` argument value of `file.export_pdf`.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Page => "page",
+            Self::Section => "section",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        match id {
+            "page" => Some(Self::Page),
+            "section" => Some(Self::Section),
+            _ => None,
+        }
+    }
+}
+
+/// The pages of one export with what they need besides their text: where their pictures live
+/// and the pages their links can reach.
+pub struct PdfJob {
+    pub pages: Vec<PdfPage>,
+    /// The pages of the whole notebook, for resolving page links.
+    pub links: LinkIndex,
+    /// The folder of each page (page id to folder), where its relative links start.
+    folders: BTreeMap<String, PathBuf>,
+    /// The name for the PDF's properties: the page or section name.
+    pub title: String,
+}
+
+impl PdfJob {
+    /// A file name to suggest for the PDF, without the extension.
+    pub fn file_stem(&self) -> String {
+        stem_of(&self.title)
+    }
+
+    /// Write the job to PDF bytes.
+    pub fn export(
+        &self,
+        tags: &notecraft_markdown::TagSet,
+        fonts: &PdfFonts,
+        options: &PdfOptions,
+    ) -> Result<PdfOutput, PdfError> {
+        export_pdf(&PdfInput {
+            pages: &self.pages,
+            tags,
+            links: Some(&self.links),
+            pictures: self,
+            fonts,
+            options,
+            title: &self.title,
+        })
+    }
+}
+
+impl PictureSource for PdfJob {
+    fn picture(&self, page_id: &str, link: &str) -> Result<Picture, String> {
+        let folder = self.folders.get(page_id).map(PathBuf::as_path);
+        let path = attachment_path_in(folder, link)
+            .ok_or_else(|| "not a picture file in this notebook".to_owned())?;
+        load_picture(&path).map_err(|err| err.to_string())
+    }
+}
+
+/// A file name (without extension) for a PDF of `title`: plain characters only.
+fn stem_of(title: &str) -> String {
+    let clean: String = title
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let clean = clean.trim().trim_matches('.').to_owned();
+    if clean.is_empty() {
+        "NoteCraft".to_owned()
+    } else {
+        clean.chars().take(80).collect()
+    }
+}
+
+impl Session {
+    /// The file name (without extension) the save dialog starts with for `scope`: the page
+    /// title or the section name.
+    pub fn pdf_file_stem(&self, scope: PdfScope) -> String {
+        let title = match scope {
+            PdfScope::Page => self.current_page().map(|p| p.display_title().to_owned()),
+            PdfScope::Section => self.current_section().map(|s| s.name.clone()),
+        };
+        stem_of(&title.unwrap_or_default())
+    }
+
+    /// The pages `scope` covers, ready for [`PdfJob::export`]. An error is a short plain
+    /// reason, for example that no page is shown.
+    pub fn pdf_job(&self, scope: PdfScope) -> Result<PdfJob, String> {
+        let notebook = self
+            .current_notebook()
+            .ok_or_else(|| "There is no notebook open.".to_owned())?;
+        let section = self.current_section();
+        let refs: Vec<&PageRef> = match scope {
+            PdfScope::Page => self.current_page().into_iter().collect(),
+            PdfScope::Section => section.map_or_else(Vec::new, |s| s.pages.iter().collect()),
+        };
+        if refs.is_empty() {
+            return Err(match scope {
+                PdfScope::Page => "There is no page to export.".to_owned(),
+                PdfScope::Section => "This section has no pages to export.".to_owned(),
+            });
+        }
+        let title = match scope {
+            PdfScope::Page => refs.first().map(|p| p.display_title().to_owned()),
+            PdfScope::Section => section.map(|s| s.name.clone()),
+        }
+        .unwrap_or_default();
+        let mut pages = Vec::new();
+        let mut folders = BTreeMap::new();
+        for page in refs.into_iter().take(MAX_EXPORT_PAGES) {
+            if let Some(folder) = self
+                .page_file_path(&page.id)
+                .and_then(|file| file.parent().map(PathBuf::from))
+            {
+                folders.insert(page.id.clone(), folder);
+            }
+            pages.push(self.pdf_page(&notebook.id, page));
+        }
+        Ok(PdfJob {
+            pages,
+            links: self.link_index(),
+            folders,
+            title,
+        })
+    }
+
+    fn pdf_page(&self, notebook: &str, page: &PageRef) -> PdfPage {
+        let path = crate::links::page_path(notebook, &page.id)
+            .unwrap_or_default()
+            .to_owned();
+        let mut out = PdfPage {
+            id: page.id.clone(),
+            path,
+            title: page.display_title().to_owned(),
+            ..PdfPage::default()
+        };
+        if let Some(text) = self.page_text(&page.id) {
+            // Open in the session: its own state is the newest.
+            out.created = created_of(text);
+            out.text = visible(text);
+            out.containers = self.page_containers(&page.id);
+            out.objects = self.page_objects(&page.id).to_vec();
+            out.strokes = self
+                .ink
+                .layer(&page.id)
+                .map(|layer| layer.strokes().to_vec())
+                .unwrap_or_default();
+            out.style = self.page_styles.get(&page.id).copied().unwrap_or_default();
+            return out;
+        }
+        let read = self
+            .page_file_path(&page.id)
+            .and_then(|file| read_page_file(&file).ok());
+        if let Some(read) = read {
+            let canvas = read_canvas(&read.text);
+            out.created = created_of(&read.text);
+            out.text = visible(&read.text);
+            out.containers = canvas
+                .containers
+                .iter()
+                .map(|c| {
+                    let width = c.w.unwrap_or(notecraft_model::container::DEFAULT_WIDTH);
+                    Container::at(&c.id, Vec2::new(c.x, c.y), width)
+                })
+                .collect();
+            out.objects = canvas
+                .objects
+                .iter()
+                .map(|o| {
+                    notecraft_model::PlacedObject {
+                        id: o.id.clone(),
+                        kind: if o.file {
+                            notecraft_model::ObjectKind::File
+                        } else {
+                            notecraft_model::ObjectKind::Picture
+                        },
+                        src: o.src.clone(),
+                        nth: o.nth,
+                        pos: Vec2::new(o.x, o.y),
+                    }
+                    .clamped()
+                })
+                .collect();
+            out.strokes = canvas.strokes;
+            out.style = if read.truncated {
+                PageStyle::default()
+            } else {
+                style_from_text(&read.text)
+            };
+        }
+        out
+    }
+}
+
+/// The page text without its canvas block (which holds positions and ink, never text).
+fn visible(text: &str) -> String {
+    match find_canvas_block(text) {
+        Some(block) => text.get(..block.block.start).unwrap_or(text).to_owned(),
+        None => text.to_owned(),
+    }
+}
+
+/// The `created` time in the frontmatter, if there is one.
+fn created_of(text: &str) -> Option<String> {
+    let fm = parse_frontmatter(text)?;
+    match &fm.get("created")?.value {
+        notecraft_markdown::Value::Scalar(value) => Some(value.clone()),
+        _ => None,
+    }
+}
