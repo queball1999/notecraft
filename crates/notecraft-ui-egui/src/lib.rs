@@ -40,6 +40,8 @@ pub mod picker;
 pub mod ribbon;
 mod search_pane;
 #[cfg(test)]
+mod select_tests;
+#[cfg(test)]
 mod shape_tests;
 pub mod shortcuts;
 pub mod start;

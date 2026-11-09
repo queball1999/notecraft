@@ -973,6 +973,14 @@ const FORMAT_BACKGROUND: BackgroundMenu = BackgroundMenu {
     },
 };
 
+/// The Arrange dropdown of the Draw tab: paint order of the selected ink and shapes.
+const ARRANGE: &[Item] = &[
+    Item::new("Bring to Front", ids::DRAW_BRING_TO_FRONT),
+    Item::new("Bring Forward", ids::DRAW_BRING_FORWARD),
+    Item::new("Send Backward", ids::DRAW_SEND_BACKWARD),
+    Item::new("Send to Back", ids::DRAW_SEND_TO_BACK),
+];
+
 const DRAW_GROUPS: &[Group] = &[
     Group {
         name: "Undo",
@@ -986,6 +994,7 @@ const DRAW_GROUPS: &[Group] = &[
         columns: &[Column::Stack(&[
             Button::small("Select", Icon::Select, ids::DRAW_TYPE),
             Button::small("Lasso Select", Icon::Lasso, ids::DRAW_LASSO),
+            Button::small("Arrange", Icon::Arrange, ids::DRAW_BRING_FORWARD).dropdown(ARRANGE),
         ])],
     },
     Group {
@@ -1305,6 +1314,13 @@ const VIEW_GROUPS: &[Group] = &[
                 Button::small("Page Width", Icon::PageWidth, ids::VIEW_ZOOM_PAGE_WIDTH),
             ]),
         ],
+    },
+    Group {
+        name: "Snap",
+        columns: &[Column::Stack(&[
+            Button::small("Snap to Grid", Icon::SnapGrid, ids::VIEW_SNAP_TO_GRID),
+            Button::small("Alignment Guides", Icon::Guides, ids::VIEW_ALIGNMENT_GUIDES),
+        ])],
     },
     Group {
         name: "Window",

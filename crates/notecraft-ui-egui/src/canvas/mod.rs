@@ -23,6 +23,7 @@ mod picture_ui;
 pub(crate) mod pictures;
 mod rawtext;
 mod ruler_ui;
+mod select_ui;
 mod shape_ui;
 mod tag_view;
 mod textures;
@@ -72,6 +73,8 @@ pub struct CanvasUi {
     shapes: shape_ui::ShapeUi,
     /// The ruler being dragged.
     ruler: ruler_ui::RulerUi,
+    /// The lasso, the rubber band, and the selection being dragged.
+    select: select_ui::SelectUi,
     /// The page title being edited in place.
     title: Option<title::TitleEdit>,
     /// Where page points land on screen in the last frame, and the canvas area.
@@ -97,6 +100,7 @@ impl Default for CanvasUi {
             pictures: pictures::PictureCache::default(),
             shapes: shape_ui::ShapeUi::default(),
             ruler: ruler_ui::RulerUi::default(),
+            select: select_ui::SelectUi::default(),
             title: None,
             last_map: None,
             insert_at: None,

@@ -103,6 +103,14 @@ pub struct Look<'a> {
     pub shape: Option<&'static str>,
     /// The ruler is shown (the Ruler button is raised).
     pub ruler: bool,
+    /// The Lasso Select tool is in use.
+    pub lasso: bool,
+    /// The Insert Space tool is in use.
+    pub insert_space: bool,
+    /// View > Snap to Grid is on.
+    pub snap_to_grid: bool,
+    /// View > Alignment Guides is on.
+    pub alignment_guides: bool,
 }
 
 /// One pen or highlighter of the Draw tab's list, as the ribbon draws it.

@@ -313,6 +313,12 @@ fn an_outline_shape_is_selected_by_its_edge_and_not_by_its_empty_inside() {
 #[test]
 fn dragging_a_shape_moves_it_as_one_undo_step() {
     let mut harness = harness();
+    // Exact distances: no alignment guides in the way.
+    run_command(
+        &mut harness,
+        "view.alignment_guides",
+        json!({ "enabled": false }),
+    );
     add_rectangle(&mut harness);
     drag_page(&mut harness, (360.0, 340.0), (410.0, 365.0), 10);
     let s = shapes(&harness)[0].clone();
