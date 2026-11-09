@@ -29,6 +29,9 @@ mod nav;
 mod page;
 mod registry;
 mod search;
+mod select;
+#[cfg(test)]
+mod select_tests;
 mod shape;
 #[cfg(test)]
 mod shape_tests;

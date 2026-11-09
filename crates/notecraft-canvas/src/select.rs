@@ -159,7 +159,8 @@ fn resample(points: &[Vec2], closed: bool, count: usize) -> Vec<Vec2> {
     if closed {
         corners.push(first);
     }
-    let total: f32 = corners.windows(2).map(|w| w[0].distance(w[1])).sum();
+    let segments = || corners.iter().zip(corners.iter().skip(1));
+    let total: f32 = segments().map(|(a, b)| a.distance(*b)).sum();
     if count < 2 || total <= f32::EPSILON {
         return vec![first];
     }
@@ -167,15 +168,16 @@ fn resample(points: &[Vec2], closed: bool, count: usize) -> Vec<Vec2> {
     let mut out = Vec::with_capacity(count);
     let mut next = 0.0_f32;
     let mut walked = 0.0_f32;
-    for w in corners.windows(2) {
-        let len = w[0].distance(w[1]);
+    for (a, b) in segments() {
+        let (a, b) = (*a, *b);
+        let len = a.distance(b);
         while next <= walked + len + 1e-4 && out.len() < count {
             let t = if len > f32::EPSILON {
                 ((next - walked) / len).clamp(0.0, 1.0)
             } else {
                 0.0
             };
-            out.push(w[0] + (w[1] - w[0]) * t);
+            out.push(a + (b - a) * t);
             next += step;
         }
         walked += len;
@@ -282,9 +284,7 @@ mod tests {
     #[test]
     fn flat_and_tiny_loops_pick_nothing() {
         assert!(Region::polygon([Vec2::ZERO, Vec2::new(5.0, 5.0)]).is_none());
-        assert!(
-            Region::polygon([Vec2::ZERO, Vec2::new(5.0, 0.0), Vec2::new(9.0, 0.0)]).is_none()
-        );
+        assert!(Region::polygon([Vec2::ZERO, Vec2::new(5.0, 0.0), Vec2::new(9.0, 0.0)]).is_none());
         assert!(Region::rect(Vec2::ZERO, Vec2::new(f32::NAN, 4.0)).is_none());
         let nan = Region::polygon([
             Vec2::new(f32::NAN, 0.0),
@@ -339,10 +339,7 @@ mod tests {
         // 70 percent of the width is inside.
         assert!(square().picks_box(r(30.0, 130.0)));
         assert!(!square().picks_box(r(50.0, 250.0)));
-        assert!(!square().picks_box(Aabb::new(
-            Vec2::new(f32::NAN, 0.0),
-            Vec2::new(5.0, 5.0)
-        )));
+        assert!(!square().picks_box(Aabb::new(Vec2::new(f32::NAN, 0.0), Vec2::new(5.0, 5.0))));
     }
 
     #[test]

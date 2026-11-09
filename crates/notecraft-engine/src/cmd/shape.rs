@@ -14,7 +14,7 @@ use serde_json::json;
 
 use super::{ids, CommandError, CommandId, CommandOutput, Map, Value};
 use crate::ink::{DrawTool, MAX_PEN_POINTS, MIN_PEN_POINTS, PAGE_UNITS_PER_POINT};
-use crate::session::Session;
+use crate::session::{Restyle, Session};
 
 fn invalid(id: CommandId, reason: impl Into<String>) -> CommandError {
     CommandError::InvalidArgs {
@@ -318,6 +318,20 @@ pub(super) fn set_style(
     let stroke = color(id, args, "stroke", false)?.flatten();
     let width = width_points(id, args)?;
     let fill = color(id, args, "fill", true)?;
+    let picked = session.selected_objects();
+    if args.get("id").is_none_or(Value::is_null) && !picked.is_empty() {
+        // Several selected objects: restyle the shapes among them (strokes keep their own
+        // color and width; the Draw tab's color and thickness handle those).
+        let changed = session.restyle_selection(&Restyle {
+            color: stroke,
+            width: width.map(|w| w * PAGE_UNITS_PER_POINT),
+            fill,
+            strokes: false,
+        });
+        return Ok(CommandOutput {
+            value: json!({ "scope": "selection", "changed": changed }),
+        });
+    }
     let has_target =
         args.get("id").is_some_and(|v| !v.is_null()) || session.selected_shape().is_some();
     if !has_target {
@@ -384,6 +398,10 @@ pub(super) fn select(
     if session.ink().selected_shape != next {
         session.ink_mut().selected_shape = next;
         session.mark_changed();
+    }
+    if wanted.is_some() {
+        // One shape with handles replaces a selection of objects.
+        session.clear_object_selection();
     }
     Ok(CommandOutput {
         value: json!({ "id": wanted }),

@@ -27,10 +27,12 @@ mod attach;
 mod export;
 mod find;
 mod objects;
+mod select;
 mod shapes;
 
 pub use attach::{AttachKind, Attached, InlineEdit, InsertError};
 pub use export::{PdfJob, PdfScope, MAX_EXPORT_PAGES};
+pub use select::Restyle;
 
 use crate::ink::InkState;
 

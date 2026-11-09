@@ -12,9 +12,9 @@ use serde_json::json;
 use super::{ids, CommandError, CommandId, CommandOutput, Map, Value};
 use crate::ink::{
     DrawTool, EraserMode, EraserSize, PenStyle, PenTool, ToolKind, MAX_PEN_POINTS, MAX_PEN_TOOLS,
-    MIN_PEN_POINTS,
+    MIN_PEN_POINTS, PAGE_UNITS_PER_POINT,
 };
-use crate::session::Session;
+use crate::session::{Restyle, Session};
 use crate::undo::Op;
 
 /// How near the ruler's edge a stroke starts to follow it, in page units, when the caller says
@@ -338,6 +338,36 @@ pub(super) fn draw_type(
     Ok(pen_output(session))
 }
 
+/// `draw.lasso`: dragging on the canvas draws a loop that selects what is inside it. A
+/// selection already made stays.
+pub(super) fn draw_lasso(
+    session: &mut Session,
+    _args: &Map<String, Value>,
+) -> Result<CommandOutput, CommandError> {
+    if session.ink().tool != DrawTool::Lasso {
+        let ink = session.ink_mut();
+        ink.tool = DrawTool::Lasso;
+        ink.selected = None;
+        session.mark_changed();
+    }
+    Ok(pen_output(session))
+}
+
+/// `insert.space`: pick up the Insert Space tool. Dragging on the page then pushes the content
+/// beyond the line away (`space.insert` does the work).
+pub(super) fn insert_space_tool(
+    session: &mut Session,
+    _args: &Map<String, Value>,
+) -> Result<CommandOutput, CommandError> {
+    if session.ink().tool != DrawTool::InsertSpace {
+        let ink = session.ink_mut();
+        ink.tool = DrawTool::InsertSpace;
+        ink.selected = None;
+        session.mark_changed();
+    }
+    Ok(pen_output(session))
+}
+
 /// The `texture` argument: a texture id, or an empty string or `plain` for none.
 fn texture_arg(
     id: CommandId,
@@ -499,6 +529,14 @@ pub(super) fn draw_color(
     args: &Map<String, Value>,
 ) -> Result<CommandOutput, CommandError> {
     let color = color_arg(ids::DRAW_COLOR, args)?;
+    // Selected strokes and shapes take the color too (one undo step of their own).
+    if let Some(color) = color {
+        session.restyle_selection(&Restyle {
+            color: Some(color),
+            strokes: true,
+            ..Restyle::default()
+        });
+    }
     if let Some(color) = color.filter(|c| *c != session.ink().brush().color) {
         let ink = session.ink_mut();
         let style = ink.brush();
@@ -516,6 +554,13 @@ pub(super) fn draw_thickness(
     args: &Map<String, Value>,
 ) -> Result<CommandOutput, CommandError> {
     let width = width_arg(ids::DRAW_THICKNESS, args)?;
+    if let Some(width) = width {
+        session.restyle_selection(&Restyle {
+            width: Some(width * PAGE_UNITS_PER_POINT),
+            strokes: true,
+            ..Restyle::default()
+        });
+    }
     if let Some(width) = width.filter(|w| *w != session.ink().brush().width_pt) {
         let ink = session.ink_mut();
         ink.brush_mut().width_pt = width;

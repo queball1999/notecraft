@@ -10,6 +10,8 @@ use notecraft_canvas::ruler::Ruler;
 use notecraft_canvas::shape::ShapeLayer;
 use notecraft_core::{InkColor, InkTexture, ShapeKind};
 
+use crate::selection::ObjectSelection;
+
 /// Page units per point: the page is 96 per inch, a point is 1/72 inch.
 pub const PAGE_UNITS_PER_POINT: f32 = 96.0 / 72.0;
 /// Thinnest and thickest pen the commands accept, in points.
@@ -30,6 +32,10 @@ pub enum DrawTool {
     Eraser,
     /// Dragging draws the shape of [`InkState::shape_kind`].
     Shape,
+    /// Dragging draws a loop that selects the objects inside it (Lasso Select).
+    Lasso,
+    /// Dragging a line pushes the content beyond it (Insert Space).
+    InsertSpace,
 }
 
 impl DrawTool {
@@ -40,6 +46,8 @@ impl DrawTool {
             Self::Highlighter => "highlighter",
             Self::Eraser => "eraser",
             Self::Shape => "shape",
+            Self::Lasso => "lasso",
+            Self::InsertSpace => "insert_space",
         }
     }
 }
@@ -319,6 +327,8 @@ pub struct InkState {
     /// The ruler: a view aid, not part of the page and never saved.
     pub(crate) ruler: Ruler,
     pub(crate) ruler_visible: bool,
+    /// The objects chosen with the lasso, a rectangle, or a click (PR 3.3).
+    pub(crate) objects: ObjectSelection,
 }
 
 impl Default for InkState {
@@ -338,6 +348,7 @@ impl Default for InkState {
             selected_shape: None,
             ruler: Ruler::default(),
             ruler_visible: false,
+            objects: ObjectSelection::default(),
         }
     }
 }

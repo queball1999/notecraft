@@ -535,6 +535,9 @@ pub(super) fn edit_delete(
     session: &mut Session,
     args: &Map<String, Value>,
 ) -> Result<CommandOutput, CommandError> {
+    if !session.selected_objects().is_empty() {
+        return super::select::delete(session, &Map::new()).map(|_| applied(true));
+    }
     if session.selected_shape().is_some() {
         return super::shape::delete(session, &Map::new()).map(|_| applied(true));
     }
