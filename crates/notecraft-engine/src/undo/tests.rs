@@ -803,6 +803,16 @@ const UNDO_CASES: &[(&str, &str)] = &[
     ("view.paper_size", r#"{ "size": "a4" }"#),
     ("text.insert", r#"{ "text": "X" }"#),
     ("insert.equation", r#"{ "latex": "x^2" }"#),
+    ("insert.table", r#"{ "rows": 2, "columns": 3 }"#),
+    ("table.insert_above", "{}"),
+    ("table.insert_below", "{}"),
+    ("table.insert_left", "{}"),
+    ("table.insert_right", "{}"),
+    ("table.delete_rows", "{}"),
+    ("table.delete_columns", "{}"),
+    ("table.delete", "{}"),
+    ("table.header_row", "{}"),
+    ("table.align", r#"{ "align": "center" }"#),
     ("insert.date", "{}"),
     ("insert.time", "{}"),
     ("insert.date_time", "{}"),
@@ -841,8 +851,20 @@ const UNDO_CASES: &[(&str, &str)] = &[
     ("tag.remove", "{}"),
 ];
 
+/// A table with the caret (the end of the text) in its last cell.
+const TABLE: &str = "| a | b |\n| - | - |\n| 1 | 2 |";
+
 /// Cases that need page text other than "one" for the command to change something.
 const SOURCES: &[(&str, &str)] = &[
+    ("table.insert_above", TABLE),
+    ("table.insert_below", TABLE),
+    ("table.insert_left", TABLE),
+    ("table.insert_right", TABLE),
+    ("table.delete_rows", TABLE),
+    ("table.delete_columns", TABLE),
+    ("table.delete", TABLE),
+    ("table.header_row", TABLE),
+    ("table.align", TABLE),
     ("format.outdent", "  - one"),
     ("format.indent", "- one"),
     ("format.clear", "**one**"),

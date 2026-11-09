@@ -35,6 +35,9 @@ mod shape_tests;
 pub mod shortcuts;
 mod stamp;
 pub(crate) mod structure;
+mod table;
+#[cfg(test)]
+mod table_tests;
 mod tag_summary;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tag_summary_tests;
