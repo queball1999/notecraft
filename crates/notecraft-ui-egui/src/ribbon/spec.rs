@@ -182,9 +182,25 @@ pub enum Menu {
     /// The whole button opens a gallery of paper thumbnails, one card per item (Rule Lines).
     /// Each item's `style` argument names the rule lines style its card draws.
     Papers(&'static [Item]),
+    /// The whole button opens the Shapes gallery: one cell per preset, then the Shape Fill,
+    /// Shape Outline, and Shape Weight submenus.
+    Shapes(&'static ShapesMenu),
     /// Format Background: the Rule Lines and Grid Lines cards, then submenus for the rule line
     /// color and the page color.
     Background(&'static BackgroundMenu),
+}
+
+/// What the Shapes dropdown holds.
+#[derive(Clone, Copy, Debug)]
+pub struct ShapesMenu {
+    /// One cell per preset; each item's `kind` argument names the preset its cell draws.
+    pub kinds: &'static [Item],
+    /// The Shape Fill submenu (`shape.set_style { fill }`).
+    pub fill: ColorMenu,
+    /// The Shape Outline submenu (`shape.set_style { stroke }`).
+    pub outline: ColorMenu,
+    /// The Shape Weight submenu (`shape.set_style { width }`).
+    pub weights: &'static [Item],
 }
 
 /// What the Format Background dropdown holds.
@@ -204,6 +220,7 @@ impl Menu {
         match self {
             Self::Split(items) | Self::Dropdown(items) | Self::Papers(items) => items,
             Self::Background(menu) => menu.papers,
+            Self::Shapes(menu) => menu.kinds,
             Self::Combo(combo) => combo.items,
             Self::None | Self::Colors(_) | Self::TableGrid => &[],
         }
@@ -218,6 +235,7 @@ impl Menu {
             Self::None
             | Self::Dropdown(_)
             | Self::Papers(_)
+            | Self::Shapes(_)
             | Self::Background(_)
             | Self::TableGrid
             | Self::Combo(_) => false,
@@ -281,6 +299,11 @@ impl Button {
 
     pub const fn papers(mut self, items: &'static [Item]) -> Self {
         self.menu = Menu::Papers(items);
+        self
+    }
+
+    pub const fn shapes(mut self, menu: &'static ShapesMenu) -> Self {
+        self.menu = Menu::Shapes(menu);
         self
     }
 
@@ -820,17 +843,78 @@ const ERASERS: &[Item] = &[
         .args(&[str_arg("mode", "point"), str_arg("size", "large")]),
 ];
 
+/// The Shapes gallery: the 16 presets, in `ShapeKind::ALL` order.
 const SHAPE_KINDS: &[Item] = &[
     Item::new("Line", ids::DRAW_SHAPE).args(&[str_arg("kind", "line")]),
     Item::new("Arrow", ids::DRAW_SHAPE).args(&[str_arg("kind", "arrow")]),
     Item::new("Double Arrow", ids::DRAW_SHAPE).args(&[str_arg("kind", "double_arrow")]),
     Item::new("Rectangle", ids::DRAW_SHAPE).args(&[str_arg("kind", "rectangle")]),
+    Item::new("Rounded Rectangle", ids::DRAW_SHAPE).args(&[str_arg("kind", "rounded_rectangle")]),
     Item::new("Ellipse", ids::DRAW_SHAPE).args(&[str_arg("kind", "ellipse")]),
     Item::new("Triangle", ids::DRAW_SHAPE).args(&[str_arg("kind", "triangle")]),
+    Item::new("Right Triangle", ids::DRAW_SHAPE).args(&[str_arg("kind", "right_triangle")]),
     Item::new("Diamond", ids::DRAW_SHAPE).args(&[str_arg("kind", "diamond")]),
+    Item::new("Pentagon", ids::DRAW_SHAPE).args(&[str_arg("kind", "pentagon")]),
+    Item::new("Hexagon", ids::DRAW_SHAPE).args(&[str_arg("kind", "hexagon")]),
     Item::new("Parallelogram", ids::DRAW_SHAPE).args(&[str_arg("kind", "parallelogram")]),
-    Item::new("Graph Axes", ids::DRAW_SHAPE).args(&[str_arg("kind", "graph_axes")]),
+    Item::new("Trapezoid", ids::DRAW_SHAPE).args(&[str_arg("kind", "trapezoid")]),
+    Item::new("Star", ids::DRAW_SHAPE).args(&[str_arg("kind", "star")]),
+    Item::new("Cloud", ids::DRAW_SHAPE).args(&[str_arg("kind", "cloud")]),
+    Item::new("Axes", ids::DRAW_SHAPE).args(&[str_arg("kind", "axes")]),
 ];
+
+/// Outline widths the Shape Weight menu offers, in points.
+const SHAPE_WEIGHTS: &[Item] = &[
+    Item::new("0.5 pt", ids::SHAPE_SET_STYLE)
+        .args(&[num_arg("width", 0.5)])
+        .width(0.5),
+    Item::new("1 pt", ids::SHAPE_SET_STYLE)
+        .args(&[num_arg("width", 1.0)])
+        .width(1.0),
+    Item::new("1.5 pt", ids::SHAPE_SET_STYLE)
+        .args(&[num_arg("width", 1.5)])
+        .width(1.5),
+    Item::new("2.25 pt", ids::SHAPE_SET_STYLE)
+        .args(&[num_arg("width", 2.25)])
+        .width(2.25),
+    Item::new("3 pt", ids::SHAPE_SET_STYLE)
+        .args(&[num_arg("width", 3.0)])
+        .width(3.0),
+    Item::new("4.5 pt", ids::SHAPE_SET_STYLE)
+        .args(&[num_arg("width", 4.5)])
+        .width(4.5),
+    Item::new("6 pt", ids::SHAPE_SET_STYLE)
+        .args(&[num_arg("width", 6.0)])
+        .width(6.0),
+];
+
+/// The Shapes dropdown: the gallery, then the style submenus.
+const SHAPES_MENU: ShapesMenu = ShapesMenu {
+    kinds: SHAPE_KINDS,
+    fill: ColorMenu {
+        split: false,
+        arg: "fill",
+        colors: COLOR_GRID,
+        columns: 10,
+        palette: Palette::Theme,
+        default: 0xF9A825,
+        none: Some(("No Fill", "none")),
+        none_last: false,
+        custom: true,
+    },
+    outline: ColorMenu {
+        split: false,
+        arg: "stroke",
+        colors: COLOR_GRID,
+        columns: 10,
+        palette: Palette::Theme,
+        default: 0x1F1F1F,
+        none: None,
+        none_last: false,
+        custom: true,
+    },
+    weights: SHAPE_WEIGHTS,
+};
 
 const ADD_TOOLS: &[Item] = &[
     Item::new("Pen", ids::DRAW_TOOL_ADD).args(&[str_arg("kind", "pen")]),
@@ -952,7 +1036,7 @@ const DRAW_GROUPS: &[Group] = &[
         name: "Shapes",
         columns: &[
             Column::Large(
-                Button::large("Shapes", Icon::Shapes, ids::DRAW_SHAPE).dropdown(SHAPE_KINDS),
+                Button::large("Shapes", Icon::Shapes, ids::DRAW_SHAPE).shapes(&SHAPES_MENU),
             ),
             Column::Large(Button::large(
                 "Automatic Shapes",
@@ -1319,6 +1403,12 @@ pub static TABS: &[Tab] = &[
     },
 ];
 
+/// The Shapes gallery's items, for the gallery test.
+#[cfg(test)]
+pub(super) fn shape_gallery_items() -> &'static [Item] {
+    SHAPE_KINDS
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -1374,6 +1464,31 @@ mod tests {
                                         vec![int_arg("rows", 3), int_arg("columns", 4)],
                                     ));
                                     out.push((button.label, button.command, Vec::new()));
+                                }
+                                Menu::Shapes(menu) => {
+                                    out.extend(
+                                        menu.weights
+                                            .iter()
+                                            .map(|i| (i.label, i.command, i.args.to_vec())),
+                                    );
+                                    for colors in [menu.fill, menu.outline] {
+                                        for &rgb in colors.colors {
+                                            let value: &'static str =
+                                                Box::leak(format!("#{rgb:06X}").into_boxed_str());
+                                            out.push((
+                                                button.label,
+                                                ids::SHAPE_SET_STYLE,
+                                                vec![str_arg(colors.arg, value)],
+                                            ));
+                                        }
+                                        if let Some((_, none)) = colors.none {
+                                            out.push((
+                                                button.label,
+                                                ids::SHAPE_SET_STYLE,
+                                                vec![str_arg(colors.arg, none)],
+                                            ));
+                                        }
+                                    }
                                 }
                                 Menu::Background(menu) => {
                                     for (colors, command) in [

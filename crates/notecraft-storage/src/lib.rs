@@ -33,8 +33,9 @@ pub mod watch;
 
 pub use canvas_block::{
     can_repair, find_canvas_block, normalized, normalized_container, normalized_object,
-    read_canvas, repair_canvas, strip_canvas_block, write_canvas, write_canvas_all, write_ink,
-    CanvasBlock, CanvasContainer, CanvasObject, CanvasProblem, CanvasRead, WriteInkError,
+    normalized_shape, read_canvas, repair_canvas, strip_canvas_block, write_canvas,
+    write_canvas_all, write_canvas_full, write_ink, CanvasBlock, CanvasContainer, CanvasObject,
+    CanvasProblem, CanvasRead, WriteInkError,
 };
 pub use notebook_dir::{
     index_path, read_notebook_header, scan_notebook, scan_notebook_with, GroupEntry,

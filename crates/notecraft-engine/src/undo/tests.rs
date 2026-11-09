@@ -759,6 +759,8 @@ const UNDO_TESTED_ELSEWHERE: &[&str] = &[
     "picture.resize",
     "picture.move",
     "attachment.move",
+    // A second delete has no shape left to delete; cmd/shape_tests.rs covers its undo.
+    "shape.delete",
     // The page picker commands need the picker open first; cmd/links_tests.rs covers them.
     "link.picker.open",
     "link.picker.choose",
@@ -777,6 +779,20 @@ const UNDO_TESTED_ELSEWHERE: &[&str] = &[
 /// fails.
 const UNDO_CASES: &[(&str, &str)] = &[
     ("ink.add_stroke", r#"{ "points": [[1, 2], [30, 40, 0.5]] }"#),
+    (
+        "shape.insert",
+        r#"{ "kind": "star", "x": 10, "y": 20, "w": 80, "h": 60 }"#,
+    ),
+    ("shape.move", r#"{ "id": "sh1", "dx": 10, "dy": 5 }"#),
+    (
+        "shape.resize",
+        r#"{ "id": "sh1", "x": 5, "y": 6, "w": 200, "h": 100 }"#,
+    ),
+    ("shape.rotate", r#"{ "id": "sh1", "degrees": 30 }"#),
+    (
+        "shape.set_style",
+        r##"{ "id": "sh1", "stroke": "#E81123", "width": 3, "fill": "#FFEE99" }"##,
+    ),
     (
         "ink.erase",
         r#"{ "points": [[500, 100]], "radius": 10, "mode": "point" }"#,
@@ -936,6 +952,23 @@ fn every_undoable_command_undoes_and_redoes_exactly() {
             ..stroke("s1", 0.0)
         };
         assert!(insert("p1", 0, line).apply(&mut session));
+        // A shape for the shape commands that change one.
+        if id.starts_with("shape.") && *id != "shape.insert" {
+            let shape = Op::EditShape {
+                page: "p1".into(),
+                index: 0,
+                before: None,
+                after: Some(notecraft_core::Shape::from_corners(
+                    "sh1",
+                    notecraft_core::ShapeKind::Rectangle,
+                    notecraft_core::Vec2::new(10.0, 10.0),
+                    notecraft_core::Vec2::new(60.0, 50.0),
+                    notecraft_core::InkColor::BLACK,
+                    2.0,
+                )),
+            };
+            assert!(shape.apply(&mut session));
+        }
         let before = document(&session);
 
         run(&mut session, &registry, id, args.clone());

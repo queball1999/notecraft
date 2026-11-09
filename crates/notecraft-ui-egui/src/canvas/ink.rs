@@ -315,6 +315,12 @@ impl InkUi {
             }
             let mut args = notecraft_engine::cmd::Map::new();
             args.insert("points".to_owned(), points_arg(&points));
+            // How near the ruler's edge (page units) the stroke may start and follow it.
+            let snap = f64::from(super::ruler_ui::SNAP_PX / map.zoom.max(0.01));
+            args.insert(
+                "snap".to_owned(),
+                Value::from((snap * 100.0).round() / 100.0),
+            );
             clicked.push(Clicked {
                 command: ids::INK_ADD_STROKE,
                 args: Value::Object(args),

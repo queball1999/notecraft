@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use notecraft_core::{InkColor, InkPoint, InkTool, Stroke};
 use notecraft_storage::{
     find_canvas_block, normalized, read_canvas, repair_canvas, strip_canvas_block, write_canvas,
-    write_ink, CanvasContainer,
+    write_canvas_full, write_ink, CanvasContainer,
 };
 
 fn dir() -> PathBuf {
@@ -113,6 +113,32 @@ fn every_sample_page_round_trips_byte_for_byte() {
         );
         assert_eq!(write_ink(&crlf, &read.strokes).unwrap(), crlf, "{name}");
     }
+}
+
+#[test]
+fn every_sample_page_round_trips_byte_for_byte_with_shapes_too() {
+    for (name, text) in pages() {
+        let read = read_canvas(&text);
+        let out = write_canvas_full(
+            &text,
+            &read.strokes,
+            &read.containers,
+            &read.objects,
+            &read.shapes,
+        )
+        .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(out, text, "{name}");
+    }
+}
+
+#[test]
+fn the_shapes_page_holds_all_sixteen_presets() {
+    let text = std::fs::read_to_string(dir().join("shapes.notecraft")).unwrap();
+    let read = read_canvas(&text);
+    assert_eq!(read.problem, None);
+    let kinds: std::collections::HashSet<_> = read.shapes.iter().map(|s| s.kind).collect();
+    assert_eq!(read.shapes.len(), 16);
+    assert_eq!(kinds.len(), 16);
 }
 
 #[test]
