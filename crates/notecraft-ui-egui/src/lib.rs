@@ -32,6 +32,7 @@ mod history_panes;
 #[cfg(test)]
 mod history_tests;
 pub mod icons;
+mod insert_table;
 #[cfg(test)]
 mod link_tests;
 mod missing_item;

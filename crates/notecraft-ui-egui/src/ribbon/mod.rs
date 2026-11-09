@@ -40,7 +40,7 @@ use notecraft_engine::view::{RibbonLayout, RibbonShow};
 use crate::about::AppInfo;
 use crate::themes::ThemeTokens;
 use keytips::{Action, KeyTips, Mode};
-use spec::{str_arg, Arg, Button, TabKind, TABS};
+use spec::{str_arg, tab_at, Arg, Button, TabKind, CONTEXT_TABS, TABS};
 
 /// Height of the tab strip, in points.
 pub const TAB_STRIP_HEIGHT: f32 = 26.0;
@@ -103,6 +103,17 @@ pub struct Look<'a> {
     pub shape: Option<&'static str>,
     /// The ruler is shown (the Ruler button is raised).
     pub ruler: bool,
+    /// The caret is in a table: the Table Layout tab shows, and `header` says whether the
+    /// table has a header row (the Header Row button is raised).
+    pub table: Option<TableLook>,
+    /// Spelling check is on (the Spelling button is raised).
+    pub spelling: bool,
+}
+
+/// What the Table Layout tab needs to know about the table around the caret.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TableLook {
+    pub header: bool,
 }
 
 /// One pen or highlighter of the Draw tab's list, as the ribbon draws it.
@@ -189,14 +200,17 @@ pub struct Ribbon {
     keytips: KeyTips,
 }
 
+/// The index of the Home tab: the first tab with groups.
+fn home_tab() -> usize {
+    TABS.iter()
+        .position(|tab| matches!(tab.kind, TabKind::Groups(_)))
+        .unwrap_or(0)
+}
+
 impl Default for Ribbon {
     fn default() -> Self {
-        let home = TABS
-            .iter()
-            .position(|tab| matches!(tab.kind, TabKind::Groups(_)))
-            .unwrap_or(0);
         Self {
-            selected: home,
+            selected: home_tab(),
             backstage: None,
             peek: false,
             revealed: false,
@@ -214,13 +228,14 @@ impl Ribbon {
 
     /// The name of the selected tab.
     pub fn selected(&self) -> &'static str {
-        TABS.get(self.selected).map_or("", |tab| tab.name)
+        tab_at(self.selected).map_or("", |tab| tab.name)
     }
 
     /// Select a group tab by name. Returns false for unknown names and for File.
     pub fn select(&mut self, name: &str) -> bool {
         match TABS
             .iter()
+            .chain(CONTEXT_TABS)
             .position(|tab| tab.name == name && matches!(tab.kind, TabKind::Groups(_)))
         {
             Some(index) => {
@@ -331,6 +346,11 @@ impl Ribbon {
         if !collapsed {
             self.peek = false;
         }
+        // A contextual tab goes away with its context.
+        if look.table.is_none() && self.selected >= TABS.len() {
+            self.selected = home_tab();
+            self.peek = false;
+        }
         let mut press = None;
         match self.keytips.update(&ctx, self.selected) {
             Some(Action::OpenBackstage) => self.open_backstage(),
@@ -416,7 +436,7 @@ impl Ribbon {
             body.max.y - 0.5,
             Stroke::new(1.0, tokens.border),
         );
-        let groups = match TABS.get(self.selected).map(|tab| tab.kind) {
+        let groups = match tab_at(self.selected).map(|tab| tab.kind) {
             Some(TabKind::Groups(groups)) => groups,
             _ => &[],
         };

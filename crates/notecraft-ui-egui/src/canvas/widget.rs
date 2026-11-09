@@ -246,6 +246,7 @@ pub fn show(
                         panning: space_held(ui),
                         link_click,
                     };
+                    editing::publish_table(ui.ctx(), &frame);
                     if !took_pointer {
                         editing::interact(ui, &response, &frame, &mut state.edit, clicked);
                     }

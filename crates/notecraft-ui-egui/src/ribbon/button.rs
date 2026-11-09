@@ -106,6 +106,8 @@ fn is_in_use(button: &Button, look: Look<'_>) -> bool {
     match button.command {
         ids::DRAW_TYPE => look.pen.is_none() && look.shape.is_none(),
         ids::DRAW_RULER => look.ruler,
+        ids::TABLE_HEADER_ROW => look.table.is_some_and(|table| table.header),
+        ids::REVIEW_SPELLING => look.spelling,
         ids::DRAW_SHAPE => look.shape.is_some(),
         ids::DRAW_ERASER => matches!(
             look.pen,

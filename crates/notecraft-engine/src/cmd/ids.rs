@@ -396,8 +396,14 @@ command_ids! {
     HISTORY_RECYCLE_CLOSE = "history.recycle.close";
 
     // Review tab
-    /// Check spelling on the current page.
+    /// Turn spell checking on or off.
     REVIEW_SPELLING = "review.spelling";
+    /// Stop flagging a word until the app closes.
+    SPELL_IGNORE = "spell.ignore";
+    /// Add a word to the user dictionary.
+    SPELL_ADD = "spell.add";
+    /// Replace a misspelled word with a suggestion.
+    SPELL_REPLACE = "spell.replace";
     /// Find other words with a similar meaning.
     REVIEW_THESAURUS = "review.thesaurus";
     /// Set the proofing language of the selection.

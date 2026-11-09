@@ -50,6 +50,9 @@ pub mod objects;
 mod parse;
 #[cfg(test)]
 mod parse_tests;
+pub mod spell;
+#[cfg(test)]
+mod spell_tests;
 mod style;
 pub mod table;
 #[cfg(test)]

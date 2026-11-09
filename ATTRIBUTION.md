@@ -16,6 +16,7 @@ Rules (from [AGENTS.md](AGENTS.md) section 1):
 | `assets/app-icon/` | The NoteCraft Contributors | Original; every file is rendered from `notecraft.svg` by `packaging/icons.sh` | MIT OR Apache-2.0 | App icon (README in the folder) |
 | `testdata/notebooks/` | The NoteCraft Contributors | Original sample notebooks, written for NoteCraft tests | MIT OR Apache-2.0 | Notebook folders used by the storage and UI tests |
 | `testdata/notecraft/` | The NoteCraft Contributors | Original `.notecraft` sample pages written for NoteCraft tests | MIT OR Apache-2.0 | Canvas block round-trip samples (PR 1.9) |
+| `assets/dictionaries/en_US/` | Kevin Atkinson (SCOWL), with the 12Dicts, VarCon, and Ispell word lists it is built from | [SCOWL](http://wordlist.aspell.net/) (Spell Checker Oriented Word Lists), read from the `wordlist-english` 1.2.1 package (MIT); `words.txt` is the lowercase American-English words of SCOWL sizes 10 to 70 (111,372 words, 1.09 MB), most common first; `SCOWL-Copyright.txt` is the upstream notice, unchanged | SCOWL license (permissive, no copyleft; parts public domain, Ispell BSD-style, Princeton WordNet notice) | The spell check word list (PR 3.4, docs/architecture.md section 14). The notice must travel with binary releases. |
 
 ## Third-party code
 

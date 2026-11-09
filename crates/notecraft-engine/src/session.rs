@@ -18,10 +18,12 @@ mod page_versions;
 mod rename_links;
 mod save;
 mod saving;
+mod spell;
 pub use encoding::Utf8Outcome;
 pub use rename_links::{LinkFixOffer, LinkUpdateReport};
 pub use save::{ConvertOutcome, CONVERT_WARNING};
 pub use saving::{ReadPurpose, ReadRequest, RecoveryItem, SaveOutcome, SaveState};
+pub use spell::SpellHit;
 
 mod attach;
 mod export;
@@ -123,6 +125,8 @@ pub struct Session {
     /// `links.update_on_rename` is off (kept negated so the default is on; see
     /// `rename_links`).
     no_link_updates: bool,
+    /// Spell checking: on or off, the user dictionary, and ignored words (see `spell`).
+    spell: spell::SpellState,
     /// What the last rename or move did to links, until a front end takes it.
     link_update_report: Option<LinkUpdateReport>,
     /// The offer to fix links after a rename made outside NoteCraft.

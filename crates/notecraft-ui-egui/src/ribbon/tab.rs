@@ -4,7 +4,7 @@ use craft_ui::tabs::Tab;
 use egui::{Color32, CornerRadius, FontId, Rect, Sense, Stroke, Ui};
 use notecraft_engine::cmd::{ids, Value};
 
-use super::spec::{TabKind, TABS};
+use super::spec::{TabKind, CONTEXT_TABS, TABS};
 use super::{keytips, Clicked, Look};
 use crate::icons::{self, Icon, IconColors};
 use crate::themes::contrast::{contrast_ratio, AA_NORMAL_TEXT};
@@ -129,7 +129,13 @@ pub(super) fn show_strip(
 
     let mut event = None;
     let mut x = strip.min.x + 4.0;
-    for (index, tab) in TABS.iter().enumerate() {
+    let context: &[super::spec::Tab] = if look.table.is_some() {
+        CONTEXT_TABS
+    } else {
+        &[]
+    };
+    for (index, tab) in TABS.iter().chain(context).enumerate() {
+        let contextual = index >= TABS.len();
         let galley = ui.painter().layout_no_wrap(
             tab.name.to_owned(),
             FontId::proportional(13.0),
@@ -159,6 +165,14 @@ pub(super) fn show_strip(
                 };
                 let painter = ui.painter();
                 painter.rect_filled(rect, top_corners, fill);
+                if contextual {
+                    // A contextual tab wears the accent along its top edge.
+                    painter.rect_filled(
+                        Rect::from_min_size(rect.min, egui::vec2(rect.width(), 3.0)),
+                        top_corners,
+                        t.accent,
+                    );
+                }
                 let size = galley.size();
                 let pos = rect.center() - size / 2.0;
                 painter.galley(pos, galley, text);
@@ -172,7 +186,7 @@ pub(super) fn show_strip(
                     );
                 }
             });
-        if tips {
+        if tips && !tab.key.is_empty() {
             keytips::paint_tip(ui, rect.center_bottom(), tab.key, look);
         }
         if response.double_clicked() && !is_file {

@@ -40,6 +40,31 @@ pub(crate) fn typing_flag() -> egui::Id {
     egui::Id::new("notecraft.canvas.typing")
 }
 
+/// The egui memory id of the table the caret is in: `Some(has_header)`, or `None` outside a
+/// table. The canvas sets it each frame; the shell reads it ([`take_table`]) for the Table
+/// Layout tab.
+fn table_flag() -> egui::Id {
+    egui::Id::new("notecraft.canvas.table")
+}
+
+/// The table the caret is in as the canvas saw it last frame: `Some(has_header)`, or `None`.
+/// Reading clears it, so a frame the canvas does not draw in leaves no table.
+pub(crate) fn take_table(ctx: &egui::Context) -> Option<bool> {
+    ctx.data_mut(|d| d.remove_temp::<Option<bool>>(table_flag()))
+        .flatten()
+}
+
+/// The egui memory id of the flag that asks the canvas to take keyboard focus next frame.
+fn focus_flag() -> egui::Id {
+    egui::Id::new("notecraft.canvas.focus")
+}
+
+/// Ask the canvas to take keyboard focus (after a dialog closes, so typing goes to the page).
+pub(crate) fn request_focus(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.insert_temp(focus_flag(), true));
+    ctx.request_repaint();
+}
+
 /// A page parsed for display and editing.
 #[derive(Debug)]
 pub(crate) struct Parsed {

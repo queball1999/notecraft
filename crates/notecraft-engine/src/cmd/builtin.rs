@@ -7,8 +7,8 @@ use super::search;
 use super::shape;
 use super::{
     attach, canvas, draw, edit, equation, export, file, find, format, history, ids, layout, links,
-    nav, stamp, structure, table, tag_summary, tags, templates, text, theme, ArgKind, ArgSpec,
-    CommandId, CommandSpec, Handler,
+    nav, spell, stamp, structure, table, tag_summary, tags, templates, text, theme, ArgKind,
+    ArgSpec, CommandId, CommandSpec, Handler,
 };
 
 const FIND_ARGS: &[ArgSpec] = &[ArgSpec::optional(
@@ -374,6 +374,20 @@ const TAG_NTH_ARGS: &[ArgSpec] = &[ArgSpec::required(
 const TABLE_ARGS: &[ArgSpec] = &[
     ArgSpec::optional("rows", ArgKind::Integer, "Number of rows."),
     ArgSpec::optional("columns", ArgKind::Integer, "Number of columns."),
+];
+const SPELLING_ARGS: &[ArgSpec] = &[ArgSpec::optional(
+    "enabled",
+    ArgKind::Bool,
+    "True or false; the setting is flipped when omitted.",
+)];
+const SPELL_WORD_ARGS: &[ArgSpec] = &[ArgSpec::required(
+    "word",
+    ArgKind::String,
+    "The word, 1 to 40 letters.",
+)];
+const SPELL_REPLACE_ARGS: &[ArgSpec] = &[
+    ArgSpec::required("at", ArgKind::Integer, "Byte offset in the page text."),
+    ArgSpec::required("replacement", ArgKind::String, "The word to put there."),
 ];
 const TABLE_ALIGN_ARGS: &[ArgSpec] = &[ArgSpec::required(
     "align",
@@ -1971,9 +1985,33 @@ pub(super) static SPECS: &[CommandSpec] = &[
     CommandSpec::new(
         ids::REVIEW_SPELLING,
         "Spelling",
-        "Check spelling on the current page.",
+        "Underline misspelled words as you type, or stop underlining them.",
     )
-    .shortcut("F7"),
+    .args(SPELLING_ARGS)
+    .shortcut("F7")
+    .ready(),
+    CommandSpec::new(
+        ids::SPELL_IGNORE,
+        "Ignore All",
+        "Stop flagging a word until NoteCraft closes.",
+    )
+    .args(SPELL_WORD_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::SPELL_ADD,
+        "Add to Dictionary",
+        "Add a word to your dictionary so it is never flagged.",
+    )
+    .args(SPELL_WORD_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::SPELL_REPLACE,
+        "Replace Misspelling",
+        "Replace the misspelled word at a position with a suggestion.",
+    )
+    .args(SPELL_REPLACE_ARGS)
+    .undoable()
+    .ready(),
     CommandSpec::new(
         ids::REVIEW_THESAURUS,
         "Thesaurus",
@@ -2479,6 +2517,10 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (ids::SHAPE_SELECT, shape::select),
     (ids::INSERT_PICTURE, attach::insert_picture),
     (ids::INSERT_EQUATION, equation::insert_equation),
+    (ids::REVIEW_SPELLING, spell::toggle),
+    (ids::SPELL_IGNORE, spell::ignore),
+    (ids::SPELL_ADD, spell::add),
+    (ids::SPELL_REPLACE, spell::replace),
     (ids::INSERT_TABLE, table::insert_table),
     (ids::TABLE_INSERT_ABOVE, table::insert_above),
     (ids::TABLE_INSERT_BELOW, table::insert_below),

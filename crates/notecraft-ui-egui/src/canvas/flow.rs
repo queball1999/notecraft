@@ -1062,6 +1062,13 @@ impl Layout<'_> {
         let top = *y;
         let rows =
             std::iter::once((&table.header, true)).chain(table.rows.iter().map(|r| (r, false)));
+        // An empty header row (GFM needs one) is not drawn: the table looks as if it had none.
+        let header_hidden = !table.rows.is_empty()
+            && table.header.iter().all(|cell| {
+                cell.runs
+                    .iter()
+                    .all(|r| r.text.trim().is_empty() && !r.image && r.page_link.is_none())
+            });
         for (row, is_header) in rows {
             if self.full() || row.is_empty() {
                 continue;
@@ -1074,6 +1081,18 @@ impl Layout<'_> {
                 let (galley, marks) = self.cell(cell, is_header, col_w - 2.0 * pad);
                 row_h = row_h.max(galley.size().y / self.zoom + 2.0 * pad);
                 cells.push((c, galley, marks, align));
+            }
+            if is_header && header_hidden {
+                // Find on page still lists its (empty) cells, so the pieces keep their order.
+                for (c, galley, _, _) in cells {
+                    let pos = Pos2::new(x + c as f32 * col_w + pad, row_top + pad);
+                    self.units.push(Unit {
+                        pos,
+                        galley,
+                        links: Vec::new(),
+                    });
+                }
+                continue;
             }
             if is_header {
                 self.items.push(Item::Fill {

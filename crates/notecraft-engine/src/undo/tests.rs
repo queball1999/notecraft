@@ -804,6 +804,7 @@ const UNDO_CASES: &[(&str, &str)] = &[
     ("text.insert", r#"{ "text": "X" }"#),
     ("insert.equation", r#"{ "latex": "x^2" }"#),
     ("insert.table", r#"{ "rows": 2, "columns": 3 }"#),
+    ("spell.replace", r#"{ "at": 1, "replacement": "the" }"#),
     ("table.insert_above", "{}"),
     ("table.insert_below", "{}"),
     ("table.insert_left", "{}"),
@@ -856,6 +857,7 @@ const TABLE: &str = "| a | b |\n| - | - |\n| 1 | 2 |";
 
 /// Cases that need page text other than "one" for the command to change something.
 const SOURCES: &[(&str, &str)] = &[
+    ("spell.replace", "teh cat"),
     ("table.insert_above", TABLE),
     ("table.insert_below", TABLE),
     ("table.insert_left", TABLE),
