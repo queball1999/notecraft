@@ -361,6 +361,8 @@ pub(super) fn notebook_set_color(
 pub(crate) const UNDO_CASES: &[(&str, &str)] = &[
     ("file.close_notebook", "{}"),
     ("page.new", r#"{ "title": "Fresh" }"#),
+    ("insert.page_template", r#"{ "template": "meeting" }"#),
+    ("insert.page_template_default", r#"{ "template": "todo" }"#),
     // A link to a page that does not exist adds it (PR 2.2); a link that resolves is only
     // navigation.
     ("link.follow", r#"{ "target": "Nowhere Yet" }"#),

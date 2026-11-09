@@ -111,6 +111,8 @@ pub struct AppShell {
     canvas: CanvasUi,
     /// The search box text and caret request (see `search_pane`).
     search_ui: crate::search_pane::SearchUi,
+    /// The name typed in the Templates pane for a new template.
+    templates_ui: crate::templates_pane::TemplatesUi,
     /// Asked for a path when a file command arrives without one.
     picker: Box<dyn FilePicker>,
     shortcuts: Shortcuts,
@@ -181,6 +183,7 @@ impl AppShell {
             nav: NavUi::default(),
             canvas: CanvasUi::default(),
             search_ui: crate::search_pane::SearchUi::default(),
+            templates_ui: crate::templates_pane::TemplatesUi::default(),
             picker: Box::new(NoPicker),
             paste_temp: None,
             paste_seen: false,
@@ -287,6 +290,12 @@ impl AppShell {
     /// Restore the saved note tag gallery.
     pub fn set_tag_set(&mut self, tags: notecraft_markdown::TagSet) {
         self.session.set_tags(tags);
+    }
+
+    /// Keep the user's own page templates in `dir` (the `templates` folder of the settings
+    /// folder); `None` when settings are not kept on disk.
+    pub fn set_templates_dir(&mut self, dir: Option<std::path::PathBuf>) {
+        self.session.set_templates_dir(dir);
     }
 
     /// Whether the Customize Tags dialog is open.
@@ -680,6 +689,9 @@ impl AppShell {
                 self.toasts.push(save_failed_text(&reason));
             }
         }
+        // The open History panes list the page and notebook shown now, and what a save or an
+        // undo changed.
+        self.session.refresh_panes();
         // Ctrl+=, Ctrl+-, and Ctrl+0 belong to OneNote's shortcuts, not to egui's UI scaling.
         if ctx.options(|options| options.zoom_with_keyboard) {
             ctx.options_mut(|options| options.zoom_with_keyboard = false);
@@ -890,6 +902,34 @@ impl AppShell {
                 .frame(panel.fill(tokens.sidebar_bg))
                 .show(ui, |ui| {
                     crate::tag_summary_pane::show(ui, session, &tokens, &mut clicked)
+                });
+        }
+        if session.versions().open {
+            egui::Panel::right("page_versions")
+                .default_size(crate::history_panes::WIDTH)
+                .resizable(true)
+                .frame(panel.fill(tokens.sidebar_bg))
+                .show(ui, |ui| {
+                    crate::history_panes::show_versions(ui, session, &tokens, &mut clicked)
+                });
+        }
+        if session.recycle().open {
+            egui::Panel::right("recycle_bin")
+                .default_size(crate::history_panes::WIDTH)
+                .resizable(true)
+                .frame(panel.fill(tokens.sidebar_bg))
+                .show(ui, |ui| {
+                    crate::history_panes::show_recycle(ui, session, &tokens, &mut clicked)
+                });
+        }
+        if session.templates_state().open {
+            let templates_ui = &mut self.templates_ui;
+            egui::Panel::right("page_templates")
+                .default_size(crate::templates_pane::WIDTH)
+                .resizable(true)
+                .frame(panel.fill(tokens.sidebar_bg))
+                .show(ui, |ui| {
+                    crate::templates_pane::show(ui, session, templates_ui, &tokens, &mut clicked)
                 });
         }
         let canvas_width = egui::CentralPanel::default()

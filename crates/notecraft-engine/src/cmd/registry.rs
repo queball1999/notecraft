@@ -157,6 +157,8 @@ impl Registry {
             // Whatever the command changed (a page picked, a notebook opened), the page
             // shown now gets its text from disk if it has not been read yet.
             session.load_current_page();
+            // The open History panes list the page and notebook shown now.
+            session.refresh_panes();
             Ok(output)
         })
     }

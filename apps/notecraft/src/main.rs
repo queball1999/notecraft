@@ -298,6 +298,9 @@ fn main() -> eframe::Result<()> {
             shell.set_recent_colors(recent_colors);
             shell.set_pen_tools(pen_tools);
             shell.set_tag_set(tag_set);
+            // Page templates saved by the user live in the settings folder (docs/markdown.md
+            // section 10).
+            shell.set_templates_dir(store.dir().map(|dir| dir.join("templates")));
             shell.set_default_rule_lines(&default_rules);
             shell.set_link_update_on_rename(update_links);
             shell.set_clock(clock::local());

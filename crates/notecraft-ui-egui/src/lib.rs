@@ -26,6 +26,9 @@ pub mod find_bar;
 #[cfg(test)]
 mod find_tests;
 pub mod font_list;
+mod history_panes;
+#[cfg(test)]
+mod history_tests;
 pub mod icons;
 #[cfg(test)]
 mod link_tests;
@@ -40,6 +43,7 @@ pub mod status;
 mod tag_summary_pane;
 #[cfg(test)]
 mod tag_summary_tests;
+mod templates_pane;
 pub mod themes;
 pub mod toast;
 mod whats_new;

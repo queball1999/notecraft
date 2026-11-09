@@ -59,6 +59,15 @@ pub enum Op {
         before: PageStyle,
         after: PageStyle,
     },
+    /// Replace the whole page file as the session holds it (text, canvas block with its ink,
+    /// container places, objects, and style) with `after`. `before` is the file text now. Page
+    /// versions use it to restore an earlier version as one step (build_plan/05 PR 3.5); the
+    /// inverse swaps the two.
+    SetPageFile {
+        page: String,
+        before: String,
+        after: String,
+    },
     /// Move a page to another spot in a notebook: another section, or another place in the
     /// same one. A notebook-level change: it goes in a [`crate::undo::Scope::Notebook`]
     /// transaction. Structure editing (PR 1.13) builds on it.
@@ -87,6 +96,7 @@ impl Op {
             | Self::ReplaceText { page, .. }
             | Self::SetContainer { page, .. }
             | Self::SetObjects { page, .. }
+            | Self::SetPageFile { page, .. }
             | Self::SetPageStyle { page, .. } => Some(page),
             Self::MovePage { .. } | Self::Fs(_) => None,
         }
@@ -227,6 +237,15 @@ impl Op {
                 before: *after,
                 after: *before,
             },
+            Op::SetPageFile {
+                page,
+                before,
+                after,
+            } => Op::SetPageFile {
+                page: page.clone(),
+                before: after.clone(),
+                after: before.clone(),
+            },
             Op::MovePage {
                 notebook,
                 page,
@@ -271,6 +290,7 @@ impl Op {
             | Op::ReplaceText { page, .. }
             | Op::SetContainer { page, .. }
             | Op::SetObjects { page, .. }
+            | Op::SetPageFile { page, .. }
             | Op::SetPageStyle { page, .. } => change(page),
             Op::MovePage { page, from, to, .. } => {
                 change(page);
@@ -311,6 +331,11 @@ impl Op {
                 BASE + page.len() + list(before) + list(after)
             }
             Op::SetPageStyle { page, .. } => BASE + page.len() + size_of::<PageStyle>() * 2,
+            Op::SetPageFile {
+                page,
+                before,
+                after,
+            } => BASE + page.len() + before.len() + after.len(),
             Op::MovePage {
                 notebook,
                 page,
@@ -334,6 +359,7 @@ impl Op {
             | Op::ReplaceText { page, .. }
             | Op::SetContainer { page, .. }
             | Op::SetObjects { page, .. }
+            | Op::SetPageFile { page, .. }
             | Op::SetPageStyle { page, .. } = self
             {
                 session.mark_page_dirty(page);
@@ -434,6 +460,15 @@ impl Op {
                     return false;
                 }
                 session.set_style_of(page, *after);
+                true
+            }
+            Op::SetPageFile { page, after, .. } => {
+                // The page must be loaded. Its text may differ from `before` in the stamps a
+                // save added meanwhile, so it is not compared.
+                if session.page_text(page).is_none() {
+                    return false;
+                }
+                session.load_page_file(page, after);
                 true
             }
             Op::MovePage {

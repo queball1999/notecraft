@@ -14,6 +14,7 @@ mod loose;
 mod nav;
 mod page_ids;
 mod page_style;
+mod page_versions;
 mod rename_links;
 mod save;
 mod saving;
@@ -38,7 +39,7 @@ use crate::view::{PageStyle, ViewState};
 mod structure;
 mod text_state;
 
-pub use structure::EditError;
+pub use structure::{EditError, Restored};
 pub use text_state::TextCursor;
 
 /// Which notebook, section, and page are shown, by id.
@@ -130,6 +131,17 @@ pub struct Session {
     search: crate::search::SearchState,
     /// The Tags Summary pane (see `tag_summary`).
     tag_summary: crate::tag_summary::TagSummaryState,
+    /// The Page Versions pane (see `page_versions`).
+    versions: crate::panes::VersionsState,
+    /// When pages were last snapshotted and how many snapshots are kept.
+    snapshots: page_versions::SnapshotState,
+    /// The Notebook Recycle Bin pane (see `structure/recycle`).
+    recycle: crate::panes::RecycleState,
+    /// The Page Templates pane and the user's templates (see `templates`).
+    templates_pane: crate::panes::TemplatesState,
+    /// The folder the user's own page templates are kept in (the settings folder's
+    /// `templates`); `None` when there is no settings folder.
+    templates_dir: Option<PathBuf>,
     /// The note tag gallery: the default tags and the custom ones (PR 2.5).
     tags: notecraft_markdown::TagSet,
     /// The caret and selection of text editing, with the page they belong to.
@@ -276,6 +288,8 @@ impl Session {
         self.page_notices
             .retain(|id, _| !id.starts_with(&prefix) || kept.contains(id));
         self.saving.forget_notebook(&prefix, &kept);
+        // Deleted pages and sections older than 60 days leave the Recycle Bin.
+        self.purge_old_trash(notebook_id);
     }
 
     /// Read the page shown now from disk if it comes from a notebook folder and has not been

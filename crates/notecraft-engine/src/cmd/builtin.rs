@@ -5,8 +5,9 @@
 use super::page;
 use super::search;
 use super::{
-    attach, canvas, draw, edit, equation, file, find, format, ids, layout, links, nav, stamp,
-    structure, tag_summary, tags, text, theme, ArgKind, ArgSpec, CommandId, CommandSpec, Handler,
+    attach, canvas, draw, edit, equation, file, find, format, history, ids, layout, links, nav,
+    stamp, structure, tag_summary, tags, templates, text, theme, ArgKind, ArgSpec, CommandId,
+    CommandSpec, Handler,
 };
 
 const FIND_ARGS: &[ArgSpec] = &[ArgSpec::optional(
@@ -336,10 +337,59 @@ const TABLE_ARGS: &[ArgSpec] = &[
     ArgSpec::optional("rows", ArgKind::Integer, "Number of rows."),
     ArgSpec::optional("columns", ArgKind::Integer, "Number of columns."),
 ];
-const TEMPLATE_ARGS: &[ArgSpec] = &[ArgSpec::optional(
+const TEMPLATE_ARGS: &[ArgSpec] = &[
+    ArgSpec::optional(
+        "template",
+        ArgKind::String,
+        "Template id; opens the template pane when omitted.",
+    ),
+    ArgSpec::optional(
+        "section",
+        ArgKind::String,
+        "Section id for the new page; the section shown when omitted.",
+    ),
+];
+const TEMPLATE_SAVE_ARGS: &[ArgSpec] = &[ArgSpec::required(
+    "name",
+    ArgKind::String,
+    "Name of the template; a name already in use is refused.",
+)];
+const TEMPLATE_ID_ARGS: &[ArgSpec] = &[ArgSpec::required(
     "template",
     ArgKind::String,
-    "Template id; opens the template pane when omitted.",
+    "Template id: blank, lecture, meeting, todo, project, or user:<name>.",
+)];
+const TEMPLATE_DEFAULT_ARGS: &[ArgSpec] = &[
+    ArgSpec::optional(
+        "template",
+        ArgKind::String,
+        "Template id; none or blank removes the default.",
+    ),
+    ArgSpec::optional(
+        "section",
+        ArgKind::String,
+        "Section id; the section shown when omitted.",
+    ),
+];
+const VERSION_FILE_ARGS: &[ArgSpec] = &[ArgSpec::optional(
+    "file",
+    ArgKind::String,
+    "Version file name from the list; the selected version when omitted.",
+)];
+const VERSION_SELECT_ARGS: &[ArgSpec] = &[ArgSpec::required(
+    "file",
+    ArgKind::String,
+    "Version file name from the list.",
+)];
+const TRASH_SLOT_ARGS: &[ArgSpec] = &[ArgSpec::required(
+    "slot",
+    ArgKind::String,
+    "Slot name of the deleted item from the Recycle Bin list.",
+)];
+const RECYCLE_EMPTY_ARGS: &[ArgSpec] = &[ArgSpec::optional(
+    "confirm",
+    ArgKind::Bool,
+    "True to delete everything now; otherwise the pane asks first.",
 )];
 const EQUATION_ARGS: &[ArgSpec] = &[
     ArgSpec::optional(
@@ -1228,7 +1278,37 @@ pub(super) static SPECS: &[CommandSpec] = &[
         "Create a page from a template.",
     )
     .undoable()
-    .args(TEMPLATE_ARGS),
+    .args(TEMPLATE_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::INSERT_PAGE_TEMPLATE_SAVE,
+        "Save Current Page as a Template",
+        "Keep the text of the current page as a template of your own.",
+    )
+    .args(TEMPLATE_SAVE_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::INSERT_PAGE_TEMPLATE_DELETE,
+        "Delete Template",
+        "Delete a template of your own.",
+    )
+    .args(TEMPLATE_ID_ARGS)
+    .destructive()
+    .ready(),
+    CommandSpec::new(
+        ids::INSERT_PAGE_TEMPLATE_DEFAULT,
+        "Default Template for New Pages",
+        "Choose the template new pages in the current section start from.",
+    )
+    .args(TEMPLATE_DEFAULT_ARGS)
+    .undoable()
+    .ready(),
+    CommandSpec::new(
+        ids::INSERT_PAGE_TEMPLATE_CLOSE,
+        "Close Page Templates",
+        "Close the Page Templates pane.",
+    )
+    .ready(),
     CommandSpec::new(ids::INSERT_EQUATION, "Equation", "Insert an equation.")
         .args(EQUATION_ARGS)
         .undoable()
@@ -1522,12 +1602,79 @@ pub(super) static SPECS: &[CommandSpec] = &[
         ids::HISTORY_PAGE_VERSIONS,
         "Page Versions",
         "Show earlier versions of the current page.",
-    ),
+    )
+    .ready(),
+    CommandSpec::new(
+        ids::HISTORY_VERSIONS_SELECT,
+        "Show Version",
+        "Show an earlier version of the current page, read-only.",
+    )
+    .args(VERSION_SELECT_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::HISTORY_VERSIONS_RESTORE,
+        "Restore Version",
+        "Make an earlier version the current page. The text now on the page is kept as a version.",
+    )
+    .args(VERSION_FILE_ARGS)
+    .undoable()
+    .ready(),
+    CommandSpec::new(
+        ids::HISTORY_VERSIONS_DELETE,
+        "Delete Version",
+        "Delete an earlier version of the current page.",
+    )
+    .args(VERSION_SELECT_ARGS)
+    .destructive()
+    .ready(),
+    CommandSpec::new(
+        ids::HISTORY_VERSIONS_CLOSE,
+        "Close Page Versions",
+        "Close the Page Versions pane.",
+    )
+    .ready(),
     CommandSpec::new(
         ids::HISTORY_RECYCLE_BIN,
         "Notebook Recycle Bin",
         "Show deleted pages and sections and restore them.",
-    ),
+    )
+    .ready(),
+    CommandSpec::new(
+        ids::HISTORY_RECYCLE_RESTORE,
+        "Restore",
+        "Put a deleted page or section back where it was.",
+    )
+    .args(TRASH_SLOT_ARGS)
+    .undoable()
+    .ready(),
+    CommandSpec::new(
+        ids::HISTORY_RECYCLE_DELETE,
+        "Delete Permanently",
+        "Delete one page or section from the Recycle Bin for good.",
+    )
+    .args(TRASH_SLOT_ARGS)
+    .destructive()
+    .ready(),
+    CommandSpec::new(
+        ids::HISTORY_RECYCLE_EMPTY,
+        "Empty Recycle Bin",
+        "Delete everything in the Recycle Bin for good, after asking.",
+    )
+    .args(RECYCLE_EMPTY_ARGS)
+    .destructive()
+    .ready(),
+    CommandSpec::new(
+        ids::HISTORY_RECYCLE_CANCEL,
+        "Keep Recycle Bin",
+        "Drop the Empty Recycle Bin question.",
+    )
+    .ready(),
+    CommandSpec::new(
+        ids::HISTORY_RECYCLE_CLOSE,
+        "Close Recycle Bin",
+        "Close the Notebook Recycle Bin pane.",
+    )
+    .ready(),
     // Review tab
     CommandSpec::new(
         ids::REVIEW_SPELLING,
@@ -2102,6 +2249,25 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (ids::LINK_PICKER_CHOOSE, links::picker_choose),
     (ids::LINK_PICKER_MOVE, links::picker_move),
     (ids::LINK_PICKER_CLOSE, links::picker_close),
+    (ids::HISTORY_PAGE_VERSIONS, history::page_versions),
+    (ids::HISTORY_VERSIONS_SELECT, history::versions_select),
+    (ids::HISTORY_VERSIONS_RESTORE, history::versions_restore),
+    (ids::HISTORY_VERSIONS_DELETE, history::versions_delete),
+    (ids::HISTORY_VERSIONS_CLOSE, history::versions_close),
+    (ids::HISTORY_RECYCLE_BIN, history::recycle_bin),
+    (ids::HISTORY_RECYCLE_RESTORE, history::recycle_restore),
+    (ids::HISTORY_RECYCLE_DELETE, history::recycle_delete),
+    (ids::HISTORY_RECYCLE_EMPTY, history::recycle_empty),
+    (ids::HISTORY_RECYCLE_CANCEL, history::recycle_cancel),
+    (ids::HISTORY_RECYCLE_CLOSE, history::recycle_close),
+    (ids::INSERT_PAGE_TEMPLATE, templates::page_template),
+    (ids::INSERT_PAGE_TEMPLATE_SAVE, templates::save),
+    (ids::INSERT_PAGE_TEMPLATE_DELETE, templates::delete),
+    (
+        ids::INSERT_PAGE_TEMPLATE_DEFAULT,
+        templates::default_for_section,
+    ),
+    (ids::INSERT_PAGE_TEMPLATE_CLOSE, templates::close),
     (ids::TAG_FIND, tag_summary::find),
     (ids::TAG_SUMMARY_SET_SCOPE, tag_summary::set_scope),
     (ids::TAG_SUMMARY_SET_GROUP, tag_summary::set_group),

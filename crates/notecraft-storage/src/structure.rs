@@ -208,6 +208,12 @@ pub fn render_section_config(config: &SectionConfig) -> String {
     if let Some(color) = config.color {
         table.insert("color".to_owned(), Value::String(color_text(color)));
     }
+    if let Some(template) = &config.default_template {
+        table.insert(
+            "default_template".to_owned(),
+            Value::String(template.clone()),
+        );
+    }
     if group {
         table.insert("sections".to_owned(), names(&config.sections));
     } else {
@@ -339,6 +345,7 @@ mod tests {
         let section = SectionConfig {
             kind: Some(SectionKind::Section),
             color: Some(0x3C8DBC),
+            default_template: Some("user:Weekly review".into()),
             pages: vec![
                 PageListing {
                     file: "A \"q\".md".into(),
@@ -357,6 +364,7 @@ mod tests {
         assert_eq!(back.kind, section.kind);
         assert_eq!(back.color, section.color);
         assert_eq!(back.pages, section.pages);
+        assert_eq!(back.default_template, section.default_template);
         let group = SectionConfig {
             kind: Some(SectionKind::Group),
             sections: vec!["Z".into(), "A".into()],

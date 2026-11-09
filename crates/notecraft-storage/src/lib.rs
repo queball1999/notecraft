@@ -26,6 +26,8 @@ pub mod reader;
 pub mod recovery;
 pub mod section_toml;
 pub mod structure;
+pub mod trash;
+pub mod versions;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod watch;
 

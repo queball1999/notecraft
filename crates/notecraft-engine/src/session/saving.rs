@@ -457,6 +457,10 @@ impl Session {
         if promote {
             return self.promote_and_save(page_id, text);
         }
+        // Keep the file as it is as a page version before it is replaced (ST-10).
+        if let Some(old) = disk_text.as_deref().filter(|old| *old != text) {
+            self.snapshot_before_overwrite(page_id, old, &text);
+        }
         match write_page_text(&path, &text) {
             Ok(outcome) => {
                 self.saving
