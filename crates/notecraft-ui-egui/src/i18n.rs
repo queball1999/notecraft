@@ -19,6 +19,22 @@ pub fn command_message_id(command: &str, part: &str) -> String {
     format!("cmd-{slug}-{part}")
 }
 
+/// The text for an engine enum value whose stable English label is `english`: the message
+/// `<prefix>-<slug of the label>`, or the English label when the table has none. A test per
+/// enum keeps the table complete.
+pub fn label_text(prefix: &str, english: &str) -> String {
+    let mut slug = String::new();
+    for c in english.chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c.to_ascii_lowercase());
+        } else if c != '\'' && !slug.ends_with('-') {
+            slug.push('-');
+        }
+    }
+    let id = format!("{prefix}-{}", slug.trim_matches('-'));
+    notecraft_i18n::lookup(&id, &[]).unwrap_or_else(|| english.to_owned())
+}
+
 /// The label of a command in the current locale.
 pub fn command_label(spec: &CommandSpec) -> String {
     notecraft_i18n::lookup(&command_message_id(spec.id.as_str(), "label"), &[])

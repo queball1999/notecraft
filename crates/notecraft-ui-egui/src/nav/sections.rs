@@ -1,6 +1,7 @@
 //! Section tabs: the current notebook's sections as colored tabs across the top of the page,
 //! with a "+" tab for a new section and an overflow menu for tabs that do not fit.
 
+use crate::i18n::tr;
 use craft_ui::buttons::IconButton;
 use craft_ui::tabs::Tab;
 use egui::{Color32, CornerRadius, FontId, Popup, Rect, SetOpenCommand, Stroke, Ui};
@@ -162,12 +163,15 @@ pub(crate) fn show(
         crate::a11y::plain_button(response)
     };
 
-    let new_section = button(ui, 0.0, "New Section", "+");
-    if new_section.on_hover_text("New Section (Ctrl+T)").clicked() {
+    let new_section = button(ui, 0.0, &tr("nav-new-section"), "+");
+    if new_section
+        .on_hover_text(tr("nav-new-section-ctrl-t"))
+        .clicked()
+    {
         out.push(plain(ids::SECTION_NEW));
     }
     if !hidden.is_empty() {
-        let more = button(ui, 1.0, "More Sections", "v");
+        let more = button(ui, 1.0, &tr("nav-more-sections"), "v");
         let toggle = more.clicked().then_some(SetOpenCommand::Toggle);
         Popup::menu(&more).open_memory(toggle).show(|ui| {
             for section in &hidden {

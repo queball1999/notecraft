@@ -2,6 +2,7 @@
 //! They read the session's pane state and return commands; they never change the session
 //! themselves.
 
+use crate::i18n::{tr, tr_args};
 use egui::{Color32, RichText, Ui};
 use notecraft_engine::cmd::{ids, Map, Value};
 use notecraft_engine::Session;
@@ -32,8 +33,8 @@ fn header(
         ui.label(RichText::new(title).strong().color(t.sidebar_text));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
-                .button("Close")
-                .on_hover_text("Close this pane")
+                .button(tr("dialog-close"))
+                .on_hover_text(tr("history-close-this-pane"))
                 .clicked()
             {
                 out.push(plain(close_id));
@@ -122,24 +123,28 @@ pub(crate) fn show_versions(
     out: &mut Vec<Clicked>,
 ) {
     let state = session.versions();
-    header(ui, "Page Versions", ids::HISTORY_VERSIONS_CLOSE, t, out);
+    header(
+        ui,
+        &tr("history-page-versions"),
+        ids::HISTORY_VERSIONS_CLOSE,
+        t,
+        out,
+    );
     if state.page.is_none() {
-        ui.label(RichText::new("Select a page to see its earlier versions.").color(t.text_muted));
+        ui.label(RichText::new(tr("history-select-a-page-to-see-its")).color(t.text_muted));
         return;
     }
     if state.rows.is_empty() {
         ui.label(
-            RichText::new(
-                "No earlier versions yet. NoteCraft keeps a copy of a page before it saves over it, at most once every 10 minutes.",
-            )
-            .color(t.text_muted),
+            RichText::new(tr("history-no-earlier-versions-yet-notecraft-keeps"))
+                .color(t.text_muted),
         );
         return;
     }
     ui.label(
-        RichText::new(format!(
-            "{} earlier versions of this page",
-            state.rows.len()
+        RichText::new(tr_args(
+            "history-versions-count",
+            &[("count", state.rows.len().into())],
         ))
         .color(t.text_muted),
     );
@@ -159,7 +164,7 @@ pub(crate) fn show_versions(
                     (size_text(version.size), 11.5, t.text_muted),
                 ];
                 let response = pick_row(ui, selected, &lines, t);
-                let name = format!("Version {when}");
+                let name = tr_args("history-version-name", &[("when", when.as_str().into())]);
                 let response = named(response, name);
                 if response.clicked() {
                     out.push(command(
@@ -171,15 +176,13 @@ pub(crate) fn show_versions(
         });
     ui.separator();
     let Some(selected) = &state.selected else {
-        ui.label(RichText::new("Select a version to read it here.").color(t.text_muted));
+        ui.label(RichText::new(tr("history-select-a-version-to-read-it")).color(t.text_muted));
         return;
     };
     ui.horizontal(|ui| {
         if ui
-            .button("Restore Version")
-            .on_hover_text(
-                "Make this version the page. The text now on the page is kept as a version.",
-            )
+            .button(tr("history-restore-version"))
+            .on_hover_text(tr("history-make-this-version-the-page-the"))
             .clicked()
         {
             out.push(command(
@@ -188,22 +191,22 @@ pub(crate) fn show_versions(
             ));
         }
         if ui
-            .button("Delete Version")
-            .on_hover_text("Delete this version for good")
+            .button(tr("history-delete-version"))
+            .on_hover_text(tr("history-delete-this-version-for-good"))
             .clicked()
         {
             out.push(command(ids::HISTORY_VERSIONS_DELETE, &[("file", selected)]));
         }
     });
     ui.add_space(4.0);
-    ui.label(RichText::new("Read-only preview (text only)").color(t.text_muted));
+    ui.label(RichText::new(tr("history-read-only-preview-text-only")).color(t.text_muted));
     let preview = state.preview.as_deref().unwrap_or_default();
     egui::ScrollArea::vertical()
         .id_salt("page_versions_preview")
         .auto_shrink([false, false])
         .show(ui, |ui| {
             if preview.is_empty() {
-                ui.label(RichText::new("This version has no text.").color(t.text_muted));
+                ui.label(RichText::new(tr("history-this-version-has-no-text")).color(t.text_muted));
             } else {
                 // A plain label: nothing here can be edited.
                 ui.add(egui::Label::new(RichText::new(preview).color(t.sidebar_text)).wrap());
@@ -221,20 +224,21 @@ pub(crate) fn show_recycle(
     let state = session.recycle();
     header(
         ui,
-        "Notebook Recycle Bin",
+        &tr("history-notebook-recycle-bin"),
         ids::HISTORY_RECYCLE_CLOSE,
         t,
         out,
     );
-    ui.label(
-        RichText::new("Deleted pages and sections are kept here for 60 days.").color(t.text_muted),
-    );
+    ui.label(RichText::new(tr("history-deleted-pages-and-sections-are-kept")).color(t.text_muted));
     ui.add_space(4.0);
     let count = state.items.len();
     ui.horizontal(|ui| {
         let empty = ui
-            .add_enabled(count > 0, egui::Button::new("Empty Recycle Bin"))
-            .on_hover_text("Delete everything here for good");
+            .add_enabled(
+                count > 0,
+                egui::Button::new(tr("history-empty-recycle-bin")),
+            )
+            .on_hover_text(tr("history-delete-everything-here-for-good"));
         if empty.clicked() {
             out.push(plain(ids::HISTORY_RECYCLE_EMPTY));
         }
@@ -246,14 +250,11 @@ pub(crate) fn show_recycle(
             .inner_margin(egui::Margin::same(8))
             .show(ui, |ui| {
                 ui.label(
-                    RichText::new(format!(
-                        "Delete {count} {} for good? This cannot be undone.",
-                        if count == 1 { "item" } else { "items" }
-                    ))
-                    .color(t.sidebar_text),
+                    RichText::new(tr_args("history-confirm-empty", &[("count", count.into())]))
+                        .color(t.sidebar_text),
                 );
                 ui.horizontal(|ui| {
-                    if ui.button("Delete All").clicked() {
+                    if ui.button(tr("history-delete-all")).clicked() {
                         let mut map = Map::new();
                         map.insert("confirm".to_owned(), Value::Bool(true));
                         out.push(Clicked {
@@ -261,7 +262,7 @@ pub(crate) fn show_recycle(
                             args: Value::Object(map),
                         });
                     }
-                    if ui.button("Keep Items").clicked() {
+                    if ui.button(tr("history-keep-items")).clicked() {
                         out.push(plain(ids::HISTORY_RECYCLE_CANCEL));
                     }
                 });
@@ -269,7 +270,7 @@ pub(crate) fn show_recycle(
     }
     ui.separator();
     if count == 0 {
-        ui.label(RichText::new("The Recycle Bin is empty.").color(t.text_muted));
+        ui.label(RichText::new(tr("history-the-recycle-bin-is-empty")).color(t.text_muted));
         return;
     }
     egui::ScrollArea::vertical()
@@ -279,27 +280,39 @@ pub(crate) fn show_recycle(
             for item in &state.items {
                 let when = session.time_text(i64::try_from(item.deleted).unwrap_or(0));
                 let place = if item.parent().is_empty() {
-                    "Original place: top of the notebook".to_owned()
+                    tr("history-original-place-top")
                 } else {
-                    format!("Original place: {}", item.parent())
+                    tr_args("history-original-place", &[("place", item.parent().into())])
                 };
                 ui.add_space(4.0);
                 ui.label(
-                    RichText::new(format!("{} ({})", item.title(), item.kind.label()))
-                        .strong()
-                        .color(t.sidebar_text),
+                    RichText::new(tr_args(
+                        "history-item-title-kind",
+                        &[
+                            ("title", item.title().into()),
+                            (
+                                "kind",
+                                crate::i18n::label_text("trash-kind", item.kind.label()).into(),
+                            ),
+                        ],
+                    ))
+                    .strong()
+                    .color(t.sidebar_text),
                 );
                 ui.label(RichText::new(place).size(11.5).color(t.text_muted));
                 ui.label(
-                    RichText::new(format!("Deleted {when}"))
-                        .size(11.5)
-                        .color(t.text_muted),
+                    RichText::new(tr_args(
+                        "history-deleted-when",
+                        &[("when", when.as_str().into())],
+                    ))
+                    .size(11.5)
+                    .color(t.text_muted),
                 );
                 ui.horizontal(|ui| {
                     let restore = named(
-                        ui.button("Restore")
-                            .on_hover_text("Put it back where it was"),
-                        format!("Restore {}", item.title()),
+                        ui.button(tr("dialog-restore"))
+                            .on_hover_text(tr("history-put-it-back-where-it-was")),
+                        tr_args("history-restore-item", &[("title", item.title().into())]),
                     );
                     if restore.clicked() {
                         out.push(command(
@@ -308,8 +321,9 @@ pub(crate) fn show_recycle(
                         ));
                     }
                     let delete = named(
-                        ui.button("Delete").on_hover_text("Delete it for good"),
-                        format!("Delete {}", item.title()),
+                        ui.button(tr("dialog-delete"))
+                            .on_hover_text(tr("history-delete-it-for-good")),
+                        tr_args("history-delete-item", &[("title", item.title().into())]),
                     );
                     if delete.clicked() {
                         out.push(command(

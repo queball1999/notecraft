@@ -2,6 +2,7 @@
 //! page from one, Save current page as a template, and the default template of the section
 //! shown. It reads the session and returns commands.
 
+use crate::i18n::{tr, tr_args};
 use egui::{RichText, Ui};
 use notecraft_engine::cmd::ids;
 use notecraft_engine::templates::CATEGORIES;
@@ -36,11 +37,15 @@ pub(crate) fn show(
 ) {
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Templates").strong().color(t.sidebar_text));
+        ui.label(
+            RichText::new(tr("templates-templates"))
+                .strong()
+                .color(t.sidebar_text),
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
-                .button("Close")
-                .on_hover_text("Close the Templates pane")
+                .button(tr("dialog-close"))
+                .on_hover_text(tr("templates-close-the-templates-pane"))
                 .clicked()
             {
                 out.push(Clicked {
@@ -50,7 +55,7 @@ pub(crate) fn show(
             }
         });
     });
-    ui.label(RichText::new("Click a template to add a page made from it.").color(t.text_muted));
+    ui.label(RichText::new(tr("templates-click-a-template-to-add-a")).color(t.text_muted));
     ui.add_space(4.0);
 
     let all = session.page_templates();
@@ -73,14 +78,21 @@ pub(crate) fn show(
                             ui.horizontal(|ui| {
                                 let is_default = default.as_deref() == Some(template.id.as_str());
                                 let label = if is_default {
-                                    format!("{} (default)", template.name)
+                                    tr_args(
+                                        "templates-default-suffix",
+                                        &[("name", template.name.as_str().into())],
+                                    )
                                 } else {
                                     template.name.clone()
                                 };
                                 let button = named(
-                                    ui.button(label)
-                                        .on_hover_text("Add a page from this template"),
-                                    format!("Use template {}", template.name),
+                                    ui.button(label).on_hover_text(tr(
+                                        "templates-add-a-page-from-this-template",
+                                    )),
+                                    tr_args(
+                                        "templates-use-name",
+                                        &[("name", template.name.as_str().into())],
+                                    ),
                                 );
                                 if button.clicked() {
                                     out.push(command(
@@ -90,9 +102,13 @@ pub(crate) fn show(
                                 }
                                 if template.user {
                                     let delete = named(
-                                        ui.small_button("Delete")
-                                            .on_hover_text("Delete this template for good"),
-                                        format!("Delete template {}", template.name),
+                                        ui.small_button(tr("dialog-delete")).on_hover_text(tr(
+                                            "templates-delete-this-template-for-good",
+                                        )),
+                                        tr_args(
+                                            "templates-delete-name",
+                                            &[("name", template.name.as_str().into())],
+                                        ),
                                     );
                                     if delete.clicked() {
                                         out.push(command(
@@ -107,7 +123,7 @@ pub(crate) fn show(
             }
             ui.separator();
             ui.label(
-                RichText::new("Save current page as a template")
+                RichText::new(tr("templates-save-current-page-as-a-template"))
                     .strong()
                     .color(t.sidebar_text),
             );
@@ -116,14 +132,21 @@ pub(crate) fn show(
                 let field = ui.add_enabled(
                     can_save,
                     egui::TextEdit::singleline(&mut state.name)
-                        .hint_text("Template name")
+                        .hint_text(tr("templates-template-name"))
                         .desired_width(150.0),
                 );
                 field.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Template name")
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::TextEdit,
+                        true,
+                        tr("templates-template-name"),
+                    )
                 });
                 let name = state.name.trim().to_owned();
-                let save = ui.add_enabled(can_save && !name.is_empty(), egui::Button::new("Save"));
+                let save = ui.add_enabled(
+                    can_save && !name.is_empty(),
+                    egui::Button::new(tr("dialog-save")),
+                );
                 let enter = field.lost_focus()
                     && ui.input(|i| i.key_pressed(egui::Key::Enter))
                     && !name.is_empty();
@@ -134,20 +157,20 @@ pub(crate) fn show(
             });
             if session.templates_dir().is_none() {
                 ui.label(
-                    RichText::new("Your own templates need a settings folder.")
+                    RichText::new(tr("templates-your-own-templates-need-a-settings"))
                         .size(11.5)
                         .color(t.text_muted),
                 );
             } else {
                 ui.label(
-                    RichText::new("Text is kept; ink and positions are not.")
+                    RichText::new(tr("templates-text-is-kept-ink-and-positions"))
                         .size(11.5)
                         .color(t.text_muted),
                 );
             }
             ui.separator();
             ui.label(
-                RichText::new("Default template for new pages in this section")
+                RichText::new(tr("templates-default-template-for-new-pages-in"))
                     .strong()
                     .color(t.sidebar_text),
             );
@@ -157,12 +180,15 @@ pub(crate) fn show(
             let current = default
                 .as_deref()
                 .and_then(|id| all.iter().find(|t| t.id == id))
-                .map_or("None", |t| t.name.as_str());
+                .map_or_else(|| tr("dialog-none"), |t| t.name.clone());
             egui::ComboBox::from_id_salt("template_default")
                 .selected_text(current)
                 .width(ui.available_width().max(120.0))
                 .show_ui(ui, |ui| {
-                    if ui.selectable_label(default.is_none(), "None").clicked() {
+                    if ui
+                        .selectable_label(default.is_none(), tr("dialog-none"))
+                        .clicked()
+                    {
                         out.push(command(
                             ids::INSERT_PAGE_TEMPLATE_DEFAULT,
                             &[("section", &section)],
@@ -183,7 +209,7 @@ pub(crate) fn show(
                     egui::WidgetInfo::labeled(
                         egui::WidgetType::ComboBox,
                         true,
-                        "Default template for new pages",
+                        tr("templates-default-template-for-new-pages"),
                     )
                 });
         });

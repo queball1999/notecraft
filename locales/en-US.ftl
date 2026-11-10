@@ -965,3 +965,166 @@ export-html-section = Export Section as HTML
 export-html-section-hint = Every page of the section shown now, with a list of the pages at the top. The file is limited to 64 MB; pictures past that are left out and the page says so.
 export-zip-intro = Save the whole notebook folder as a zip file, as it is on disk. The search index is left out; it is rebuilt when the notebook is opened.
 export-zip-button = Export Notebook as Zip
+
+## Navigation panes, history, search, templates, tags summary, customize tags
+nav-new-section = New Section
+nav-new-section-group = New Section Group
+nav-close-notebook = Close Notebook
+nav-new-page = New Page
+nav-move-to-top-level = Move to Top Level
+nav-copy-link-to-page = Copy Link to Page
+nav-delete-page = Delete Page
+nav-move-up = Move Up
+nav-move-down = Move Down
+nav-make-subpage = Make Subpage
+nav-promote-subpage = Promote Subpage
+nav-add-a-page-to-this-section = Add a page to this section (Ctrl+N)
+nav-no-section-is-open = No section is open.
+nav-this-section-is-empty = This section is empty.
+nav-new-section-ctrl-t = New Section (Ctrl+T)
+nav-notebooks = Notebooks
+history-delete-all = Delete All
+history-keep-items = Keep Items
+history-restore-version = Restore Version
+history-delete-version = Delete Version
+history-close-this-pane = Close this pane
+history-make-this-version-the-page-the = Make this version the page. The text now on the page is kept as a version.
+history-delete-this-version-for-good = Delete this version for good
+history-delete-everything-here-for-good = Delete everything here for good
+history-put-it-back-where-it-was = Put it back where it was
+history-delete-it-for-good = Delete it for good
+history-select-a-page-to-see-its = Select a page to see its earlier versions.
+history-no-earlier-versions-yet-notecraft-keeps = No earlier versions yet. NoteCraft keeps a copy of a page before it saves over it, at most once every 10 minutes.
+history-select-a-version-to-read-it = Select a version to read it here.
+history-read-only-preview-text-only = Read-only preview (text only)
+history-this-version-has-no-text = This version has no text.
+history-deleted-pages-and-sections-are-kept = Deleted pages and sections are kept here for 60 days.
+history-the-recycle-bin-is-empty = The Recycle Bin is empty.
+history-empty-recycle-bin = Empty Recycle Bin
+search-close-the-search-results-esc = Close the search results (Esc)
+search-sort-by = Sort by
+search-type-to-search-page-titles-and = Type to search page titles and text.
+templates-close-the-templates-pane = Close the Templates pane
+templates-add-a-page-from-this-template = Add a page from this template
+templates-delete-this-template-for-good = Delete this template for good
+templates-template-name = Template name
+templates-templates = Templates
+templates-click-a-template-to-add-a = Click a template to add a page made from it.
+templates-save-current-page-as-a-template = Save current page as a template
+templates-your-own-templates-need-a-settings = Your own templates need a settings folder.
+templates-text-is-kept-ink-and-positions = Text is kept; ink and positions are not.
+templates-default-template-for-new-pages-in = Default template for new pages in this section
+templates-default-template-for-new-pages = Default template for new pages
+tags-summary-refresh-results = Refresh Results
+tags-summary-close-the-tags-summary = Close the Tags Summary
+tags-summary-write-a-new-page-in-this = Write a new page in this section listing these items
+tags-summary-tags-summary = Tags Summary
+tags-summary-group-tags-by = Group tags by
+tags-summary-press-refresh-results-to-list-tagged = Press Refresh Results to list tagged notes.
+tags-summary-create-summary-page = Create Summary Page
+tags-summary-show-only-unchecked-items = Show only unchecked items
+customize-tags-yes-reset = Yes, reset
+customize-tags-reset = Reset
+customize-tags-put-the-built-in-tag-list = Put the built-in tag list back
+customize-tags-tags = Tags
+customize-tags-the-first-nine-tags-are-ctrl = The first nine tags are Ctrl+1 to Ctrl+9.
+customize-tags-put-the-built-in-tags-back = Put the built-in tags back? Deleted tags return and default tags look as built. Your own tags stay.
+customize-tags-pick-a-tag-to-change-it = Pick a tag to change it, or add a new one.
+customize-tags-display-name = Display name
+customize-tags-icon = Icon
+customize-tags-reset-tags = Reset Tags
+customize-tags-new-tag = New Tag
+
+## Panes: hand-written messages
+nav-color-orange = Orange
+nav-color-blue = Blue
+nav-color-purple = Purple
+nav-color-green = Green
+nav-color-pink = Pink
+nav-color-yellow = Yellow
+nav-color-teal = Teal
+nav-color-gray = Gray
+nav-notebook-color = Notebook Color
+nav-section-color = Section Color
+nav-delete-section-group = Delete Section Group
+nav-delete-section = Delete Section
+nav-expand-subpages = Expand Subpages
+nav-collapse-subpages = Collapse Subpages
+nav-add-page = Add Page
+nav-new-section = New Section
+nav-more-sections = More Sections
+history-page-versions = Page Versions
+history-versions-count = { $count ->
+    [one] { $count } earlier version of this page
+   *[other] { $count } earlier versions of this page
+}
+history-version-name = Version { $when }
+history-notebook-recycle-bin = Notebook Recycle Bin
+history-confirm-empty = { $count ->
+    [one] Delete { $count } item for good? This cannot be undone.
+   *[other] Delete { $count } items for good? This cannot be undone.
+}
+history-original-place-top = Original place: top of the notebook
+history-original-place = Original place: { $place }
+history-deleted-when = Deleted { $when }
+history-restore-item = Restore { $title }
+history-delete-item = Delete { $title }
+history-item-title-kind = { $title } ({ $kind })
+trash-kind-page = Page
+trash-kind-section = Section
+trash-kind-section-group = Section group
+search-scope-label = Search scope
+search-sort-label = Sort results by
+search-scope-this-page = This Page
+search-scope-this-section = This Section
+search-scope-this-section-group = This Section Group
+search-scope-this-notebook = This Notebook
+search-scope-all-notebooks = All Notebooks
+search-sort-relevance = Relevance
+search-sort-section = Section
+search-sort-title = Title
+search-sort-date-modified = Date Modified
+search-results-first = { $count ->
+    [one] First { $count } result
+   *[other] First { $count } results
+}
+search-results-count = { $count ->
+    [0] No results.
+    [one] { $count } result
+   *[other] { $count } results
+}
+tags-summary-group-label = Group tags by
+tags-summary-scope-label = Tags search scope
+tags-summary-group-tag-name = Tag name
+tags-summary-group-section = Section
+tags-summary-group-page-title = Page title
+tags-summary-group-date = Date
+tags-summary-notes-first = { $count ->
+    [one] First { $count } note
+   *[other] First { $count } notes
+}
+tags-summary-notes-count = { $count ->
+    [0] No tagged notes found.
+    [one] { $count } note
+   *[other] { $count } notes
+}
+templates-default-suffix = { $name } (default)
+templates-use-name = Use template { $name }
+templates-delete-name = Delete template { $name }
+customize-tags-title = Customize Tags
+customize-tags-move-up = Move Up
+customize-tags-move-down = Move Down
+customize-tags-default-note = A default tag. It is stored as #{ $slug } on the page, whatever its name.
+customize-tags-font-color = Font color
+customize-tags-highlight-color = Highlight color
+customize-tags-remove-tip = Take this tag out of the list. Text already tagged keeps its icon.
+customize-tags-delete-tip = Delete this tag. Text already tagged keeps its name.
+
+## Shared dialog and pane words
+dialog-close = Close
+dialog-rename = Rename
+dialog-save = Save
+dialog-delete = Delete
+dialog-restore = Restore
+dialog-none = None
+dialog-search = Search

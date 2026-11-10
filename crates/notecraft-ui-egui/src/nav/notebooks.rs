@@ -3,6 +3,7 @@
 //! the menu), and drag and drop: sections and groups reorder and move into groups, and pages
 //! dropped on a section move there.
 
+use crate::i18n::tr;
 use egui::{Rect, RichText, Ui};
 use notecraft_engine::cmd::ids;
 use notecraft_engine::Session;
@@ -33,7 +34,11 @@ pub(crate) fn show(
     out: &mut Vec<Clicked>,
 ) {
     ui.add_space(6.0);
-    ui.label(RichText::new("Notebooks").size(12.0).color(t.text_muted));
+    ui.label(
+        RichText::new(tr("nav-notebooks"))
+            .size(12.0)
+            .color(t.text_muted),
+    );
     ui.add_space(2.0);
     let current = session.selection();
     egui::ScrollArea::vertical()

@@ -3,6 +3,7 @@
 //! (`page.rename`, `page.move`, `section.move`, `section.set_color`, ...) that the shell
 //! dispatches, so the same edits are reachable from the control channel and from tests.
 
+use crate::i18n::tr;
 use egui::{Key, Rect, TextEdit, Ui};
 use notecraft_engine::cmd::{ids, CommandId, Map, Value};
 use notecraft_model::{PageRef, Section};
@@ -113,20 +114,20 @@ pub(crate) fn rename_field(ui: &mut Ui, nav: &mut NavUi, rect: Rect) -> Option<C
 
 /// Section and notebook colors offered in the Color menus.
 pub(crate) const COLOR_CHOICES: [(&str, u32); 8] = [
-    ("Orange", 0xF6C28B),
-    ("Blue", 0x9FD3E8),
-    ("Purple", 0xC9B6E4),
-    ("Green", 0xB5DCA6),
-    ("Pink", 0xF3A9B8),
-    ("Yellow", 0xE8D87A),
-    ("Teal", 0x7CC4B8),
-    ("Gray", 0xB8BEC6),
+    ("nav-color-orange", 0xF6C28B),
+    ("nav-color-blue", 0x9FD3E8),
+    ("nav-color-purple", 0xC9B6E4),
+    ("nav-color-green", 0xB5DCA6),
+    ("nav-color-pink", 0xF3A9B8),
+    ("nav-color-yellow", 0xE8D87A),
+    ("nav-color-teal", 0x7CC4B8),
+    ("nav-color-gray", 0xB8BEC6),
 ];
 
 fn color_menu(ui: &mut Ui, label: &str, set: CommandId, id: &str, out: &mut Vec<Clicked>) {
     ui.menu_button(label, |ui| {
         for (name, rgb) in COLOR_CHOICES {
-            if ui.button(name).clicked() {
+            if ui.button(tr(name)).clicked() {
                 let color = format!("#{rgb:06X}");
                 out.push(command(
                     set,
@@ -146,20 +147,26 @@ pub(crate) fn notebook_menu(
     nav: &mut NavUi,
     out: &mut Vec<Clicked>,
 ) {
-    if ui.button("New Section").clicked() {
+    if ui.button(tr("nav-new-section")).clicked() {
         out.push(command(ids::SECTION_NEW, &[("notebook", id.into())]));
         ui.close();
     }
-    if ui.button("New Section Group").clicked() {
+    if ui.button(tr("nav-new-section-group")).clicked() {
         out.push(command(ids::SECTION_GROUP_NEW, &[("notebook", id.into())]));
         ui.close();
     }
-    if ui.button("Rename").clicked() {
+    if ui.button(tr("dialog-rename")).clicked() {
         nav.begin_rename(id, Kind::Notebook, name);
         ui.close();
     }
-    color_menu(ui, "Notebook Color", ids::NOTEBOOK_SET_COLOR, id, out);
-    if ui.button("Close Notebook").clicked() {
+    color_menu(
+        ui,
+        &tr("nav-notebook-color"),
+        ids::NOTEBOOK_SET_COLOR,
+        id,
+        out,
+    );
+    if ui.button(tr("nav-close-notebook")).clicked() {
         out.push(command(ids::FILE_CLOSE_NOTEBOOK, &[("id", id.into())]));
         ui.close();
     }
@@ -175,31 +182,37 @@ pub(crate) fn section_menu(
     out: &mut Vec<Clicked>,
 ) {
     if group {
-        if ui.button("New Section").clicked() {
+        if ui.button(tr("nav-new-section")).clicked() {
             out.push(command(ids::SECTION_NEW, &[("parent", id.into())]));
             ui.close();
         }
-        if ui.button("New Section Group").clicked() {
+        if ui.button(tr("nav-new-section-group")).clicked() {
             out.push(command(ids::SECTION_GROUP_NEW, &[("parent", id.into())]));
             ui.close();
         }
-    } else if ui.button("New Page").clicked() {
+    } else if ui.button(tr("nav-new-page")).clicked() {
         out.push(command(ids::PAGE_NEW, &[("section", id.into())]));
         ui.close();
     }
-    if ui.button("Rename").clicked() {
+    if ui.button(tr("dialog-rename")).clicked() {
         nav.begin_rename(id, Kind::Section, name);
         ui.close();
     }
-    color_menu(ui, "Section Color", ids::SECTION_SET_COLOR, id, out);
-    if ui.button("Move to Top Level").clicked() {
+    color_menu(
+        ui,
+        &tr("nav-section-color"),
+        ids::SECTION_SET_COLOR,
+        id,
+        out,
+    );
+    if ui.button(tr("nav-move-to-top-level")).clicked() {
         out.push(command(ids::SECTION_MOVE, &[("id", id.into())]));
         ui.close();
     }
     let delete = if group {
-        "Delete Section Group"
+        tr("nav-delete-section-group")
     } else {
-        "Delete Section"
+        tr("nav-delete-section")
     };
     if ui.button(delete).clicked() {
         out.push(command(ids::SECTION_DELETE, &[("id", id.into())]));
@@ -217,13 +230,13 @@ pub(crate) fn page_menu(
     nav: &mut NavUi,
     out: &mut Vec<Clicked>,
 ) {
-    if ui.button("Rename").clicked() {
+    if ui.button(tr("dialog-rename")).clicked() {
         nav.begin_rename(&page.id, Kind::Page, &page.title);
         ui.close();
     }
     let id: Value = page.id.as_str().into();
     if ui
-        .add_enabled(index > 0, egui::Button::new("Move Up"))
+        .add_enabled(index > 0, egui::Button::new(tr("nav-move-up")))
         .clicked()
     {
         out.push(command(
@@ -234,7 +247,7 @@ pub(crate) fn page_menu(
     }
     let last = index + 1 >= section.pages.len();
     if ui
-        .add_enabled(!last, egui::Button::new("Move Down"))
+        .add_enabled(!last, egui::Button::new(tr("nav-move-down")))
         .clicked()
     {
         out.push(command(
@@ -246,7 +259,7 @@ pub(crate) fn page_menu(
     if ui
         .add_enabled(
             index > 0 && page.level < notecraft_model::page::MAX_PAGE_LEVEL,
-            egui::Button::new("Make Subpage"),
+            egui::Button::new(tr("nav-make-subpage")),
         )
         .clicked()
     {
@@ -254,7 +267,7 @@ pub(crate) fn page_menu(
         ui.close();
     }
     if ui
-        .add_enabled(page.level > 0, egui::Button::new("Promote Subpage"))
+        .add_enabled(page.level > 0, egui::Button::new(tr("nav-promote-subpage")))
         .clicked()
     {
         out.push(command(ids::PAGE_PROMOTE_SUBPAGE, &[("id", id.clone())]));
@@ -266,20 +279,20 @@ pub(crate) fn page_menu(
         .is_some_and(|next| next.level > page.level);
     if has_subpages {
         let (label, command_id) = if page.collapsed {
-            ("Expand Subpages", ids::PAGE_EXPAND_SUBPAGES)
+            (tr("nav-expand-subpages"), ids::PAGE_EXPAND_SUBPAGES)
         } else {
-            ("Collapse Subpages", ids::PAGE_COLLAPSE_SUBPAGES)
+            (tr("nav-collapse-subpages"), ids::PAGE_COLLAPSE_SUBPAGES)
         };
         if ui.button(label).clicked() {
             out.push(command(command_id, &[("id", id.clone())]));
             ui.close();
         }
     }
-    if ui.button("Copy Link to Page").clicked() {
+    if ui.button(tr("nav-copy-link-to-page")).clicked() {
         out.push(command(ids::PAGE_COPY_LINK, &[("id", id.clone())]));
         ui.close();
     }
-    if ui.button("Delete Page").clicked() {
+    if ui.button(tr("nav-delete-page")).clicked() {
         out.push(command(ids::PAGE_DELETE, &[("id", id)]));
         ui.close();
     }

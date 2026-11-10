@@ -8,6 +8,7 @@
 //! `tag.move`, `tag.reset`, and `tag.reset_all` commands; the dialog itself only holds what is
 //! being typed. It opens from `tag.customize`. Esc or Close closes it.
 
+use crate::i18n::{tr, tr_args};
 use egui::{Context, Id, RichText, ScrollArea, Sense};
 use notecraft_engine::cmd::ids;
 use notecraft_markdown::{TagDef, TagIcon, TagSet, MAX_CUSTOM_TAGS, MAX_TAG_NAME_CHARS};
@@ -17,7 +18,10 @@ use crate::ribbon::Clicked;
 use crate::themes::ThemeTokens;
 
 /// Title of the dialog window, which is also what a screen reader announces.
-pub const TITLE: &str = "Customize Tags";
+/// The window title.
+pub fn title() -> String {
+    tr("customize-tags-title")
+}
 
 /// What is being edited.
 #[derive(Clone, Debug, PartialEq)]
@@ -136,7 +140,7 @@ impl CustomizeTags {
         let mut open = true;
         let mut close = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         let focus = std::mem::take(&mut self.focus_pending);
-        egui::Window::new(TITLE)
+        egui::Window::new(title())
             .id(Id::new("customize_tags_dialog"))
             .collapsible(false)
             .resizable(false)
@@ -161,9 +165,10 @@ impl CustomizeTags {
                 self.reset_all_row(ui, t, set, &mut out);
                 ui.add_space(4.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let button = egui::Button::new(RichText::new("Close").color(t.accent_text))
-                        .fill(t.accent)
-                        .min_size(egui::vec2(88.0, 28.0));
+                    let button =
+                        egui::Button::new(RichText::new(tr("dialog-close")).color(t.accent_text))
+                            .fill(t.accent)
+                            .min_size(egui::vec2(88.0, 28.0));
                     let response = ui.add(button);
                     if focus {
                         response.request_focus();
@@ -180,7 +185,11 @@ impl CustomizeTags {
     }
 
     fn list(&mut self, ui: &mut egui::Ui, t: &ThemeTokens, set: &TagSet, out: &mut Vec<Clicked>) {
-        ui.label(RichText::new("Tags").strong().color(t.text));
+        ui.label(
+            RichText::new(tr("customize-tags-tags"))
+                .strong()
+                .color(t.text),
+        );
         let mut picked = None;
         ScrollArea::vertical()
             .id_salt("customize_tags_list")
@@ -220,8 +229,10 @@ impl CustomizeTags {
                 .map(|d| d.slug.clone());
             let up = position.is_some_and(|i| i > 0);
             let down = position.is_some_and(|i| i + 1 < set.all().len());
-            for (label, enabled, direction) in [("Move Up", up, "up"), ("Move Down", down, "down")]
-            {
+            for (label, enabled, direction) in [
+                (tr("customize-tags-move-up"), up, "up"),
+                (tr("customize-tags-move-down"), down, "down"),
+            ] {
                 if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
                     if let Some(slug) = &slug {
                         out.push(Clicked {
@@ -233,7 +244,7 @@ impl CustomizeTags {
             }
         });
         ui.label(
-            RichText::new("The first nine tags are Ctrl+1 to Ctrl+9.")
+            RichText::new(tr("customize-tags-the-first-nine-tags-are-ctrl"))
                 .small()
                 .color(t.text_muted),
         );
@@ -250,12 +261,9 @@ impl CustomizeTags {
         ui.horizontal(|ui| {
             if self.confirm_reset {
                 ui.label(
-                    RichText::new(
-                        "Put the built-in tags back? Deleted tags return and default tags look as built. Your own tags stay.",
-                    )
-                    .color(t.text),
+                    RichText::new(tr("customize-tags-put-the-built-in-tags-back")).color(t.text),
                 );
-                if ui.button("Yes, reset").clicked() {
+                if ui.button(tr("customize-tags-yes-reset")).clicked() {
                     out.push(Clicked {
                         command: ids::TAG_RESET_ALL,
                         args: serde_json::Value::Null,
@@ -263,12 +271,15 @@ impl CustomizeTags {
                     self.confirm_reset = false;
                     self.editing = Editing::Nothing;
                 }
-                if ui.button("Cancel").clicked() {
+                if ui.button(tr("dialog-cancel")).clicked() {
                     self.confirm_reset = false;
                 }
             } else {
                 let changed = !set.hidden().is_empty()
-                    || set.all().iter().any(|d| d.builtin && set.is_modified(&d.slug))
+                    || set
+                        .all()
+                        .iter()
+                        .any(|d| d.builtin && set.is_modified(&d.slug))
                     || set
                         .all()
                         .iter()
@@ -280,8 +291,8 @@ impl CustomizeTags {
                             .filter(|slug| set.all().iter().any(|d| d.slug == *slug))
                             .collect::<Vec<_>>());
                 if ui
-                    .add_enabled(changed, egui::Button::new("Reset Tags"))
-                    .on_hover_text("Put the built-in tag list back")
+                    .add_enabled(changed, egui::Button::new(tr("customize-tags-reset-tags")))
+                    .on_hover_text(tr("customize-tags-put-the-built-in-tag-list"))
                     .clicked()
                 {
                     self.confirm_reset = true;
@@ -299,21 +310,22 @@ impl CustomizeTags {
         match &self.editing {
             Editing::Nothing => {
                 ui.label(
-                    RichText::new("Pick a tag to change it, or add a new one.").color(t.text_muted),
+                    RichText::new(tr("customize-tags-pick-a-tag-to-change-it")).color(t.text_muted),
                 );
             }
             _ => {
                 if let (Some(def), true) = (picked, builtin) {
                     ui.label(
-                        RichText::new(format!(
-                            "A default tag. It is stored as #{} on the page, whatever its name.",
-                            def.slug
+                        RichText::new(tr_args(
+                            "customize-tags-default-note",
+                            &[("slug", def.slug.as_str().into())],
                         ))
                         .small()
                         .color(t.text_muted),
                     );
                 }
-                let label = ui.label(RichText::new("Display name").color(t.text));
+                let label =
+                    ui.label(RichText::new(tr("customize-tags-display-name")).color(t.text));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.draft.name)
                         .char_limit(MAX_TAG_NAME_CHARS)
@@ -321,18 +333,28 @@ impl CustomizeTags {
                 )
                 .labelled_by(label.id);
                 ui.add_space(4.0);
-                ui.label(RichText::new("Icon").color(t.text));
+                ui.label(RichText::new(tr("customize-tags-icon")).color(t.text));
                 self.icon_grid(ui, t);
                 ui.add_space(4.0);
-                color_row(ui, t, "Font color", &mut self.draft.font);
-                color_row(ui, t, "Highlight color", &mut self.draft.highlight);
+                color_row(
+                    ui,
+                    t,
+                    &tr("customize-tags-font-color"),
+                    &mut self.draft.font,
+                );
+                color_row(
+                    ui,
+                    t,
+                    &tr("customize-tags-highlight-color"),
+                    &mut self.draft.highlight,
+                );
             }
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             let can_add = set.custom_count() < MAX_CUSTOM_TAGS;
             if ui
-                .add_enabled(can_add, egui::Button::new("New Tag"))
+                .add_enabled(can_add, egui::Button::new(tr("customize-tags-new-tag")))
                 .clicked()
             {
                 self.editing = Editing::New;
@@ -342,17 +364,20 @@ impl CustomizeTags {
                 return;
             }
             let ready = !self.draft.name.trim().is_empty();
-            if ui.add_enabled(ready, egui::Button::new("Save")).clicked() {
+            if ui
+                .add_enabled(ready, egui::Button::new(tr("dialog-save")))
+                .clicked()
+            {
                 self.save(out);
             }
             if let Editing::Tag(slug) = self.editing.clone() {
                 // A custom tag is deleted; a default tag leaves the list (text keeps its icon).
                 let tip = if builtin {
-                    "Take this tag out of the list. Text already tagged keeps its icon."
+                    tr("customize-tags-remove-tip")
                 } else {
-                    "Delete this tag. Text already tagged keeps its name."
+                    tr("customize-tags-delete-tip")
                 };
-                if ui.button("Delete").on_hover_text(tip).clicked() {
+                if ui.button(tr("dialog-delete")).on_hover_text(tip).clicked() {
                     out.push(Clicked {
                         command: if builtin {
                             ids::TAG_HIDE
@@ -363,7 +388,10 @@ impl CustomizeTags {
                     });
                     self.editing = Editing::Nothing;
                 }
-                if builtin && set.is_modified(&slug) && ui.button("Reset").clicked() {
+                if builtin
+                    && set.is_modified(&slug)
+                    && ui.button(tr("customize-tags-reset")).clicked()
+                {
                     out.push(Clicked {
                         command: ids::TAG_RESET,
                         args: json!({ "tag": slug }),
