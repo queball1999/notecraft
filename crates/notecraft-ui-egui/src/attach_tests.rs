@@ -19,6 +19,7 @@ struct Fake {
     picture: Option<String>,
     attachment: Option<String>,
     clipboard: Option<String>,
+    pdf: Option<String>,
     opened: Arc<Mutex<Vec<String>>>,
 }
 
@@ -34,6 +35,9 @@ impl FilePicker for Fake {
     }
     fn pick_attachment(&mut self, _title: &str) -> Option<String> {
         self.attachment.clone()
+    }
+    fn pick_pdf(&mut self, _title: &str) -> Option<String> {
+        self.pdf.clone()
     }
     fn clipboard_picture(&mut self) -> Option<String> {
         self.clipboard.clone()
@@ -63,6 +67,36 @@ fn png(width: u32, height: u32) -> Vec<u8> {
     out.into_inner()
 }
 
+/// A two-page PDF made by the PDF export.
+fn tiny_pdf() -> Vec<u8> {
+    use notecraft_engine::export::{
+        export_pdf, NoPictures, PdfFonts, PdfInput, PdfOptions, PdfPage,
+    };
+    let pages: Vec<PdfPage> = (0..2)
+        .map(|i| PdfPage {
+            id: format!("nb/{i}.md"),
+            path: format!("{i}.md"),
+            title: format!("Slide {i}"),
+            text: "Words.\n".to_owned(),
+            ..PdfPage::default()
+        })
+        .collect();
+    let fonts = PdfFonts::builtin();
+    let tags = notecraft_markdown::TagSet::default();
+    let options = PdfOptions::default();
+    export_pdf(&PdfInput {
+        pages: &pages,
+        tags: &tags,
+        links: None,
+        pictures: &NoPictures,
+        fonts: &fonts,
+        options: &options,
+        title: "Slides",
+    })
+    .unwrap()
+    .bytes
+}
+
 struct Setup {
     dir: tempfile::TempDir,
     harness: egui_kittest::Harness<'static, AppShell>,
@@ -76,6 +110,7 @@ fn setup(clipboard: Option<&str>) -> Setup {
     std::fs::write(dir.path().join("photo.png"), png(64, 48)).unwrap();
     std::fs::write(dir.path().join("broken.png"), b"\x89PNG\r\n\x1a\nnope").unwrap();
     std::fs::write(dir.path().join("budget.xlsx"), b"cells").unwrap();
+    std::fs::write(dir.path().join("slides.pdf"), tiny_pdf()).unwrap();
     let path = |name: &str| Some(dir.path().join(name).to_string_lossy().into_owned());
     let opened = Arc::new(Mutex::new(Vec::new()));
     let fake = Fake {
@@ -83,6 +118,7 @@ fn setup(clipboard: Option<&str>) -> Setup {
         picture: path("photo.png"),
         attachment: path("budget.xlsx"),
         clipboard: clipboard.and_then(path),
+        pdf: path("slides.pdf"),
         opened: opened.clone(),
     };
     let shell = AppShell::empty().with_picker(Box::new(fake));
@@ -487,4 +523,18 @@ fn dropped_files_land_at_the_drop_point() {
     let placed = objects(&s);
     assert_eq!(placed.len(), 1, "{placed:?}");
     assert!(near(placed[0].pos, 700.0, 350.0), "{:?}", placed[0].pos);
+}
+
+#[test]
+fn file_printout_inserts_the_pdf_and_its_pages_and_undoes() {
+    let mut s = setup(None);
+    dispatch(&mut s, "insert.file_printout", Value::Null);
+    let text = page_text(&s);
+    assert!(text.contains("[slides.pdf](attachments/"), "{text}");
+    assert!(text.contains("![slides page 1](attachments/"), "{text}");
+    assert!(text.contains("![slides page 2](attachments/"), "{text}");
+    // Two page pictures and the PDF as a file object.
+    assert_eq!(s.harness.state().picture_counts(), (2, 0));
+    dispatch(&mut s, "edit.undo", Value::Null);
+    assert_eq!(page_text(&s), "# First\n\nHello.\n");
 }

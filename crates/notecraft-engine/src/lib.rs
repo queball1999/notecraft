@@ -22,6 +22,7 @@ pub mod links;
 pub mod mock;
 pub mod open;
 pub mod panes;
+pub mod printout;
 pub mod quick_access;
 pub mod recent;
 pub mod replay;

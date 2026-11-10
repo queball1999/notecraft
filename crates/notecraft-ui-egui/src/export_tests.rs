@@ -33,6 +33,12 @@ impl FilePicker for Fake {
             .push((title.to_owned(), file_name.to_owned()));
         self.save_to.clone()
     }
+    fn save_html(&mut self, title: &str, file_name: &str) -> Option<String> {
+        self.save_pdf(title, file_name)
+    }
+    fn save_zip(&mut self, title: &str, file_name: &str) -> Option<String> {
+        self.save_pdf(title, file_name)
+    }
 }
 
 struct Setup {
@@ -161,5 +167,79 @@ fn canceling_the_save_dialog_writes_nothing() {
     assert!(!s.dir.path().join("out.pdf").exists());
     assert!(s.harness.state().toasts().is_empty());
     // Still on the Export page.
+    assert!(s.harness.state().ribbon().backstage_open());
+}
+
+fn toasts(s: &Setup) -> Vec<String> {
+    s.harness
+        .state()
+        .toasts()
+        .texts()
+        .map(str::to_owned)
+        .collect()
+}
+
+#[test]
+fn the_export_page_offers_html_and_zip_exports() {
+    let mut s = setup(None);
+    open_export_page(&mut s);
+    let _ = s.harness.get_by_label("Export Page as HTML");
+    let _ = s.harness.get_by_label("Export Section as HTML");
+    let _ = s.harness.get_by_label("Export Notebook as Zip");
+}
+
+#[test]
+fn exporting_a_section_as_html_writes_one_file() {
+    let mut s = setup(Some("out.html"));
+    open_export_page(&mut s);
+    s.harness.get_by_label("Export Section as HTML").click();
+    s.harness.run_steps(6);
+    let html = std::fs::read_to_string(s.dir.path().join("out.html")).expect("html written");
+    assert!(html.contains("Hello export."));
+    assert!(html.contains("More words."));
+    let asked = s.asked.lock().unwrap().clone();
+    assert!(asked[0].1.ends_with(".html"), "{asked:?}");
+    assert!(
+        toasts(&s)
+            .iter()
+            .any(|t| t.starts_with("Saved 2 pages as an HTML file")),
+        "{:?}",
+        toasts(&s)
+    );
+    assert!(!s.harness.state().ribbon().backstage_open());
+}
+
+#[test]
+fn exporting_the_notebook_as_zip_writes_the_folder() {
+    let mut s = setup(Some("nb.zip"));
+    open_export_page(&mut s);
+    s.harness.get_by_label("Export Notebook as Zip").click();
+    s.harness.run_steps(6);
+    let file = std::fs::File::open(s.dir.path().join("nb.zip")).expect("zip written");
+    let archive = zip::ZipArchive::new(file).unwrap();
+    let names: Vec<String> = archive
+        .file_names()
+        .filter_map(|n| n.ok().map(|n| n.into_owned()))
+        .collect();
+    assert!(
+        names.iter().any(|n| n.ends_with("Notes/First.md")),
+        "{names:?}"
+    );
+    assert!(
+        toasts(&s)
+            .iter()
+            .any(|t| t.starts_with("Saved the notebook")),
+        "{:?}",
+        toasts(&s)
+    );
+}
+
+#[test]
+fn canceling_the_html_dialog_writes_nothing() {
+    let mut s = setup(None);
+    open_export_page(&mut s);
+    s.harness.get_by_label("Export Page as HTML").click();
+    s.harness.run_steps(6);
+    assert!(s.harness.state().toasts().is_empty());
     assert!(s.harness.state().ribbon().backstage_open());
 }

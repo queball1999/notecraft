@@ -18,8 +18,8 @@ use notecraft_markdown::objects::{count_of, object_slots};
 use notecraft_markdown::{image, Editor};
 use notecraft_model::{ObjectKind, PlacedObject};
 use notecraft_storage::attachments::{
-    decode_link_path, is_picture_name, store_attachment_with, AttachError, StoredAttachment,
-    LINK_THRESHOLD_BYTES,
+    decode_link_path, is_picture_name, store_attachment_bytes, store_attachment_with, AttachError,
+    StoredAttachment, LINK_THRESHOLD_BYTES,
 };
 use notecraft_storage::find_canvas_block;
 
@@ -47,6 +47,24 @@ pub struct Attached {
     /// The file was linked in place, not copied (it is over the size limit).
     pub linked: bool,
 }
+
+/// What a file printout inserted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Printed {
+    /// The link of the attached PDF.
+    pub pdf_link: String,
+    /// The links of the page pictures, in page order.
+    pub page_links: Vec<String>,
+    /// Pages inserted.
+    pub pages: usize,
+    /// Pages in the PDF; more than `pages` when the cap cut it short.
+    pub total_pages: usize,
+}
+
+/// Space between the pieces of a placed file printout, in page units.
+pub const PRINTOUT_GAP: f32 = 12.0;
+/// Height reserved for the file icon above a placed printout, in page units.
+const PRINTOUT_FILE_HEIGHT: f32 = 44.0;
 
 /// Why an insert did nothing. The text is shown to the user as a short plain line.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -259,6 +277,147 @@ impl Session {
             link: stored.link,
             name: stored.display_name,
             linked: stored.linked,
+        })
+    }
+
+    /// Insert the pages of the PDF at `source` as pictures on the page shown now, with the PDF
+    /// itself attached above them, as one undo step (Insert > File Printout).
+    ///
+    /// The PDF is copied into `attachments/` like any attachment; each page is rasterized
+    /// (docs/architecture.md section 15) and stored as a PNG there too. The markdown is a file
+    /// paragraph followed by one picture paragraph per page, appended before the canvas
+    /// block. With `at`, the file icon and every page also get a place of their own: the icon
+    /// at that point and the pages stacked below it with a gap of [`PRINTOUT_GAP`].
+    ///
+    /// The engine call `insert.file_printout` makes; it is not a command itself.
+    pub fn insert_file_printout(
+        &mut self,
+        source: &Path,
+        at: Option<Vec2>,
+    ) -> Result<Printed, InsertError> {
+        let page = self
+            .selection
+            .page
+            .clone()
+            .ok_or_else(|| fail("open a page first."))?;
+        let Some(folder) = self.page_folder() else {
+            return Err(fail("open a notebook folder first."));
+        };
+        if self
+            .page_notices
+            .get(&page)
+            .is_some_and(|notice| notice.read_only)
+        {
+            return Err(fail("this page is read-only."));
+        }
+        let Some(text) = self.page_text(&page) else {
+            return Err(fail("this page cannot take files yet."));
+        };
+        let name = source
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let meta = std::fs::metadata(source).map_err(|_| fail("that file could not be found."))?;
+        if !meta.is_file() {
+            return Err(fail("that file could not be found."));
+        }
+        if meta.len() > crate::printout::MAX_PDF_BYTES as u64 {
+            return Err(fail("the PDF is too large (over 64 MB)."));
+        }
+        let bytes = std::fs::read(source).map_err(|_| fail("that file could not be read."))?;
+        if !bytes.starts_with(b"%PDF")
+            && !bytes
+                .get(..1024)
+                .is_some_and(|h| h.windows(4).any(|w| w == b"%PDF"))
+        {
+            return Err(fail("that file is not a PDF."));
+        }
+        let printout =
+            crate::printout::rasterize_pdf(&bytes).map_err(|why| InsertError(format!("{why}.")))?;
+        // Copy the PDF (never linked in place: the printout should travel with the notebook).
+        let pdf = store_attachment_with(&folder, source, u64::MAX)?;
+        let stem = stem_of(&name).to_owned();
+        let mut stored = Vec::new();
+        for (i, shown) in printout.pages.iter().enumerate() {
+            let file_name = format!("{stem} page {}.png", i + 1);
+            let png = store_attachment_bytes(&folder, &file_name, &shown.png)?;
+            stored.push((png, shown));
+        }
+        let shown_end = find_canvas_block(text).map_or(text.len(), |b| b.block.start);
+        let shown_text = text.get(..shown_end).unwrap_or(text);
+        let mut paragraphs = vec![paragraph(AttachKind::File, &pdf)];
+        for (i, (png, shown)) in stored.iter().enumerate() {
+            let alt = link_text(&format!("{stem} page {}", i + 1));
+            let width = (shown.width.round() as u16).clamp(image::MIN_WIDTH, image::MAX_WIDTH);
+            paragraphs.push(format!(
+                "![{alt}]({}){}",
+                png.link,
+                image::width_comment(width)
+            ));
+        }
+        let markdown = paragraphs.join("\n\n");
+        let (offset, mut inserted) = append_paragraph(shown_text, &markdown);
+        if shown_end < text.len() {
+            inserted.push_str(if inserted.contains("\r\n") {
+                "\r\n"
+            } else {
+                "\n"
+            });
+        }
+        let before = self.page_objects(&page).to_vec();
+        let mut tx = Transaction::new(Scope::Page(page.clone()), "Insert file printout").with(
+            Op::ReplaceText {
+                page: page.clone(),
+                at: offset,
+                removed: String::new(),
+                inserted,
+            },
+        );
+        if let Some(start) = at {
+            let slots = object_slots(&notecraft_markdown::parse(shown_text));
+            let mut after = before.clone();
+            let mut y = start.y;
+            let place =
+                |kind: ObjectKind, link: &str, x: f32, y: f32, after: &mut Vec<PlacedObject>| {
+                    let earlier = after
+                        .iter()
+                        .filter(|o| o.kind == kind && o.src == link)
+                        .count();
+                    let in_text = count_of(&slots, kind, link);
+                    let existing_placed = before
+                        .iter()
+                        .filter(|o| o.kind == kind && o.src == link)
+                        .count();
+                    let nth = in_text + earlier.saturating_sub(existing_placed);
+                    let id = super::objects::next_object_id(after, kind);
+                    after.push(PlacedObject {
+                        id,
+                        kind,
+                        src: link.to_owned(),
+                        nth,
+                        pos: super::objects::clamp(Vec2::new(x, y)),
+                    });
+                };
+            place(ObjectKind::File, &pdf.link, start.x, y, &mut after);
+            y += PRINTOUT_FILE_HEIGHT + PRINTOUT_GAP;
+            for (png, shown) in &stored {
+                place(ObjectKind::Picture, &png.link, start.x, y, &mut after);
+                y += shown.height + PRINTOUT_GAP;
+            }
+            tx = tx.with(Op::SetObjects {
+                page: page.clone(),
+                before,
+                after,
+            });
+        }
+        if !self.commit(tx) {
+            return Err(fail("the page could not be changed."));
+        }
+        Ok(Printed {
+            pdf_link: pdf.link,
+            page_links: stored.into_iter().map(|(p, _)| p.link).collect(),
+            pages: printout.pages.len(),
+            total_pages: printout.total_pages,
         })
     }
 

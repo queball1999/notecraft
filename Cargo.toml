@@ -83,6 +83,10 @@ krilla = { version = "0.8.2", default-features = false, features = ["raster-imag
 epaint_default_fonts = "0.36"
 # Reads the PDFs the export tests produce (dev-dependency only). MIT; pure Rust.
 lopdf = { version = "0.47", default-features = false }
+# Notebook zip export (PR 3.8). zip is MIT; pure Rust; only the deflate backend through flate2 (miniz_oxide, already in the tree through krilla) is on, so no C code and no encryption, bzip2, zstd, or xz crates. docs/architecture.md section 15 records the choice.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+# PDF rasterizer for File Printout (PR 3.8). hayro is Apache-2.0 OR MIT, pure Rust, no unsafe, renders on the CPU; docs/architecture.md section 15 records the evaluation.
+hayro = { version = "0.9", default-features = false, features = ["embed-fonts"] }
 # craft-libs: every crate from one pinned commit (docs/craft-libs.md section 5).
 craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "457a078809690994b22debdffb703ff36d3129df" }
 craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "457a078809690994b22debdffb703ff36d3129df" }

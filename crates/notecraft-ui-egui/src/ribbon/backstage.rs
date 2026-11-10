@@ -220,4 +220,51 @@ fn export_page(ui: &mut Ui, t: &crate::themes::ThemeTokens, out: &mut Vec<Clicke
             });
         }
     }
+    export_web_and_zip(ui, t, out);
+}
+
+/// The HTML and zip exports (PR 3.8), below the PDF ones.
+fn export_web_and_zip(ui: &mut Ui, t: &crate::themes::ThemeTokens, out: &mut Vec<Clicked>) {
+    ui.add_space(28.0);
+    ui.label(
+        RichText::new(
+            "Save as one HTML file that opens in any browser. Pictures, ink, shapes, and equations are inside it, and links between pages of a section export jump inside the file.",
+        )
+        .color(t.text),
+    );
+    for (label, scope, hint) in [
+        (
+            "Export Page as HTML",
+            "page",
+            "The page shown now.",
+        ),
+        (
+            "Export Section as HTML",
+            "section",
+            "Every page of the section shown now, with a list of the pages at the top. The file is limited to 64 MB; pictures past that are left out and the page says so.",
+        ),
+    ] {
+        ui.add_space(16.0);
+        ui.label(RichText::new(hint).color(t.text_muted));
+        ui.add_space(6.0);
+        let button = start::framed(label, 14.0, t).min_size(egui::vec2(220.0, 34.0));
+        if ui.add(button).clicked() {
+            out.push(Clicked {
+                command: ids::FILE_EXPORT_HTML,
+                args: serde_json::json!({ "scope": scope }),
+            });
+        }
+    }
+    ui.add_space(28.0);
+    ui.label(
+        RichText::new(
+            "Save the whole notebook folder as a zip file, as it is on disk. The search index is left out; it is rebuilt when the notebook is opened.",
+        )
+        .color(t.text),
+    );
+    ui.add_space(16.0);
+    let button = start::framed("Export Notebook as Zip", 14.0, t).min_size(egui::vec2(220.0, 34.0));
+    if ui.add(button).clicked() {
+        out.push(Clicked::new(ids::FILE_EXPORT_ZIP, &[]));
+    }
 }

@@ -39,7 +39,7 @@ mod replay;
 mod select;
 mod shapes;
 
-pub use attach::{AttachKind, Attached, InlineEdit, InsertError};
+pub use attach::{AttachKind, Attached, InlineEdit, InsertError, Printed, PRINTOUT_GAP};
 pub use export::{parse_page_range, PdfJob, PdfScope, MAX_EXPORT_PAGES};
 pub use print::{PrintDuplex, PrintJob};
 pub use select::Restyle;

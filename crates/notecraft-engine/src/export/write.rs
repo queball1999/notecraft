@@ -24,7 +24,9 @@ use krilla::text::{GlyphId, KrillaGlyph};
 use krilla::Document;
 use notecraft_canvas::paper::{line_positions, RuleKind};
 
-use super::display::{palette, Bitmap, InkShape, Item, Laid, LinkTarget, Rect, Rgb, TextRun};
+use super::display::{
+    palette, Bitmap, InkShape, Item, Laid, LinkTarget, Rect, Rgb, ShapeDraw, TextRun,
+};
 use super::fonts::{FaceSet, Style};
 use super::model::{PdfError, PdfOptions};
 use super::paginate::{Geometry, FOOTER_PT, MARGIN_PT};
@@ -321,6 +323,32 @@ fn draw_item(s: &mut Surface, faces: &FaceSet, images: &mut Images, item: &Item)
     }
 }
 
+fn draw_shape(s: &mut Surface, shape: &ShapeDraw) {
+    for part in &shape.parts {
+        let mut it = part.points.iter();
+        let Some(first) = it.next() else {
+            continue;
+        };
+        let mut b = PathBuilder::new();
+        b.move_to(first.0, first.1);
+        for p in it {
+            b.line_to(p.0, p.1);
+        }
+        if part.closed {
+            b.close();
+        }
+        if let Some(path) = b.finish() {
+            s.set_fill(part.fill.map(|(c, o)| fill(c, o)));
+            s.set_stroke(part.stroke.map(|(c, w, o)| {
+                let mut line = stroke(c, w);
+                line.opacity = NormalizedF32::new(o.clamp(0.0, 1.0)).unwrap_or(NormalizedF32::ONE);
+                line
+            }));
+            s.draw_path(&path);
+        }
+    }
+}
+
 fn draw_ink(s: &mut Surface, shape: &InkShape) {
     let mut b = PathBuilder::new();
     for [a, c, d] in &shape.triangles {
@@ -520,6 +548,11 @@ pub fn write_document(
                 for item in &plan.laid.items {
                     if shows_in(item.bounds(), matches!(item, Item::Text(_)), top, bottom) {
                         draw_item(&mut s, faces, &mut images, item);
+                    }
+                }
+                for shape in &plan.laid.shapes {
+                    if shows_in(shape.bounds, false, top, bottom) {
+                        draw_shape(&mut s, shape);
                     }
                 }
                 for shape in plan.laid.ink.iter().filter(|i| i.highlighter) {

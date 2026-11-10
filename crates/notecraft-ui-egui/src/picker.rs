@@ -19,6 +19,18 @@ pub trait FilePicker: std::fmt::Debug {
     fn save_pdf(&mut self, _title: &str, _file_name: &str) -> Option<String> {
         None
     }
+    /// Where to save an HTML file, named `file_name` to start with.
+    fn save_html(&mut self, _title: &str, _file_name: &str) -> Option<String> {
+        None
+    }
+    /// Where to save a notebook zip, named `file_name` to start with.
+    fn save_zip(&mut self, _title: &str, _file_name: &str) -> Option<String> {
+        None
+    }
+    /// A PDF file to insert as a file printout.
+    fn pick_pdf(&mut self, _title: &str) -> Option<String> {
+        None
+    }
     /// The picture on the clipboard, saved as a temporary PNG file. The shell deletes the
     /// file after the command ran. `None` when the clipboard holds no picture.
     fn clipboard_picture(&mut self) -> Option<String> {
