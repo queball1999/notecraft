@@ -7,6 +7,7 @@
 //! marks the page unsaved (a `.md` page with a placed object is promoted to `.notecraft` on
 //! save, like one with ink).
 
+use notecraft_i18n::t as tr;
 use notecraft_core::Vec2;
 use notecraft_markdown::objects::{count_of, object_slots};
 use notecraft_model::object::{MAX_COORD, MAX_OBJECTS};
@@ -98,12 +99,12 @@ impl Session {
             .selection
             .page
             .clone()
-            .ok_or_else(|| fail("open a page first."))?;
+            .ok_or_else(|| fail(&tr("insert-open-a-page-first")))?;
         if self.page_notices.get(&page).is_some_and(|n| n.read_only) {
-            return Err(fail("this page is read-only."));
+            return Err(fail(&tr("insert-this-page-is-read-only")));
         }
         let Some(text) = self.page_text(&page) else {
-            return Err(fail("this page cannot be changed yet."));
+            return Err(fail(&tr("insert-this-page-cannot-be-changed-yet")));
         };
         let shown_end = find_canvas_block(text).map_or(text.len(), |b| b.block.start);
         let slots = object_slots(&notecraft_markdown::parse(
@@ -122,7 +123,7 @@ impl Session {
             Some(existing) => existing.pos = pos,
             None => {
                 if after.iter().filter(|o| o.kind == kind).count() >= MAX_OBJECTS {
-                    return Err(fail("this page has too many pictures or files placed."));
+                    return Err(fail(&tr("insert-this-page-has-too-many-pictures")));
                 }
                 after.push(PlacedObject {
                     id: next_object_id(&before, kind),
@@ -146,7 +147,7 @@ impl Session {
             after,
         };
         if !self.commit(Transaction::new(Scope::Page(page), label).with(op)) {
-            return Err(fail("the page could not be changed."));
+            return Err(fail(&tr("insert-the-page-could-not-be-changed")));
         }
         Ok(())
     }

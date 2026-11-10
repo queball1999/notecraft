@@ -5,6 +5,7 @@
 //! it has not read yet is read from its file, the way opening it would. Pages with no file
 //! (the sample notebooks) export their text alone.
 
+use notecraft_i18n::{t as tr, t_args as tr_args};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -165,15 +166,18 @@ impl PictureSource for PdfJob {
 /// number must be in 1 to `count`. An error is a short plain reason.
 pub fn parse_page_range(text: &str, count: usize) -> Result<Vec<usize>, String> {
     if text.len() > 200 {
-        return Err("The page range is too long.".to_owned());
+        return Err(tr("range-too-long"));
     }
     let number = |part: &str| -> Result<usize, String> {
         let n: usize = part
             .trim()
             .parse()
-            .map_err(|_| format!("\"{}\" is not a page number.", part.trim()))?;
+            .map_err(|_| tr_args("range-not-a-number", &[("part", part.trim().into())]))?;
         if n == 0 || n > count {
-            return Err(format!("Page {n} is not in this section (1 to {count})."));
+            return Err(tr_args(
+                "range-out-of-section",
+                &[("page", n.into()), ("count", count.into())],
+            ));
         }
         Ok(n)
     };
@@ -196,7 +200,7 @@ pub fn parse_page_range(text: &str, count: usize) -> Result<Vec<usize>, String> 
                     number(b)?
                 };
                 if first > last {
-                    return Err(format!("\"{piece}\" runs backwards."));
+                    return Err(tr_args("range-backwards", &[("piece", piece.into())]));
                 }
                 (first, last)
             }
@@ -204,7 +208,7 @@ pub fn parse_page_range(text: &str, count: usize) -> Result<Vec<usize>, String> 
         picked.extend((first..=last).map(|n| n - 1));
     }
     if picked.is_empty() {
-        return Err("Type the pages to print, for example 1-3, 5.".to_owned());
+        return Err(tr("range-empty"));
     }
     Ok(picked.into_iter().collect())
 }
@@ -271,7 +275,7 @@ impl Session {
     ) -> Result<PdfJob, String> {
         let notebook = self
             .current_notebook()
-            .ok_or_else(|| "There is no notebook open.".to_owned())?;
+            .ok_or_else(|| tr("export-no-notebook"))?;
         let section = self.current_section();
         let refs: Vec<&PageRef> = match scope {
             PdfScope::Page => self.current_page().into_iter().collect(),
@@ -282,8 +286,8 @@ impl Session {
         };
         if refs.is_empty() {
             return Err(match scope {
-                PdfScope::Page => "There is no page to export.".to_owned(),
-                PdfScope::Section => "This section has no pages to export.".to_owned(),
+                PdfScope::Page => tr("export-no-page"),
+                PdfScope::Section => tr("export-no-pages-in-section"),
             });
         }
         let title = match scope {

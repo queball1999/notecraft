@@ -384,7 +384,10 @@ impl Session {
             }
             Err(err) => {
                 tracing::warn!(page = %page_id, "cannot convert page: {err}");
-                let reason = format!("Could not convert this page to markdown: {err}");
+                let reason = notecraft_i18n::t_args(
+                    "notice-convert-markdown-failed",
+                    &[("error", err.to_string().into())],
+                );
                 let text = match self.page_notices.remove(&page_id) {
                     Some(old) => format!("{} {reason}", old.text),
                     None => reason.clone(),

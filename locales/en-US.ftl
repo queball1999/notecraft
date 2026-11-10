@@ -1387,3 +1387,93 @@ history-size-mb = { $size } MB
 insert-table-range = 1 to { $max }
 insert-table-columns = Number of columns:
 insert-table-rows = Number of rows:
+
+## Engine: errors shown to the user when an edit or insert fails
+edit-that-notebook-is-not-open = that notebook is not open
+edit-a-single-page-opened-on-its = a single page opened on its own has no sections; open its notebook folder to organize pages
+edit-this-is-a-sample-notebook-open = this is a sample notebook; open or create a notebook folder first
+edit-nothing-with-that-id-is-open = nothing with that id is open
+edit-the-change-could-not-be-made = the change could not be made; nothing was changed
+edit-no-page-with-that-id = no page with that id
+edit-no-section-with-that-id = no section with that id
+edit-the-page-could-not-be-moved = the page could not be moved there
+edit-a-page-cannot-move-to-another = a page cannot move to another notebook
+edit-the-page-has-no-subpages = the page has no subpages
+edit-a-section-cannot-hold-sections = a section cannot hold sections
+edit-no-section-group-with-that-id = no section group with that id
+edit-section-groups-can-be-nested-8 = section groups can be nested 8 levels deep at most
+edit-a-section-group-cannot-move-into = a section group cannot move into itself
+edit-a-notebook-name-is-1-to = a notebook name is 1 to 256 characters with no control characters
+edit-the-notebook-could-not-be-closed = the notebook could not be closed
+edit-that-path-is-not-a-folder = that path is not a folder
+edit-that-template-is-not-available = that template is not available
+edit-templates-cannot-be-saved-there-is = templates cannot be saved: there is no settings folder
+edit-no-page-is-shown = no page is shown
+edit-give-the-template-a-name = give the template a name
+edit-this-page-cannot-be-saved-as = this page cannot be saved as a template now
+edit-this-page-is-too-large-to = this page is too large to be a template
+edit-only-your-own-templates-can-be = only your own templates can be deleted
+edit-a-default-template-is-set-on = a default template is set on a section, not a section group
+edit-the-default-template-could-not-be = the default template could not be set; nothing was changed
+edit-no-notebook-is-shown = no notebook is shown
+edit-a-page-opened-on-its-own = a page opened on its own has no Recycle Bin
+edit-this-is-a-sample-notebook-it = this is a sample notebook; it has no Recycle Bin
+edit-that-item-is-not-in-the = that item is not in the Recycle Bin any more
+edit-the-item-could-not-be-restored = the item could not be restored; nothing was changed
+edit-create-a-section-first-then-restore = create a section first, then restore the page there
+insert-open-a-page-first = open a page first.
+insert-this-page-is-read-only = this page is read-only.
+insert-this-page-cannot-be-changed-yet = this page cannot be changed yet.
+insert-this-page-has-too-many-pictures = this page has too many pictures or files placed.
+insert-the-page-could-not-be-changed = the page could not be changed.
+insert-open-a-notebook-folder-first = open a notebook folder first.
+insert-this-page-cannot-take-pictures-or = this page cannot take pictures or files yet.
+insert-pictures-must-be-png-jpeg-webp = pictures must be PNG, JPEG, WebP, or SVG files.
+insert-this-page-cannot-take-files-yet = this page cannot take files yet.
+insert-that-file-could-not-be-found = that file could not be found.
+insert-the-pdf-is-too-large-over = the PDF is too large (over 64 MB).
+insert-that-file-could-not-be-read = that file could not be read.
+insert-that-file-is-not-a-pdf = that file is not a PDF.
+insert-that-picture-is-not-on-the = that picture is not on the page.
+
+## Engine and storage: notices, toasts, and print range errors
+notice-not-utf8 = This page is not saved as UTF-8 text, so NoteCraft opened it read-only.
+notice-cut-short = The page is very large and was cut short.
+notice-cut-short-not-utf8 = The page is very large and was cut short. This page is not saved as UTF-8 text, so NoteCraft opened it read-only.
+notice-convert-failed = { $notice } It could not be converted: { $reason }.
+notice-canvas-unparseable = The ink and layout data in this page could not be read. The page is shown as text and left as it is on disk.
+notice-canvas-too-large = The ink and layout data in this page is too large to open. The page is shown as text and left as it is on disk.
+notice-canvas-newer-format = This page was saved by a newer version of NoteCraft (format { $format }). It is shown read-only.
+notice-canvas-too-many-strokes = This page has { $count } ink strokes; only the first { $max } are drawn. The rest are kept in the file, and the page is read-only.
+notice-file-gone = This page's file was moved or deleted outside NoteCraft.
+notice-convert-markdown-failed = Could not convert this page to markdown: { $error }
+toast-links-update = { $failed ->
+    [yes] Links were not updated because a page changed.
+   *[no] { $links ->
+        [0] { "" }
+        [one] Updated { $links } link on { $pages ->
+            [one] { $pages } page.
+           *[other] { $pages } pages.
+        }
+       *[other] Updated { $links } links on { $pages ->
+            [one] { $pages } page.
+           *[other] { $pages } pages.
+        }
+    }
+}{ $skipped ->
+    [0] { "" }
+    [one] { " " }{ $skipped } page with links could not be changed (read-only or in conflict).
+   *[other] { " " }{ $skipped } pages with links could not be changed (read-only or in conflict).
+}{ $unfixable ->
+    [0] { "" }
+    [one] { " " }{ $unfixable } link could not be updated.
+   *[other] { " " }{ $unfixable } links could not be updated.
+}
+range-too-long = The page range is too long.
+range-not-a-number = "{ $part }" is not a page number.
+range-out-of-section = Page { $page } is not in this section (1 to { $count }).
+range-backwards = "{ $piece }" runs backwards.
+range-empty = Type the pages to print, for example 1-3, 5.
+export-no-notebook = There is no notebook open.
+export-no-page = There is no page to export.
+export-no-pages-in-section = This section has no pages to export.

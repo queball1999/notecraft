@@ -2,11 +2,12 @@
 //! `page.convert_encoding` rewrites them as UTF-8 after keeping a backup of the original bytes
 //! (docs/markdown.md section 1).
 
+use notecraft_i18n::t_args as tr_args;
 use std::path::{Path, PathBuf};
 
 use notecraft_storage::{
     decode_page_bytes, keep_original_bytes, read_page_bytes, write_page_text, PageEncoding,
-    NOT_UTF8_NOTICE,
+    not_utf8_notice,
 };
 
 use super::saving::{hash_text, Resolved};
@@ -63,7 +64,10 @@ impl Session {
                 self.page_notices.insert(
                     page_id,
                     PageNotice {
-                        text: format!("{NOT_UTF8_NOTICE} It could not be converted: {reason}."),
+                        text: tr_args(
+                            "notice-convert-failed",
+                            &[("notice", not_utf8_notice().into()), ("reason", reason.as_str().into())],
+                        ),
                         read_only: true,
                     },
                 );

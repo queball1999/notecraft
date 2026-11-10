@@ -44,7 +44,7 @@ pub use ink::{
     ToolKind, MAX_PEN_POINTS, MAX_PEN_TOOLS, MIN_PEN_POINTS,
 };
 pub use notecraft_core::InkTexture;
-pub use notecraft_storage::{PageEncoding, RecoveryEntry, NOT_UTF8_NOTICE};
+pub use notecraft_storage::{not_utf8_notice, PageEncoding, RecoveryEntry};
 pub use panes::{Pane, RecycleState, TemplatesState, VersionsState};
 pub use quick_access::QuickAccess;
 pub use search::{
