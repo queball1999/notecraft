@@ -109,6 +109,8 @@ pub struct Look<'a> {
     pub shape: Option<&'static str>,
     /// The ruler is shown (the Ruler button is raised).
     pub ruler: bool,
+    /// Draw with Touch is on (its button is raised).
+    pub draw_with_touch: bool,
     /// Ink to Shape is on (its button is raised).
     pub ink_to_shape: bool,
     /// An Ink Replay is running (its button is raised).

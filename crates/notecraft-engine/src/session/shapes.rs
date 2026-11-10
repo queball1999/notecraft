@@ -22,6 +22,14 @@ impl Session {
         }
     }
 
+    /// Turn Draw with Touch on or off without a command (restoring the saved setting).
+    pub fn set_draw_with_touch(&mut self, on: bool) {
+        if self.ink.draw_with_touch != on {
+            self.ink.draw_with_touch = on;
+            self.mark_changed();
+        }
+    }
+
     /// The shapes of the page shown now, if it has any.
     pub fn current_shapes(&self) -> Option<&ShapeLayer> {
         self.ink.shape_layer(self.selection.page.as_deref()?)

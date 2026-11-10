@@ -29,6 +29,7 @@ mod spell_ui;
 mod tag_view;
 mod textures;
 mod title;
+mod touch_ui;
 mod widget;
 
 use notecraft_canvas::viewport::{self, Viewport};
@@ -95,6 +96,8 @@ pub struct CanvasUi {
     spell: spell_ui::SpellUi,
     /// The stroke being drawn and the stroke mesh cache.
     ink: ink::InkUi,
+    /// Touch gestures and palm rejection (PR 3.10).
+    touch: touch_ui::TouchUi,
     /// Textures of the pictures on the page shown.
     pictures: pictures::PictureCache,
     /// Shapes being drawn or edited.
@@ -126,6 +129,7 @@ impl Default for CanvasUi {
             edit: editing::EditUi::default(),
             spell: spell_ui::SpellUi::default(),
             ink: ink::InkUi::default(),
+            touch: touch_ui::TouchUi::default(),
             pictures: pictures::PictureCache::default(),
             shapes: shape_ui::ShapeUi::default(),
             ruler: ruler_ui::RulerUi::default(),

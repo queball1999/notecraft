@@ -331,6 +331,9 @@ pub struct InkState {
     /// Ink to Shape is on: a finished pen stroke the recognizer is sure of becomes a shape
     /// (PR 3.2).
     pub(crate) ink_to_shape: bool,
+    /// Draw with Touch (PR 3.10): one finger draws with the current tool. Off, one finger pans
+    /// the page. A setting, not a page change.
+    pub(crate) draw_with_touch: bool,
     /// The Ink Replay in progress, a view aid that is never saved (PR 3.2).
     pub(crate) replay: Option<Replay>,
     /// The objects chosen with the lasso, a rectangle, or a click (PR 3.3).
@@ -355,6 +358,7 @@ impl Default for InkState {
             ruler: Ruler::default(),
             ruler_visible: false,
             ink_to_shape: false,
+            draw_with_touch: false,
             replay: None,
             objects: ObjectSelection::default(),
         }
@@ -467,6 +471,11 @@ impl InkState {
     /// Whether Ink to Shape is on.
     pub fn ink_to_shape(&self) -> bool {
         self.ink_to_shape
+    }
+
+    /// Whether one finger draws (Draw with Touch) rather than pans.
+    pub fn draw_with_touch(&self) -> bool {
+        self.draw_with_touch
     }
 
     /// The ruler, and whether it is shown.

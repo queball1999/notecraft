@@ -379,6 +379,16 @@ impl AppShell {
         self.session.default_rule_lines().id()
     }
 
+    /// Restore Draw > Draw with Touch from the saved settings.
+    pub fn set_draw_with_touch(&mut self, on: bool) {
+        self.session.set_draw_with_touch(on);
+    }
+
+    /// Whether Draw with Touch is on, for saving.
+    pub fn draw_with_touch(&self) -> bool {
+        self.session.ink().draw_with_touch()
+    }
+
     /// Restore Draw > Ink to Shape from the saved settings.
     pub fn set_ink_to_shape(&mut self, on: bool) {
         self.session.set_ink_to_shape(on);
@@ -1147,6 +1157,7 @@ impl AppShell {
             shape: (self.session.ink().tool() == notecraft_engine::DrawTool::Shape)
                 .then(|| self.session.ink().shape_kind().id()),
             ruler: self.session.ink().ruler().1,
+            draw_with_touch: self.session.ink().draw_with_touch(),
             ink_to_shape: self.session.ink().ink_to_shape(),
             replay: self.session.replay().is_some(),
             lasso: self.session.ink().tool() == notecraft_engine::DrawTool::Lasso,
