@@ -5,6 +5,7 @@
 //! clicking the tool in use opens its menu: a preview of the stroke, Thickness, Recent Colors,
 //! Colors, More Colors, Eyedropper, and Delete Tool.
 
+use crate::i18n::{tr, tr_args};
 use craft_ui::buttons::IconButton;
 use egui::{
     Color32, CornerRadius, Id, Popup, PopupCloseBehavior, Response, Sense, SetOpenCommand, Shape,
@@ -33,22 +34,22 @@ const COLUMNS: usize = 4;
 
 /// The pen colors, four to a row: warm hues, cool hues, greens, then grays. Original values.
 pub const PEN_COLORS: [(&str, u32); 16] = [
-    ("Olive Brown", 0x7A5B14),
-    ("Burnt Orange", 0xE36C09),
-    ("Hot Pink", 0xE5185D),
-    ("Red", 0xE81123),
-    ("Lavender", 0x9B7FD1),
-    ("Violet", 0xB146C2),
-    ("Pink", 0xF06AAE),
-    ("Light Blue", 0x3AA7E8),
-    ("Teal Blue", 0x0A7EA4),
-    ("Dark Teal", 0x00706A),
-    ("Green", 0x3DAE49),
-    ("Dark Green", 0x107C41),
-    ("White", 0xFFFFFF),
-    ("Light Gray", 0xBDBDBD),
-    ("Gray", 0x7A7A7A),
-    ("Black", 0x000000),
+    ("ink-color-olive-brown", 0x7A5B14),
+    ("ink-color-burnt-orange", 0xE36C09),
+    ("ink-color-hot-pink", 0xE5185D),
+    ("ink-color-red", 0xE81123),
+    ("ink-color-lavender", 0x9B7FD1),
+    ("ink-color-violet", 0xB146C2),
+    ("ink-color-pink", 0xF06AAE),
+    ("ink-color-light-blue", 0x3AA7E8),
+    ("ink-color-teal-blue", 0x0A7EA4),
+    ("ink-color-dark-teal", 0x00706A),
+    ("ink-color-green", 0x3DAE49),
+    ("ink-color-dark-green", 0x107C41),
+    ("ink-color-white", 0xFFFFFF),
+    ("ink-color-light-gray", 0xBDBDBD),
+    ("ink-color-gray", 0x7A7A7A),
+    ("ink-color-black", 0x000000),
 ];
 
 /// Thickness choices in points for a pen and for a highlighter.
@@ -56,7 +57,12 @@ pub const PEN_SIZES: [f32; 6] = [0.5, 1.0, 2.0, 3.5, 5.0, 8.0];
 pub const HIGHLIGHTER_SIZES: [f32; 6] = [4.0, 6.0, 8.0, 12.0, 16.0, 24.0];
 
 /// A name for a color: the palette's own, or the nearest basic hue.
-pub fn color_name(rgb: u32) -> &'static str {
+pub fn color_name(rgb: u32) -> String {
+    tr(color_name_id(rgb))
+}
+
+/// The message id of [`color_name`].
+fn color_name_id(rgb: u32) -> &'static str {
     if let Some((name, _)) = PEN_COLORS.iter().find(|(_, value)| *value == rgb) {
         return name;
     }
@@ -67,39 +73,62 @@ pub fn color_name(rgb: u32) -> &'static str {
         f32::from(b) / 255.0,
     ]);
     if v < 0.25 {
-        return "Black";
+        return "ink-color-black";
     }
     if s < 0.15 {
-        return if v > 0.85 { "White" } else { "Gray" };
+        return if v > 0.85 {
+            "ink-color-white"
+        } else {
+            "ink-color-gray"
+        };
     }
     let degrees = h * 360.0;
     match degrees {
-        d if !(15.0..345.0).contains(&d) => "Red",
-        d if d < 40.0 => "Orange",
-        d if d < 70.0 => "Yellow",
-        d if d < 160.0 => "Green",
-        d if d < 200.0 => "Turquoise",
-        d if d < 255.0 => "Blue",
-        d if d < 290.0 => "Purple",
-        _ => "Pink",
+        d if !(15.0..345.0).contains(&d) => "ink-color-red",
+        d if d < 40.0 => "ink-color-orange",
+        d if d < 70.0 => "ink-color-yellow",
+        d if d < 160.0 => "ink-color-green",
+        d if d < 200.0 => "ink-color-turquoise",
+        d if d < 255.0 => "ink-color-blue",
+        d if d < 290.0 => "ink-color-purple",
+        _ => "ink-color-pink",
     }
+}
+
+/// The name of a pen texture other than the plain pen and the pencil.
+pub fn texture_name(texture: InkTexture) -> String {
+    tr(match texture {
+        InkTexture::Plain => "ink-texture-plain",
+        InkTexture::Pencil => "ink-texture-pencil",
+        InkTexture::Rainbow => "ink-texture-rainbow",
+        InkTexture::Galaxy => "ink-texture-galaxy",
+        InkTexture::Lava => "ink-texture-lava",
+        InkTexture::Ocean => "ink-texture-ocean",
+        InkTexture::Gold => "ink-texture-gold",
+        InkTexture::Silver => "ink-texture-silver",
+        InkTexture::Bronze => "ink-texture-bronze",
+        InkTexture::RoseGold => "ink-texture-rose-gold",
+    })
 }
 
 /// The name of a tool, for its tooltip and its screen reader name: "Red Pen".
 pub fn tool_label(view: ToolView) -> String {
     let [r, g, b, _] = view.color;
     let rgb = u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b);
-    let kind = if view.highlighter {
-        "Highlighter"
-    } else {
-        "Pen"
-    };
-    match view.texture {
-        InkTexture::Plain => format!("{} {kind}", color_name(rgb)),
+    let color = color_name(rgb);
+    let id = match view.texture {
+        InkTexture::Plain if view.highlighter => "ribbon-tool-highlighter",
+        InkTexture::Plain => "ribbon-tool-pen",
         // The pencil is named by its color; the other textures are named for their look.
-        InkTexture::Pencil => format!("{} Pencil", color_name(rgb)),
-        texture => format!("{} Pen", texture.name()),
-    }
+        InkTexture::Pencil => "ribbon-tool-pencil",
+        _ => {
+            return tr_args(
+                "ribbon-tool-textured",
+                &[("texture", texture_name(view.texture).into())],
+            )
+        }
+    };
+    tr_args(id, &[("color", color.into())])
 }
 
 /// The next thickness up or down from `width` in points: a quarter point at the thin end, a
@@ -246,7 +275,7 @@ fn tool_button(
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
         .show(|ui| menu(ui, index, view, look, out));
     let tip = if selected {
-        format!("{label}\nClick again for thickness and color")
+        tr_args("ribbon-tool-click-again", &[("label", label.into())])
     } else {
         label
     };
@@ -259,13 +288,13 @@ fn menu(ui: &mut Ui, index: usize, view: ToolView, look: Look<'_>, out: &mut Vec
     ui.set_min_width(MENU_WIDTH);
     ui.spacing_mut().item_spacing = egui::vec2(GAP, GAP);
     stroke_preview(ui, view, look);
-    menus::heading(ui, "Thickness");
+    menus::heading(ui, &tr("ribbon-tool-thickness"));
     thickness_row(ui, view, look, out);
 
     // A pen with a look of its own (not the pencil) has no color to pick: its menu is the
     // preview, the thickness, and Delete Tool.
     if !view.texture.uses_color() {
-        menus::heading(ui, view.texture.name());
+        menus::heading(ui, &texture_name(view.texture));
         ui.separator();
         delete_row(ui, index, look, out);
         return;
@@ -277,7 +306,7 @@ fn menu(ui: &mut Ui, index: usize, view: ToolView, look: Look<'_>, out: &mut Vec
         .take(COLUMNS * 2)
         .collect();
     if !recent.is_empty() {
-        menus::heading(ui, "Recent Colors");
+        menus::heading(ui, &tr("ribbon-colors-recent"));
         let mut picked = None;
         ui.horizontal_wrapped(|ui| {
             for rgba in &recent {
@@ -294,14 +323,14 @@ fn menu(ui: &mut Ui, index: usize, view: ToolView, look: Look<'_>, out: &mut Vec
         }
     }
 
-    menus::heading(ui, "Colors");
+    menus::heading(ui, &tr("ribbon-tool-colors"));
     let mut picked = None;
     for chunk in PEN_COLORS.chunks(COLUMNS) {
         ui.horizontal(|ui| {
             for (name, rgb) in chunk {
                 let rgba = [(rgb >> 16) as u8, (rgb >> 8) as u8, *rgb as u8, u8::MAX];
                 let current = rgb_of(view.color) == *rgb;
-                if swatch(ui, hex(*rgb), name, current, look).clicked() {
+                if swatch(ui, hex(*rgb), &tr(name), current, look).clicked() {
                     picked = Some(rgba);
                 }
             }
@@ -314,12 +343,12 @@ fn menu(ui: &mut Ui, index: usize, view: ToolView, look: Look<'_>, out: &mut Vec
     }
 
     ui.separator();
-    if menus::row(ui, "More Colors...", Preview::None, look).clicked() {
+    if menus::row(ui, &tr("ribbon-colors-more"), Preview::None, look).clicked() {
         menus::open_colors_dialog(&ctx, ids::DRAW_COLOR, "color", view.color);
         ui.close();
     }
-    if menus::row(ui, "Eyedropper", Preview::None, look)
-        .on_hover_text("Click ink on the page to take its color")
+    if menus::row(ui, &tr("ribbon-tool-eyedropper"), Preview::None, look)
+        .on_hover_text(tr("ribbon-tool-eyedropper-tip"))
         .clicked()
     {
         set_eyedropper(&ctx, true);
@@ -330,7 +359,7 @@ fn menu(ui: &mut Ui, index: usize, view: ToolView, look: Look<'_>, out: &mut Vec
 
 /// The Delete Tool row of a tool's menu.
 fn delete_row(ui: &mut Ui, index: usize, look: Look<'_>, out: &mut Vec<Clicked>) {
-    if menus::row(ui, "Delete Tool", Preview::None, look).clicked() {
+    if menus::row(ui, &tr("ribbon-tool-delete"), Preview::None, look).clicked() {
         out.push(Clicked {
             command: ids::DRAW_TOOL_DELETE,
             args: object(&[("index", Value::from(index))]),
@@ -349,7 +378,9 @@ fn pick_color(ctx: &egui::Context, rgba: [u8; 4], out: &mut Vec<Clicked>) {
 fn stroke_preview(ui: &mut Ui, view: ToolView, look: Look<'_>) {
     let tokens = look.tokens;
     let (rect, response) = ui.allocate_exact_size(egui::vec2(MENU_WIDTH, 40.0), Sense::hover());
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, "Stroke preview"));
+    response.widget_info(|| {
+        WidgetInfo::labeled(WidgetType::Label, true, tr("ribbon-tool-stroke-preview"))
+    });
     let painter = ui.painter_at(rect);
     painter.rect_filled(
         rect,
@@ -406,7 +437,7 @@ fn thickness_row(ui: &mut Ui, view: ToolView, look: Look<'_>, out: &mut Vec<Clic
     };
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
-        if step_button(ui, "Thinner", false, look).clicked() {
+        if step_button(ui, &tr("ribbon-tool-thinner"), false, look).clicked() {
             set(step_width(view.width_pt, false), out);
         }
         for &width in sizes {
@@ -415,7 +446,7 @@ fn thickness_row(ui: &mut Ui, view: ToolView, look: Look<'_>, out: &mut Vec<Clic
                 set(width, out);
             }
         }
-        if step_button(ui, "Thicker", true, look).clicked() {
+        if step_button(ui, &tr("ribbon-tool-thicker"), true, look).clicked() {
             set(step_width(view.width_pt, true), out);
         }
     });
@@ -444,7 +475,7 @@ fn step_button(ui: &mut Ui, label: &str, plus: bool, look: Look<'_>) -> Response
 fn size_dot(ui: &mut Ui, width: f32, widest: f32, current: bool, look: Look<'_>) -> Response {
     let t = look.tokens;
     let (rect, response) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), Sense::click());
-    let name = format!("{width} pt");
+    let name = tr_args("ribbon-tool-size-pt", &[("width", width.into())]);
     response.widget_info(|| WidgetInfo::selected(WidgetType::RadioButton, true, current, &name));
     if response.hovered() || response.has_focus() {
         ui.painter()

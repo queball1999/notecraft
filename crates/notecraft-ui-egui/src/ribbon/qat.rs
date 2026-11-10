@@ -3,6 +3,7 @@
 //! a button on the toolbar to remove it; right-click a ribbon button to add it
 //! (`qat.add`, `qat.remove`, `qat.reset`). The list lives in the session and the app settings.
 
+use crate::i18n::tr;
 use egui::{Align2, FontId, Popup, PopupCloseBehavior, Rect, Sense, SetOpenCommand, Stroke, Ui};
 use notecraft_engine::cmd::{ids, CommandId, Map, Value};
 use notecraft_engine::quick_access::CHOICES;
@@ -80,8 +81,13 @@ pub(super) fn show(ui: &mut Ui, strip: Rect, look: Look<'_>) -> Vec<Clicked> {
         let on = enabled(command, look);
         let id = ui.id().with(("qat", command.as_str()));
         let response = ui.interact(rect, id, if on { Sense::click() } else { Sense::hover() });
-        response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, on, spec.label));
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(
+                egui::WidgetType::Button,
+                on,
+                crate::i18n::command_label(spec),
+            )
+        });
         let color = if on { text } else { text.gamma_multiply(0.4) };
         if on && (response.hovered() || response.has_focus()) {
             ui.painter()
@@ -106,7 +112,7 @@ pub(super) fn show(ui: &mut Ui, strip: Rect, look: Look<'_>) -> Vec<Clicked> {
                 },
             ),
             None => {
-                let letter: String = spec.label.chars().take(1).collect();
+                let letter: String = crate::i18n::command_label(spec).chars().take(1).collect();
                 ui.painter().text(
                     rect.center(),
                     Align2::CENTER_CENTER,
@@ -116,7 +122,11 @@ pub(super) fn show(ui: &mut Ui, strip: Rect, look: Look<'_>) -> Vec<Clicked> {
                 );
             }
         }
-        let mut tip = format!("{}\n{}", spec.label, spec.description);
+        let mut tip = format!(
+            "{}\n{}",
+            crate::i18n::command_label(spec),
+            crate::i18n::command_description(spec)
+        );
         if let Some(shortcut) = spec.default_shortcut {
             tip.push_str(&format!(" ({shortcut})"));
         }
@@ -128,7 +138,7 @@ pub(super) fn show(ui: &mut Ui, strip: Rect, look: Look<'_>) -> Vec<Clicked> {
             });
         }
         response.context_menu(|ui| {
-            if ui.button("Remove from Quick Access Toolbar").clicked() {
+            if ui.button(tr("ribbon-qat-remove")).clicked() {
                 out.push(qat_click(ids::QAT_REMOVE, command));
                 ui.close();
             }
@@ -141,11 +151,7 @@ pub(super) fn show(ui: &mut Ui, strip: Rect, look: Look<'_>) -> Vec<Clicked> {
     );
     let response = ui.interact(rect, ui.id().with("qat_customize"), Sense::click());
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(
-            egui::WidgetType::Button,
-            true,
-            "Customize Quick Access Toolbar",
-        )
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, tr("ribbon-qat-customize"))
     });
     if response.hovered() || response.has_focus() {
         ui.painter()
@@ -161,7 +167,7 @@ pub(super) fn show(ui: &mut Ui, strip: Rect, look: Look<'_>) -> Vec<Clicked> {
         Stroke::new(1.3, text),
     ));
     let toggle = response.clicked().then_some(SetOpenCommand::Toggle);
-    let response = response.on_hover_text("Customize Quick Access Toolbar");
+    let response = response.on_hover_text(tr("ribbon-qat-customize"));
     Popup::menu(&response)
         .open_memory(toggle)
         .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
@@ -173,19 +179,26 @@ pub(super) fn show(ui: &mut Ui, strip: Rect, look: Look<'_>) -> Vec<Clicked> {
 /// (a click adds or removes it), and a way back to the defaults.
 fn customize(ui: &mut Ui, look: Look<'_>, out: &mut Vec<Clicked>) {
     ui.spacing_mut().item_spacing.y = 1.0;
-    menus::heading(ui, "Customize Quick Access Toolbar");
+    menus::heading(ui, &tr("ribbon-qat-customize"));
     for command in CHOICES {
         let Some(spec) = look.registry.get(command) else {
             continue;
         };
         let on = look.quick_access.iter().any(|have| have == command);
-        if menus::choice(ui, spec.label, on, look).clicked() {
+        if menus::choice(ui, &crate::i18n::command_label(spec), on, look).clicked() {
             let id = if on { ids::QAT_REMOVE } else { ids::QAT_ADD };
             out.push(qat_click(id, command));
         }
     }
     ui.separator();
-    if menus::row(ui, "Reset to Default", super::spec::Preview::None, look).clicked() {
+    if menus::row(
+        ui,
+        &tr("ribbon-qat-reset"),
+        super::spec::Preview::None,
+        look,
+    )
+    .clicked()
+    {
         out.push(Clicked {
             command: ids::QAT_RESET,
             args: Value::Null,

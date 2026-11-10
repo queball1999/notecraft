@@ -6,6 +6,7 @@ use super::Session;
 use crate::link_rename::{plan, PageSource, PlanPage, RewritePlan, SkipReason};
 use crate::links::page_path;
 use crate::undo::{FsOp, Op, Scope, Transaction};
+use notecraft_i18n::t_args as tr_args;
 
 /// What the last structure step did to page links.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -22,36 +23,22 @@ pub struct LinkUpdateReport {
     pub failed: bool,
 }
 
-fn plural(count: usize, one: &str, many: &str) -> String {
-    format!("{count} {}", if count == 1 { one } else { many })
-}
-
 impl LinkUpdateReport {
     /// A sentence for a toast, or `None` when there is nothing to tell.
     pub fn message(&self) -> Option<String> {
-        let mut parts = Vec::new();
-        if self.failed {
-            parts.push("Links were not updated because a page changed.".to_owned());
-        } else if self.links > 0 {
-            parts.push(format!(
-                "Updated {} on {}.",
-                plural(self.links, "link", "links"),
-                plural(self.pages, "page", "pages")
-            ));
+        if !self.failed && self.links == 0 && self.skipped.is_empty() && self.unfixable == 0 {
+            return None;
         }
-        if !self.skipped.is_empty() {
-            parts.push(format!(
-                "{} with links could not be changed (read-only or in conflict).",
-                plural(self.skipped.len(), "page", "pages")
-            ));
-        }
-        if self.unfixable > 0 {
-            parts.push(format!(
-                "{} could not be updated.",
-                plural(self.unfixable, "link", "links")
-            ));
-        }
-        (!parts.is_empty()).then(|| parts.join(" "))
+        Some(tr_args(
+            "toast-links-update",
+            &[
+                ("failed", (if self.failed { "yes" } else { "no" }).into()),
+                ("links", self.links.into()),
+                ("pages", self.pages.into()),
+                ("skipped", self.skipped.len().into()),
+                ("unfixable", self.unfixable.into()),
+            ],
+        ))
     }
 }
 

@@ -31,6 +31,7 @@ pub mod font_list;
 mod history_panes;
 #[cfg(test)]
 mod history_tests;
+mod i18n;
 pub mod icons;
 mod insert_table;
 #[cfg(test)]
@@ -41,6 +42,8 @@ pub mod picker;
 mod print_dialog;
 #[cfg(test)]
 mod print_tests;
+#[cfg(test)]
+mod pseudo_tests;
 #[cfg(test)]
 mod qat_tests;
 pub mod replay_bar;
@@ -71,7 +74,7 @@ mod window_tests;
 mod windows;
 
 pub use about::AppInfo;
-pub use app_shell::{AppShell, REGIONS};
+pub use app_shell::{regions, AppShell};
 pub use picker::{FilePicker, NoPicker};
 pub use print_dialog::{NoPrintHost, PrintHost};
 pub use toast::Toasts;

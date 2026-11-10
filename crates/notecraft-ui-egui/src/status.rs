@@ -1,6 +1,7 @@
 //! The status bar under the page: which page of the section is shown, and the zoom, which
 //! opens a zoom menu when clicked. The save state (Saved or Unsaved changes) sits beside it (PR 1.7).
 
+use crate::i18n::{tr, tr_args};
 use egui::{Align, Layout, RichText, Ui};
 use notecraft_engine::cmd::{ids, CommandId, Value};
 use notecraft_engine::Session;
@@ -11,10 +12,10 @@ use crate::themes::ThemeTokens;
 
 /// The zoom menu's step entries, above the fixed levels.
 const ZOOM_STEPS: [(&str, CommandId); 4] = [
-    ("Zoom In", ids::VIEW_ZOOM_IN),
-    ("Zoom Out", ids::VIEW_ZOOM_OUT),
-    ("100%", ids::VIEW_ZOOM_ACTUAL),
-    ("Page Width", ids::VIEW_ZOOM_PAGE_WIDTH),
+    ("status-zoom-in", ids::VIEW_ZOOM_IN),
+    ("status-zoom-out", ids::VIEW_ZOOM_OUT),
+    ("status-zoom-100", ids::VIEW_ZOOM_ACTUAL),
+    ("status-zoom-page-width", ids::VIEW_ZOOM_PAGE_WIDTH),
 ];
 
 /// "Page 3 of 5" for the page shown, or `None` with no page shown.
@@ -22,7 +23,10 @@ pub fn page_position(session: &Session) -> Option<String> {
     let page = session.selection().page.as_deref()?;
     let pages = &session.current_section()?.pages;
     let index = pages.iter().position(|p| p.id == page)?;
-    Some(format!("Page {} of {}", index + 1, pages.len()))
+    Some(tr_args(
+        "status-page-position",
+        &[("page", (index + 1).into()), ("total", pages.len().into())],
+    ))
 }
 
 /// Longest save failure reason shown in the status bar, in characters.
@@ -44,25 +48,25 @@ pub fn save_label(session: &Session, save_error: Option<&str>) -> Option<String>
         if reason.chars().count() > MAX_REASON {
             short.push_str("...");
         }
-        return Some(format!("Cannot save: {short}"));
+        return Some(tr_args("status-cannot-save", &[("reason", short.into())]));
     }
     if session.current_conflict().is_some() {
-        return Some("Not saved: changed outside NoteCraft".to_owned());
+        return Some(tr("status-not-saved-conflict"));
     }
     let state = session.save_state();
-    Some(
-        if state.conflicts > 0 || state.unsaved > 0 {
-            "Unsaved changes"
-        } else {
-            "Saved"
-        }
-        .to_owned(),
-    )
+    Some(tr(if state.conflicts > 0 || state.unsaved > 0 {
+        "status-unsaved-changes"
+    } else {
+        "status-saved"
+    }))
 }
 
 /// The zoom button's text, for example "Zoom 100%".
 pub fn zoom_label(session: &Session) -> String {
-    format!("Zoom {}%", session.view().zoom_percent)
+    tr_args(
+        "status-zoom",
+        &[("percent", session.view().zoom_percent.into())],
+    )
 }
 
 /// Draw the status bar. Nothing shows while no notebook is open.
@@ -93,7 +97,7 @@ pub fn show(
                 .color(tokens.ribbon_text);
             ui.menu_button(label, |ui| {
                 for (label, command) in ZOOM_STEPS {
-                    if ui.button(label).clicked() {
+                    if ui.button(tr(label)).clicked() {
                         out.push(Clicked {
                             command,
                             args: Value::Null,
@@ -103,7 +107,7 @@ pub fn show(
                 }
                 ui.separator();
                 for item in ZOOM_LEVELS {
-                    if ui.button(item.label).clicked() {
+                    if ui.button(item.text()).clicked() {
                         out.push(Clicked {
                             command: item.command,
                             args: spec::args_value(item.args),

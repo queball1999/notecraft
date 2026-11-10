@@ -5,6 +5,7 @@
 //! text when nothing matches), and Esc puts back the current value. Only the rows in view are
 //! built, so a list of every installed font stays cheap.
 
+use crate::i18n::tr_args;
 use egui::{
     Area, CornerRadius, FontId, Key, Modifiers, Order, Rect, Sense, Stroke, StrokeKind, Ui,
 };
@@ -124,7 +125,11 @@ pub(super) fn show(
     // One outline around field and arrow; the arrow has its own hover fill.
     let arrow_response = ui.interact(arrow, id.with("arrow"), Sense::click());
     arrow_response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{label} list"))
+        egui::WidgetInfo::labeled(
+            egui::WidgetType::Button,
+            true,
+            tr_args("ribbon-combo-list", &[("label", label.into())]),
+        )
     });
     let painter = ui.painter();
     if arrow_response.hovered() {

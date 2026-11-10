@@ -7,6 +7,7 @@
 //! in that section starts from it. The built-in text and the user's template files are in
 //! `crate::templates`.
 
+use notecraft_i18n::t as tr;
 use std::path::{Path, PathBuf};
 
 use notecraft_markdown::{apply_edits, remove_container_markers, Editor};
@@ -109,7 +110,7 @@ impl Session {
         id: &str,
     ) -> Result<String, EditError> {
         let Some(template) = self.template_text(id) else {
-            return fail("that template is not available");
+            return fail(tr("edit-that-template-is-not-available"));
         };
         let title = Some(template.title.as_str()).filter(|t| !t.is_empty());
         self.create_page_with(section, title, &|_| template.body.clone())
@@ -120,21 +121,21 @@ impl Session {
     /// is taken is refused.
     pub fn save_page_as_template(&mut self, name: &str) -> Result<String, EditError> {
         let Some(dir) = self.templates_dir.clone() else {
-            return fail("templates cannot be saved: there is no settings folder");
+            return fail(tr("edit-templates-cannot-be-saved-there-is"));
         };
         let Some(page) = self.selection.page.clone() else {
-            return fail("no page is shown");
+            return fail(tr("edit-no-page-is-shown"));
         };
         let name = name.trim();
         if name.is_empty() {
-            return fail("give the template a name");
+            return fail(tr("edit-give-the-template-a-name"));
         }
         let Some(Ok(text)) = self.file_text(&page) else {
-            return fail("this page cannot be saved as a template now");
+            return fail(tr("edit-this-page-cannot-be-saved-as"));
         };
         let body = template_from_page(&text);
         if body.len() as u64 > MAX_TEMPLATE_BYTES {
-            return fail("this page is too large to be a template");
+            return fail(tr("edit-this-page-is-too-large-to"));
         }
         let file = user_file_name(name);
         let stem = file.strip_suffix(".md").unwrap_or(&file).to_owned();
@@ -152,7 +153,7 @@ impl Session {
     /// deleted.
     pub fn delete_user_template(&mut self, id: &str) -> Result<(), EditError> {
         let (Some(name), Some(dir)) = (user_name(id), self.templates_dir.clone()) else {
-            return fail("only your own templates can be deleted");
+            return fail(tr("edit-only-your-own-templates-can-be"));
         };
         std::fs::remove_file(dir.join(format!("{name}.md")))
             .map_err(|err| EditError(format!("cannot delete the template: {err}")))?;
@@ -203,12 +204,12 @@ impl Session {
             .filter(|id| !id.is_empty() && *id != BLANK_ID);
         if let Some(id) = id {
             if self.template_text(id).is_none() {
-                return fail("that template is not available");
+                return fail(tr("edit-that-template-is-not-available"));
             }
         }
         let mut plan = Plan::owning(self, section)?;
         if plan.notebook.section(section).is_none() {
-            return fail("a default template is set on a section, not a section group");
+            return fail(tr("edit-a-default-template-is-set-on"));
         }
         let dir = plan.rel(section).to_owned();
         let wanted = id.map(str::to_owned);
@@ -226,7 +227,7 @@ impl Session {
         if self.commit(tx) {
             Ok(())
         } else {
-            fail("the default template could not be set; nothing was changed")
+            fail(tr("edit-the-default-template-could-not-be"))
         }
     }
 }

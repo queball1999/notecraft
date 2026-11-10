@@ -5,6 +5,7 @@
 //! ink tools draw instead). Shift+click is left to the text, so a selection can still be
 //! extended over a link, and a click in the block that holds the caret edits its raw text.
 
+use crate::i18n::{tr, tr_args};
 use egui::{CursorIcon, Response};
 use notecraft_engine::cmd::{ids, Map, Value};
 use notecraft_engine::{DrawTool, Session};
@@ -85,11 +86,11 @@ fn tip(response: &Response, target: &str, status: &LinkStatus) {
         LinkStatus::Url => {
             response
                 .clone()
-                .on_hover_text("Opens the linked NoteCraft page");
+                .on_hover_text(tr("canvas-opens-the-linked-notecraft-page"));
         }
         LinkStatus::Ambiguous(candidates) => {
             response.clone().on_hover_ui_at_pointer(|ui| {
-                ui.label("More than one page matches. Opens the closest:");
+                ui.label(tr("canvas-more-than-one-page-matches-opens"));
                 for (index, label) in candidates.iter().enumerate() {
                     let text = if index == 0 {
                         egui::RichText::new(label).strong()
@@ -102,7 +103,7 @@ fn tip(response: &Response, target: &str, status: &LinkStatus) {
         }
         LinkStatus::Missing => {
             response.clone().on_hover_ui_at_pointer(|ui| {
-                ui.label(format!("No page named \"{target}\". Click to create it."));
+                ui.label(tr_args("canvas-link-missing", &[("target", target.into())]));
             });
         }
     }

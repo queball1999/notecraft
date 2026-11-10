@@ -2,6 +2,7 @@
 //! drawn with the same outline code the canvas uses, so the cell shows what dragging draws.
 //! Picking a cell runs `draw.shape { kind }`, which picks up the shape tool.
 
+use crate::i18n::tr;
 use egui::{
     Color32, CornerRadius, Painter, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui,
     WidgetInfo, WidgetType,
@@ -118,7 +119,7 @@ fn cell(ui: &mut Ui, label: &str, kind: ShapeKind, selected: bool, look: Look<'_
 /// cell runs its item's command with its arguments, and picking one closes the menu.
 pub(super) fn gallery(ui: &mut Ui, menu: &ShapesMenu, look: Look<'_>, out: &mut Vec<Clicked>) {
     ui.set_min_width(COLUMNS as f32 * (CELL.x + GAP));
-    super::menus::heading(ui, "Shapes");
+    super::menus::heading(ui, &tr("ribbon-shapes-heading"));
     let cells: Vec<(&Item, ShapeKind)> = menu
         .kinds
         .iter()
@@ -129,7 +130,7 @@ pub(super) fn gallery(ui: &mut Ui, menu: &ShapesMenu, look: Look<'_>, out: &mut 
             ui.spacing_mut().item_spacing = egui::vec2(GAP, GAP);
             for (item, kind) in chunk {
                 let selected = look.shape == Some(kind.id());
-                if cell(ui, item.label, *kind, selected, look).clicked() {
+                if cell(ui, &item.text(), *kind, selected, look).clicked() {
                     out.push(Clicked::new(item.command, item.args));
                     ui.close();
                 }
@@ -138,13 +139,13 @@ pub(super) fn gallery(ui: &mut Ui, menu: &ShapesMenu, look: Look<'_>, out: &mut 
     }
     ui.separator();
     // These change the selected shape; with none selected they set what the next shapes get.
-    ui.menu_button("Shape Fill", |ui| {
+    ui.menu_button(tr("ribbon-shapes-fill"), |ui| {
         super::menus::colors(ui, ids::SHAPE_SET_STYLE, &menu.fill, look, out);
     });
-    ui.menu_button("Shape Outline", |ui| {
+    ui.menu_button(tr("ribbon-shapes-outline"), |ui| {
         super::menus::colors(ui, ids::SHAPE_SET_STYLE, &menu.outline, look, out);
     });
-    ui.menu_button("Shape Weight", |ui| {
+    ui.menu_button(tr("ribbon-shapes-weight"), |ui| {
         super::menus::items(ui, menu.weights, look, out);
     });
 }
@@ -159,7 +160,7 @@ mod tests {
         let kinds: Vec<ShapeKind> = spec_items.iter().filter_map(item_kind).collect();
         assert_eq!(kinds, ShapeKind::ALL);
         for (item, kind) in spec_items.iter().zip(ShapeKind::ALL) {
-            assert_eq!(item.label, kind.name());
+            assert_eq!(item.text(), kind.name());
         }
     }
 }

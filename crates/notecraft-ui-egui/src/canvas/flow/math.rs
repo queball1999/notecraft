@@ -7,6 +7,7 @@
 //! (not valid math, too slow, still loading) is shown as its source text in the code style, so
 //! the page never loses content.
 
+use crate::i18n::tr_args;
 use std::collections::HashMap;
 
 use egui::{Color32, Pos2, Rect, TextureId};
@@ -106,7 +107,7 @@ impl Layout<'_> {
             MathPreview::Error(why) => {
                 let size = BODY_SIZE * PREVIEW_ERROR_SCALE;
                 let galley = self.painter.layout(
-                    format!("Cannot show this formula: {why}"),
+                    tr_args("canvas-formula-error", &[("why", why.as_str().into())]),
                     egui::FontId::new(size * self.zoom, egui::FontFamily::Proportional),
                     self.tokens.text_muted,
                     inner * self.zoom,

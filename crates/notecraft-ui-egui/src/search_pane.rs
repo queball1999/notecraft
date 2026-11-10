@@ -3,6 +3,7 @@
 //! `search.close`, `nav.page.select`); it never changes the session itself. Ctrl+E runs
 //! `search.open`, which shows the pane and bumps a counter so the box takes the caret.
 
+use crate::i18n::{tr, tr_args};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{FontId, RichText, Ui};
 use notecraft_engine::cmd::{ids, Map, Value};
@@ -137,13 +138,28 @@ fn hit_row(ui: &mut Ui, hit: &SearchHit, multi: bool, t: &ThemeTokens, out: &mut
     }
 }
 
+/// The scope list text, in the current locale.
+pub(crate) fn scope_label(scope: SearchScope) -> String {
+    crate::i18n::label_text("search-scope", scope.label())
+}
+
+/// The sort list text, in the current locale.
+fn sort_label(sort: SearchSort) -> String {
+    crate::i18n::label_text("search-sort", sort.label())
+}
+
+/// The tag summary grouping text, in the current locale.
+pub(crate) fn group_label(group: notecraft_engine::tag_summary::SummaryGroup) -> String {
+    crate::i18n::label_text("tags-summary-group", group.label())
+}
+
 pub(crate) fn choice<T: Copy + PartialEq>(
     ui: &mut Ui,
     id: &str,
     label: &str,
     all: &[T],
     current: T,
-    text: impl Fn(T) -> &'static str,
+    text: impl Fn(T) -> String,
 ) -> Option<T> {
     let mut picked = None;
     egui::ComboBox::from_id_salt(id)
@@ -172,11 +188,15 @@ pub(crate) fn show(
     let search = session.search();
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Search").strong().color(t.sidebar_text));
+        ui.label(
+            RichText::new(tr("dialog-search"))
+                .strong()
+                .color(t.sidebar_text),
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let close = ui
-                .button("Close")
-                .on_hover_text("Close the search results (Esc)");
+                .button(tr("dialog-close"))
+                .on_hover_text(tr("search-close-the-search-results-esc"));
             if close.clicked() {
                 out.push(Clicked {
                     command: ids::SEARCH_CLOSE,
@@ -193,7 +213,7 @@ pub(crate) fn show(
     }
     let edit = egui::TextEdit::singleline(&mut state.text)
         .id_salt("search_box")
-        .hint_text("Search")
+        .hint_text(tr("dialog-search"))
         .desired_width(f32::INFINITY);
     let response = ui.add(edit);
     if state.seen_serial != search.open_serial {
@@ -217,23 +237,23 @@ pub(crate) fn show(
     if let Some(scope) = choice(
         ui,
         "search_scope",
-        "Search scope",
+        &tr("search-scope-label"),
         &SearchScope::LIST,
         search.scope,
-        SearchScope::label,
+        scope_label,
     ) {
         out.push(command(ids::SEARCH_SET_SCOPE, &[("scope", scope.id())]));
     }
     ui.add_space(2.0);
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Sort by").color(t.text_muted));
+        ui.label(RichText::new(tr("search-sort-by")).color(t.text_muted));
         if let Some(sort) = choice(
             ui,
             "search_sort",
-            "Sort results by",
+            &tr("search-sort-label"),
             &SearchSort::LIST,
             search.sort,
-            SearchSort::label,
+            sort_label,
         ) {
             out.push(command(ids::SEARCH_SET_SORT, &[("sort", sort.id())]));
         }
@@ -241,19 +261,17 @@ pub(crate) fn show(
     ui.separator();
 
     let Some(results) = &search.results else {
-        ui.label(RichText::new("Type to search page titles and text.").color(t.text_muted));
+        ui.label(RichText::new(tr("search-type-to-search-page-titles-and")).color(t.text_muted));
         return;
     };
     if results.query.trim().is_empty() {
-        ui.label(RichText::new("Type to search page titles and text.").color(t.text_muted));
+        ui.label(RichText::new(tr("search-type-to-search-page-titles-and")).color(t.text_muted));
         return;
     }
     let count = results.hits.len();
     let summary = match (count, results.truncated) {
-        (0, _) => "No results.".to_owned(),
-        (1, _) => "1 result".to_owned(),
-        (n, true) => format!("First {n} results"),
-        (n, false) => format!("{n} results"),
+        (n, true) => tr_args("search-results-first", &[("count", n.into())]),
+        (n, false) => tr_args("search-results-count", &[("count", n.into())]),
     };
     ui.label(RichText::new(summary).color(t.text_muted));
     let multi = session.notebooks().len() > 1 && results.scope == SearchScope::All;

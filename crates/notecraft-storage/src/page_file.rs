@@ -17,6 +17,7 @@
 //! UI for one frame; moving it to a worker comes with auto-save and outside-edit watching
 //! (PR 1.7).
 
+use notecraft_i18n::t as tr;
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Read};
@@ -53,8 +54,9 @@ impl PageEncoding {
 }
 
 /// The notice shown on a page that is not UTF-8.
-pub const NOT_UTF8_NOTICE: &str =
-    "This page is not saved as UTF-8 text, so NoteCraft opened it read-only.";
+pub fn not_utf8_notice() -> String {
+    tr("notice-not-utf8")
+}
 
 /// The text of a page file.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,11 +79,9 @@ impl PageText {
     pub fn warning(&self) -> Option<String> {
         let legacy = self.encoding != PageEncoding::Utf8;
         match (self.truncated, legacy) {
-            (true, true) => Some(format!(
-                "The page is very large and was cut short. {NOT_UTF8_NOTICE}"
-            )),
-            (true, false) => Some("The page is very large and was cut short.".to_owned()),
-            (false, true) => Some(NOT_UTF8_NOTICE.to_owned()),
+            (true, true) => Some(tr("notice-cut-short-not-utf8")),
+            (true, false) => Some(tr("notice-cut-short")),
+            (false, true) => Some(not_utf8_notice()),
             (false, false) => None,
         }
     }
@@ -359,7 +359,7 @@ mod tests {
         assert_eq!(page.text, "caf\u{e9} \u{201c}q\u{201d} \u{20ac} \u{81} end");
         assert_eq!(page.encoding, PageEncoding::Windows1252);
         assert!(page.read_only() && !page.truncated);
-        assert_eq!(page.warning().as_deref(), Some(NOT_UTF8_NOTICE));
+        assert_eq!(page.warning().as_deref(), Some(not_utf8_notice().as_str()));
     }
 
     #[test]

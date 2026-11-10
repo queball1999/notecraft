@@ -636,7 +636,7 @@ impl Session {
         self.page_notices.insert(
             page_id.to_owned(),
             super::PageNotice {
-                text: "This page's file was moved or deleted outside NoteCraft.".to_owned(),
+                text: notecraft_i18n::t("notice-file-gone"),
                 read_only: false,
             },
         );

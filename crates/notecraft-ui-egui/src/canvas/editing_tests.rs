@@ -273,7 +273,8 @@ fn clicking_the_title_edits_it_instead_of_making_a_container() {
     harness.run();
     let source = text(&harness);
     assert!(!source.contains("notecraft:container"), "{source:?}");
-    let field = harness.get_by_label(super::title::TITLE_LABEL);
+    let title = super::title::title_label();
+    let field = harness.get_by_label(&title);
     assert!(
         field.accesskit_node().is_focused(),
         "the title field has focus"
@@ -289,6 +290,8 @@ fn clicking_the_title_edits_it_instead_of_making_a_container() {
         toasts.iter().any(|t| t.starts_with("Rename Page:")),
         "{toasts:?}"
     );
-    assert!(harness.query_by_label(super::title::TITLE_LABEL).is_some());
+    assert!(harness
+        .query_by_label(&super::title::title_label())
+        .is_some());
     assert!(!text(&harness).contains("notecraft:container"));
 }

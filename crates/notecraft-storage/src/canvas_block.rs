@@ -13,6 +13,7 @@
 //! and a page keeps at most 100,000 strokes. Anything worse gives a [`CanvasProblem`], never a
 //! panic. The block is never rewritten when it is not understood, so nothing is lost.
 
+use notecraft_i18n::{t as tr, t_args as tr_args};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::ops::Range;
@@ -103,10 +104,13 @@ impl CanvasProblem {
     /// A plain-text line for the user.
     pub fn message(self) -> String {
         match self {
-            Self::Unparseable => "The ink and layout data in this page could not be read. The page is shown as text and left as it is on disk.".to_owned(),
-            Self::TooLarge => "The ink and layout data in this page is too large to open. The page is shown as text and left as it is on disk.".to_owned(),
-            Self::NewerFormat(n) => format!("This page was saved by a newer version of NoteCraft (format {n}). It is shown read-only."),
-            Self::TooManyStrokes(n) => format!("This page has {n} ink strokes; only the first {MAX_STROKES} are drawn. The rest are kept in the file, and the page is read-only."),
+            Self::Unparseable => tr("notice-canvas-unparseable"),
+            Self::TooLarge => tr("notice-canvas-too-large"),
+            Self::NewerFormat(n) => tr_args("notice-canvas-newer-format", &[("format", n.into())]),
+            Self::TooManyStrokes(n) => tr_args(
+                "notice-canvas-too-many-strokes",
+                &[("count", n.into()), ("max", MAX_STROKES.into())],
+            ),
         }
     }
 

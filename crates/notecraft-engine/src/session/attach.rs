@@ -10,6 +10,7 @@
 //! insert names a point on the page (a click, a drop, a paste), the new object also gets a place
 //! of its own there (docs/markdown.md section 3.4), in the same undo step.
 
+use notecraft_i18n::t as tr;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
@@ -188,26 +189,26 @@ impl Session {
             .selection
             .page
             .clone()
-            .ok_or_else(|| fail("open a page first."))?;
+            .ok_or_else(|| fail(&tr("insert-open-a-page-first")))?;
         let Some(folder) = self.page_folder() else {
-            return Err(fail("open a notebook folder first."));
+            return Err(fail(&tr("insert-open-a-notebook-folder-first")));
         };
         if self
             .page_notices
             .get(&page)
             .is_some_and(|notice| notice.read_only)
         {
-            return Err(fail("this page is read-only."));
+            return Err(fail(&tr("insert-this-page-is-read-only")));
         }
         let Some(text) = self.page_text(&page) else {
-            return Err(fail("this page cannot take pictures or files yet."));
+            return Err(fail(&tr("insert-this-page-cannot-take-pictures-or")));
         };
         let name = source
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         if kind == AttachKind::Picture && !is_picture_name(&name) {
-            return Err(fail("pictures must be PNG, JPEG, WebP, or SVG files."));
+            return Err(fail(&tr("insert-pictures-must-be-png-jpeg-webp")));
         }
         let stored = store_attachment_with(&folder, source, link_over)?;
         // The paragraph goes before the canvas block, which stays the last thing in the file.
@@ -267,7 +268,7 @@ impl Session {
             });
         }
         if !self.commit(tx) {
-            return Err(fail("the page could not be changed."));
+            return Err(fail(&tr("insert-the-page-could-not-be-changed")));
         }
         if let Some((anchor, head)) = caret_after {
             self.set_text_cursor(&page, super::TextCursor { anchor, head });
@@ -299,38 +300,40 @@ impl Session {
             .selection
             .page
             .clone()
-            .ok_or_else(|| fail("open a page first."))?;
+            .ok_or_else(|| fail(&tr("insert-open-a-page-first")))?;
         let Some(folder) = self.page_folder() else {
-            return Err(fail("open a notebook folder first."));
+            return Err(fail(&tr("insert-open-a-notebook-folder-first")));
         };
         if self
             .page_notices
             .get(&page)
             .is_some_and(|notice| notice.read_only)
         {
-            return Err(fail("this page is read-only."));
+            return Err(fail(&tr("insert-this-page-is-read-only")));
         }
         let Some(text) = self.page_text(&page) else {
-            return Err(fail("this page cannot take files yet."));
+            return Err(fail(&tr("insert-this-page-cannot-take-files-yet")));
         };
         let name = source
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let meta = std::fs::metadata(source).map_err(|_| fail("that file could not be found."))?;
+        let meta = std::fs::metadata(source)
+            .map_err(|_| fail(&tr("insert-that-file-could-not-be-found")))?;
         if !meta.is_file() {
-            return Err(fail("that file could not be found."));
+            return Err(fail(&tr("insert-that-file-could-not-be-found")));
         }
         if meta.len() > crate::printout::MAX_PDF_BYTES as u64 {
-            return Err(fail("the PDF is too large (over 64 MB)."));
+            return Err(fail(&tr("insert-the-pdf-is-too-large-over")));
         }
-        let bytes = std::fs::read(source).map_err(|_| fail("that file could not be read."))?;
+        let bytes =
+            std::fs::read(source).map_err(|_| fail(&tr("insert-that-file-could-not-be-read")))?;
         if !bytes.starts_with(b"%PDF")
             && !bytes
                 .get(..1024)
                 .is_some_and(|h| h.windows(4).any(|w| w == b"%PDF"))
         {
-            return Err(fail("that file is not a PDF."));
+            return Err(fail(&tr("insert-that-file-is-not-a-pdf")));
         }
         let printout =
             crate::printout::rasterize_pdf(&bytes).map_err(|why| InsertError(format!("{why}.")))?;
@@ -411,7 +414,7 @@ impl Session {
             });
         }
         if !self.commit(tx) {
-            return Err(fail("the page could not be changed."));
+            return Err(fail(&tr("insert-the-page-could-not-be-changed")));
         }
         Ok(Printed {
             pdf_link: pdf.link,
@@ -439,22 +442,22 @@ impl Session {
             .selection
             .page
             .clone()
-            .ok_or_else(|| fail("open a page first."))?;
+            .ok_or_else(|| fail(&tr("insert-open-a-page-first")))?;
         if self
             .page_notices
             .get(&page)
             .is_some_and(|notice| notice.read_only)
         {
-            return Err(fail("this page is read-only."));
+            return Err(fail(&tr("insert-this-page-is-read-only")));
         }
         let Some(text) = self.page_text(&page) else {
-            return Err(fail("this page cannot be changed yet."));
+            return Err(fail(&tr("insert-this-page-cannot-be-changed-yet")));
         };
         let width = width.map(|w| w.clamp(image::MIN_WIDTH, image::MAX_WIDTH));
         let shown_end = find_canvas_block(text).map_or(text.len(), |b| b.block.start);
         let shown = text.get(..shown_end).unwrap_or(text);
         let Some(edit) = image::set_image_width(shown, src, nth, width) else {
-            return Err(fail("that picture is not on the page."));
+            return Err(fail(&tr("insert-that-picture-is-not-on-the")));
         };
         let removed = shown
             .get(edit.span.start..edit.span.end)
@@ -470,7 +473,7 @@ impl Session {
             inserted: edit.text,
         };
         if !self.commit(Transaction::new(Scope::Page(page), "Resize picture").with(op)) {
-            return Err(fail("the page could not be changed."));
+            return Err(fail(&tr("insert-the-page-could-not-be-changed")));
         }
         Ok(())
     }

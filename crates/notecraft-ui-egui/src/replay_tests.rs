@@ -11,7 +11,7 @@ use notecraft_core::ShapeKind;
 use serde_json::json;
 
 use crate::app_shell::AppShell;
-use crate::replay_bar::{CLOSE, PAUSE, PLAY, POSITION, REWIND, SKIP_BACK, SKIP_FORWARD};
+use crate::replay_bar::{close, pause, play, position, rewind, skip_back, skip_forward};
 
 type Harness = egui_kittest::Harness<'static, AppShell>;
 
@@ -201,7 +201,7 @@ fn replay_on_a_page_with_no_ink_says_so() {
     harness.get_by_label("Ink Replay").click();
     harness.run();
     assert!(session(&harness).replay().is_none());
-    assert!(harness.query_by_label(PLAY).is_none());
+    assert!(harness.query_by_label(&play()).is_none());
     assert!(
         harness
             .query_by_label_contains("no ink to replay")
@@ -214,15 +214,22 @@ fn replay_on_a_page_with_no_ink_says_so() {
 fn the_ink_replay_button_opens_the_transport_bar_and_starts_playing() {
     let mut harness = harness();
     three_strokes(&mut harness);
-    assert!(harness.query_by_label(PAUSE).is_none());
+    assert!(harness.query_by_label(&pause()).is_none());
     harness.get_by_label("Ink Replay").click();
     harness.run_steps(2);
     assert!(session(&harness).replay().is_some());
-    for label in [REWIND, SKIP_BACK, PAUSE, SKIP_FORWARD, POSITION, CLOSE] {
+    for label in [
+        &rewind(),
+        &skip_back(),
+        &pause(),
+        &skip_forward(),
+        &position(),
+        &close(),
+    ] {
         assert!(harness.query_by_label(label).is_some(), "{label}");
     }
     // The Play button is the Pause button while time runs.
-    assert!(harness.query_by_label(PLAY).is_none());
+    assert!(harness.query_by_label(&play()).is_none());
     assert!(
         harness.query_by_label_contains("0:04").is_some(),
         "the total time"
@@ -239,15 +246,15 @@ fn the_clock_advances_a_frame_at_a_time_while_playing_and_pause_stops_it() {
     harness.run_steps(3);
     let (_, later) = replay_state(&harness);
     assert!(later > after_start, "{later} {after_start}");
-    harness.get_by_label(PAUSE).click();
+    harness.get_by_label(&pause()).click();
     harness.run_steps(2);
     let (playing, paused_at) = replay_state(&harness);
     assert!(!playing);
     harness.run_steps(3);
     assert_eq!(replay_state(&harness).1, paused_at);
     // The button reads Play now, and pressing it plays again.
-    assert!(harness.query_by_label(PAUSE).is_none());
-    harness.get_by_label(PLAY).click();
+    assert!(harness.query_by_label(&pause()).is_none());
+    harness.get_by_label(&play()).click();
     harness.run_steps(3);
     assert!(replay_state(&harness).0);
 }
@@ -258,16 +265,16 @@ fn rewind_and_the_skip_buttons_move_between_strokes() {
     three_strokes(&mut harness);
     command_and_frames(&mut harness, "draw.ink_replay", serde_json::Value::Null);
     command_and_frames(&mut harness, "replay.pause", serde_json::Value::Null);
-    harness.get_by_label(SKIP_FORWARD).click();
+    harness.get_by_label(&skip_forward()).click();
     harness.run_steps(2);
     assert_eq!(replay_state(&harness).1, 1.25);
-    harness.get_by_label(SKIP_FORWARD).click();
+    harness.get_by_label(&skip_forward()).click();
     harness.run_steps(2);
     assert_eq!(replay_state(&harness).1, 2.0);
-    harness.get_by_label(SKIP_BACK).click();
+    harness.get_by_label(&skip_back()).click();
     harness.run_steps(2);
     assert_eq!(replay_state(&harness).1, 1.25);
-    harness.get_by_label(REWIND).click();
+    harness.get_by_label(&rewind()).click();
     harness.run_steps(2);
     assert_eq!(replay_state(&harness), (false, 0.0));
 }
@@ -278,7 +285,7 @@ fn clicking_the_position_slider_goes_to_that_time() {
     three_strokes(&mut harness);
     command_and_frames(&mut harness, "draw.ink_replay", serde_json::Value::Null);
     command_and_frames(&mut harness, "replay.pause", serde_json::Value::Null);
-    let rect = harness.get_by_label(POSITION).rect();
+    let rect = harness.get_by_label(&position()).rect();
     // Halfway along the track (the track is inset by 7 points at each end).
     harness.hover_at(rect.center());
     harness.step();
@@ -340,10 +347,10 @@ fn close_and_escape_end_the_replay_and_the_bar_goes_away() {
     let mut harness = harness();
     three_strokes(&mut harness);
     command_and_frames(&mut harness, "draw.ink_replay", serde_json::Value::Null);
-    harness.get_by_label(CLOSE).click();
+    harness.get_by_label(&close()).click();
     harness.run();
     assert!(session(&harness).replay().is_none());
-    assert!(harness.query_by_label(POSITION).is_none());
+    assert!(harness.query_by_label(&position()).is_none());
     // Escape does the same.
     command_and_frames(&mut harness, "draw.ink_replay", serde_json::Value::Null);
     assert!(session(&harness).replay().is_some());
@@ -368,6 +375,6 @@ fn playing_to_the_end_pauses_and_leaves_the_whole_page() {
     assert_eq!(replay_state(&harness), (false, 4.0));
     // Now idle: the window can settle (no more repaint requests).
     harness.run();
-    assert!(harness.query_by_label(PLAY).is_some());
+    assert!(harness.query_by_label(&play()).is_some());
     assert_eq!(strokes(&harness), 3);
 }

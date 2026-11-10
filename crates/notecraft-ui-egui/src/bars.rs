@@ -7,6 +7,7 @@
 //! that can become a page link (`links.convert_pasted_url`, `links.keep_pasted_url`); nothing here
 //! changes the session itself.
 
+use crate::i18n::{tr, tr_args};
 use egui::{Align, Layout, Rect, RichText, Ui};
 use notecraft_engine::cmd::{ids, CommandId, Value};
 use notecraft_engine::{PageEncoding, Session};
@@ -71,53 +72,34 @@ pub fn height(session: &Session) -> f32 {
 /// The bar's message.
 pub fn message(bar: Bar) -> String {
     match bar {
-        Bar::Recovery(1) => {
-            "NoteCraft found unsaved changes to 1 page from the last session.".to_owned()
-        }
-        Bar::Recovery(n) => {
-            format!("NoteCraft found unsaved changes to {n} pages from the last session.")
-        }
-        Bar::Conflict => {
-            "This page was changed outside NoteCraft. Your version is still open.".to_owned()
-        }
-        Bar::NotUtf8(encoding) => format!(
-            "This page is not saved as UTF-8 text. NoteCraft read it as {} and opened it read-only.",
-            encoding.label()
-        ),
-        Bar::CanvasUnreadable => {
-            "The ink and layout of this page could not be read, so it is read-only.".to_owned()
-        }
-        Bar::PastedUrl => {
-            "This is a link to a page in this notebook. Make it a page link?".to_owned()
-        }
-        Bar::LinkRename(1) => {
-            "This page was renamed outside NoteCraft. Update 1 link to it?".to_owned()
-        }
-        Bar::LinkRename(n) => {
-            format!("This page was renamed outside NoteCraft. Update {n} links to it?")
-        }
+        Bar::Recovery(n) => tr_args("bar-recovery", &[("count", n.into())]),
+        Bar::Conflict => tr("bar-conflict"),
+        Bar::NotUtf8(encoding) => tr_args("bar-not-utf8", &[("encoding", encoding.label().into())]),
+        Bar::CanvasUnreadable => tr("bar-canvas-unreadable"),
+        Bar::PastedUrl => tr("bar-pasted-url"),
+        Bar::LinkRename(n) => tr_args("bar-link-rename", &[("count", n.into())]),
     }
 }
 
-fn buttons(bar: Bar) -> Vec<(&'static str, CommandId)> {
+fn buttons(bar: Bar) -> Vec<(String, CommandId)> {
     match bar {
-        Bar::CanvasUnreadable => vec![("Repair", ids::PAGE_REPAIR_CANVAS)],
+        Bar::CanvasUnreadable => vec![(tr("bar-repair"), ids::PAGE_REPAIR_CANVAS)],
         Bar::LinkRename(_) => vec![
-            ("Update links", ids::LINKS_FIX_AFTER_RENAME),
-            ("Not now", ids::LINKS_FIX_DISMISS),
+            (tr("bar-update-links"), ids::LINKS_FIX_AFTER_RENAME),
+            (tr("bar-not-now"), ids::LINKS_FIX_DISMISS),
         ],
         Bar::PastedUrl => vec![
-            ("Make page link", ids::LINKS_CONVERT_PASTED_URL),
-            ("Keep as link", ids::LINKS_KEEP_PASTED_URL),
+            (tr("bar-make-page-link"), ids::LINKS_CONVERT_PASTED_URL),
+            (tr("bar-keep-as-link"), ids::LINKS_KEEP_PASTED_URL),
         ],
-        Bar::NotUtf8(_) => vec![("Convert to UTF-8", ids::PAGE_CONVERT_ENCODING)],
+        Bar::NotUtf8(_) => vec![(tr("bar-convert-to-utf8"), ids::PAGE_CONVERT_ENCODING)],
         Bar::Recovery(_) => vec![
-            ("Restore", ids::FILE_RESTORE_UNSAVED),
-            ("Discard", ids::FILE_DISCARD_UNSAVED),
+            (tr("dialog-restore"), ids::FILE_RESTORE_UNSAVED),
+            (tr("bar-discard"), ids::FILE_DISCARD_UNSAVED),
         ],
         Bar::Conflict => vec![
-            ("Keep my version", ids::FILE_KEEP_MY_VERSION),
-            ("Use outside version", ids::FILE_USE_OUTSIDE_VERSION),
+            (tr("bar-keep-my-version"), ids::FILE_KEEP_MY_VERSION),
+            (tr("bar-use-outside-version"), ids::FILE_USE_OUTSIDE_VERSION),
         ],
     }
 }
@@ -271,7 +253,7 @@ pub(crate) mod tests {
         assert_eq!(all(&session), vec![Bar::CanvasUnreadable]);
         assert!(height(&session) > 0.0);
         let labels = buttons(Bar::CanvasUnreadable);
-        assert_eq!(labels, vec![("Repair", ids::PAGE_REPAIR_CANVAS)]);
+        assert_eq!(labels, vec![(tr("bar-repair"), ids::PAGE_REPAIR_CANVAS)]);
     }
 
     #[test]
@@ -294,8 +276,8 @@ pub(crate) mod tests {
         assert_eq!(
             buttons(Bar::LinkRename(3)),
             vec![
-                ("Update links", ids::LINKS_FIX_AFTER_RENAME),
-                ("Not now", ids::LINKS_FIX_DISMISS)
+                (tr("bar-update-links"), ids::LINKS_FIX_AFTER_RENAME),
+                (tr("bar-not-now"), ids::LINKS_FIX_DISMISS)
             ]
         );
         let mut harness = egui_kittest::Harness::builder()
@@ -332,7 +314,7 @@ pub(crate) mod tests {
         assert!(message(Bar::NotUtf8(PageEncoding::Windows1252)).contains("Windows-1252"));
         assert_eq!(
             buttons(Bar::NotUtf8(PageEncoding::Windows1252)),
-            vec![("Convert to UTF-8", ids::PAGE_CONVERT_ENCODING)]
+            vec![(tr("bar-convert-to-utf8"), ids::PAGE_CONVERT_ENCODING)]
         );
     }
 }

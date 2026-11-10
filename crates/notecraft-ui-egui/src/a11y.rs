@@ -1,5 +1,6 @@
 //! Screen reader fixes for widgets whose accessibility node says the wrong thing.
 
+use crate::i18n::tr;
 use egui::Response;
 
 /// Mark `response` as a plain push button. craft-ui's `IconButton` always reports an on or off
@@ -16,10 +17,13 @@ pub(crate) fn plain_button(response: Response) -> Response {
 /// leaves unlabeled. Same approach as the canvas scroll bars: the bar for axis `d` (0
 /// horizontal, 1 vertical) has the id `area.with(d)`; a bar not shown this frame is skipped.
 pub(crate) fn name_scroll_bars(ctx: &egui::Context, area: egui::Id) {
-    for (axis, name) in [(0_usize, "Horizontal"), (1, "Vertical")] {
+    for (axis, name) in [
+        (0_usize, tr("a11y-scroll-horizontal")),
+        (1, tr("a11y-scroll-vertical")),
+    ] {
         let id = area.with(axis);
         if ctx.read_response(id).is_some() {
-            ctx.accesskit_node_builder(id, |node| node.set_label(name));
+            ctx.accesskit_node_builder(id, |node| node.set_label(name.as_str()));
         }
     }
 }

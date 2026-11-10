@@ -33,7 +33,7 @@ pub(super) fn show(
         ui.painter().text(
             rect.center(),
             Align2::CENTER_CENTER,
-            group.name,
+            group.title(),
             FontId::proportional(11.0),
             look.tokens.text_muted,
         );

@@ -51,7 +51,9 @@ pub enum ConvertOutcome {
 }
 
 /// The warning shown before a page is converted to markdown.
-pub const CONVERT_WARNING: &str = "Converting this page to markdown removes its ink and the positions of its notes, pictures, and files. The text is kept. This cannot be undone.";
+pub fn convert_warning() -> String {
+    notecraft_i18n::t("session-convert-warning")
+}
 
 impl Session {
     /// The notebook id, folder, and path inside it for page `page_id`.
@@ -350,7 +352,7 @@ impl Session {
         }
         if !confirm {
             return ConvertOutcome::NeedsConfirm {
-                warning: CONVERT_WARNING.to_owned(),
+                warning: convert_warning(),
             };
         }
         let block_start = notecraft_storage::find_canvas_block(&text)
@@ -382,7 +384,10 @@ impl Session {
             }
             Err(err) => {
                 tracing::warn!(page = %page_id, "cannot convert page: {err}");
-                let reason = format!("Could not convert this page to markdown: {err}");
+                let reason = notecraft_i18n::t_args(
+                    "notice-convert-markdown-failed",
+                    &[("error", err.to_string().into())],
+                );
                 let text = match self.page_notices.remove(&page_id) {
                     Some(old) => format!("{} {reason}", old.text),
                     None => reason.clone(),

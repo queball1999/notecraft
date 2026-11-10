@@ -1,5 +1,6 @@
 //! File pickers. The shell asks a [`FilePicker`] when a file command arrives without a path;
 //! the desktop app supplies one backed by the OS dialogs, and tests supply a fake.
+use crate::i18n::tr;
 
 /// Asks the user for a folder or a page file. `None` means the user canceled.
 pub trait FilePicker: std::fmt::Debug {
@@ -44,8 +45,12 @@ pub trait FilePicker: std::fmt::Debug {
 }
 
 /// The picture types the picture picker offers.
-pub const PICTURE_FILTERS: [(&str, &[&str]); 1] =
-    [("Pictures", &["png", "jpg", "jpeg", "webp", "svg"])];
+pub fn picture_filters() -> Vec<(String, &'static [&'static str])> {
+    vec![(
+        tr("picker-filter-pictures"),
+        &["png", "jpg", "jpeg", "webp", "svg"],
+    )]
+}
 
 /// A picker that always cancels, for when no dialogs are available (tests, headless runs).
 #[derive(Clone, Copy, Debug, Default)]
@@ -62,8 +67,10 @@ impl FilePicker for NoPicker {
 }
 
 /// The file types the page file picker offers: a name and its extensions.
-pub const PAGE_FILTERS: [(&str, &[&str]); 3] = [
-    ("NoteCraft pages", &["md", "notecraft"]),
-    ("Markdown", &["md"]),
-    ("NoteCraft page", &["notecraft"]),
-];
+pub fn page_filters() -> Vec<(String, &'static [&'static str])> {
+    vec![
+        (tr("picker-filter-pages"), &["md", "notecraft"]),
+        (tr("picker-filter-markdown"), &["md"]),
+        (tr("picker-filter-page"), &["notecraft"]),
+    ]
+}

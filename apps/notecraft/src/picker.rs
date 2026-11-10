@@ -3,7 +3,7 @@
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use notecraft_ui_egui::picker::{PAGE_FILTERS, PICTURE_FILTERS};
+use notecraft_ui_egui::picker::{page_filters, picture_filters};
 use notecraft_ui_egui::FilePicker;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -41,7 +41,7 @@ impl FilePicker for OsPicker {
 
     fn pick_file(&mut self, title: &str) -> Option<String> {
         let mut dialog = rfd::FileDialog::new().set_title(title);
-        for (name, extensions) in PAGE_FILTERS {
+        for (name, extensions) in page_filters() {
             dialog = dialog.add_filter(name, extensions);
         }
         let file = dialog.pick_file()?;
@@ -50,7 +50,7 @@ impl FilePicker for OsPicker {
 
     fn pick_picture(&mut self, title: &str) -> Option<String> {
         let mut dialog = rfd::FileDialog::new().set_title(title);
-        for (name, extensions) in PICTURE_FILTERS {
+        for (name, extensions) in picture_filters() {
             dialog = dialog.add_filter(name, extensions);
         }
         let file = dialog.pick_file()?;

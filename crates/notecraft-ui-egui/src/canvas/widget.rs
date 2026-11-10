@@ -1,6 +1,7 @@
 //! The canvas widget: scroll bars and the mouse wheel scroll the page; middle-drag and
 //! Space+drag pan it; Ctrl+wheel and pinch zoom about the pointer.
 
+use crate::i18n::tr;
 use egui::containers::scroll_area::{DragScroll, ScrollSource};
 use egui::{CursorIcon, PointerButton, Rect, ScrollArea, Sense, UiBuilder};
 use notecraft_core::{Gesture, Vec2};
@@ -19,7 +20,9 @@ use crate::themes::ThemeTokens;
 const NOTICE_TOP: f32 = 96.0;
 
 /// The accessible name of the canvas, which UI tests look up.
-pub const LABEL: &str = "Canvas";
+pub fn label() -> String {
+    tr("region-canvas")
+}
 
 /// Draw the canvas in `rect`. Zoom gestures are pushed onto `clicked` as `view.zoom`
 /// commands. Returns the canvas width in points, for `view.zoom_page_width`.
@@ -132,7 +135,7 @@ pub fn show(
                     Rect::from_min_size(ui.max_rect().min, egui::vec2(extent.x, extent.y));
                 let response = ui.allocate_rect(content, Sense::click_and_drag());
                 response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Other, true, LABEL)
+                    egui::WidgetInfo::labeled(egui::WidgetType::Other, true, label())
                 });
                 let map = PageToScreen {
                     origin: content.min,
@@ -680,10 +683,13 @@ fn apply_touch(
 /// egui gives the bar for axis `d` (0 horizontal, 1 vertical) the id `area.with(d)`; a bar not
 /// shown this frame is skipped so no empty node is made for it.
 fn name_scroll_bars(ctx: &egui::Context, area: egui::Id) {
-    for (axis, name) in [(0_usize, "Horizontal"), (1, "Vertical")] {
+    for (axis, name) in [
+        (0_usize, tr("a11y-scroll-horizontal")),
+        (1, tr("a11y-scroll-vertical")),
+    ] {
         let id = area.with(axis);
         if ctx.read_response(id).is_some() {
-            ctx.accesskit_node_builder(id, |node| node.set_label(name));
+            ctx.accesskit_node_builder(id, |node| node.set_label(name.as_str()));
         }
     }
 }

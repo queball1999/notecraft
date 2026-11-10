@@ -2,6 +2,7 @@
 //! slider. egui's own picker adds a row of R, G, B, A fields the dialog already has, so the
 //! dialog draws these parts itself.
 
+use crate::i18n::tr;
 use egui::ecolor::Hsva;
 use egui::epaint::{CircleShape, Mesh};
 use egui::{Color32, Pos2, Rect, Response, Sense, Shape, Stroke, StrokeKind, Ui};
@@ -26,13 +27,17 @@ fn contrast(c: Color32) -> Color32 {
 pub(super) fn show(ui: &mut Ui, hsva: &mut Hsva, border: Color32) -> bool {
     // Kept as HSVA, so a grey keeps its hue and raising saturation brings it back.
     let mut changed = square(ui, hsva, border);
-    changed |= slider(ui, "Hue", &mut hsva.h, border, |t| {
+    changed |= slider(ui, &tr("ribbon-picker-hue"), &mut hsva.h, border, |t| {
         Color32::from(Hsva::new(t, 1.0, 1.0, 1.0))
     });
     let opaque = Hsva { a: 1.0, ..*hsva };
-    changed |= slider(ui, "Transparency", &mut hsva.a, border, |t| {
-        Color32::from(Hsva { a: t, ..opaque })
-    });
+    changed |= slider(
+        ui,
+        &tr("ribbon-picker-transparency"),
+        &mut hsva.a,
+        border,
+        |t| Color32::from(Hsva { a: t, ..opaque }),
+    );
     changed
 }
 
@@ -40,7 +45,11 @@ pub(super) fn show(ui: &mut Ui, hsva: &mut Hsva, border: Color32) -> bool {
 fn square(ui: &mut Ui, hsva: &mut Hsva, border: Color32) -> bool {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(SIZE, SIZE), Sense::click_and_drag());
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Slider, true, "Saturation and brightness")
+        egui::WidgetInfo::labeled(
+            egui::WidgetType::Slider,
+            true,
+            tr("ribbon-picker-saturation"),
+        )
     });
     let mut changed = false;
     if let Some(pos) = response.interact_pointer_pos() {

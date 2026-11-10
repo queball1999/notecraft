@@ -10,7 +10,7 @@ use egui_kittest::kittest::Queryable;
 use notecraft_engine::cmd::Value;
 use serde_json::json;
 
-use crate::canvas::link_picker::LABEL as PICKER;
+use crate::canvas::link_picker::label;
 use crate::{AppShell, FilePicker};
 
 const WINDOW: egui::Vec2 = egui::vec2(1280.0, 800.0);
@@ -215,12 +215,12 @@ fn typing_double_brackets_opens_the_picker_and_enter_inserts_a_link() {
         ],
         "Notes/Plain.md",
     );
-    assert!(s.harness.query_by_label(PICKER).is_none());
+    assert!(s.harness.query_by_label(&label()).is_none());
     click_page(&mut s, 300.0, 134.0);
     type_text(&mut s, "[");
-    assert!(s.harness.query_by_label(PICKER).is_none());
+    assert!(s.harness.query_by_label(&label()).is_none());
     type_text(&mut s, "[");
-    assert!(s.harness.query_by_label(PICKER).is_some());
+    assert!(s.harness.query_by_label(&label()).is_some());
     // Typing filters the list.
     type_text(&mut s, "Sec");
     assert!(s.harness.query_by_label("Second, Notes").is_some());
@@ -228,7 +228,7 @@ fn typing_double_brackets_opens_the_picker_and_enter_inserts_a_link() {
     s.harness.key_press(egui::Key::Enter);
     s.harness.run_steps(4);
     assert!(page_text(&s).contains("[[Second]]"), "{}", page_text(&s));
-    assert!(s.harness.query_by_label(PICKER).is_none());
+    assert!(s.harness.query_by_label(&label()).is_none());
     // The link is a real one: it shows as a link, and Undo takes it out as one step.
     s.harness.state_mut().dispatch("edit.undo", Value::Null);
     s.harness.run_steps(4);
@@ -283,7 +283,7 @@ fn the_arrow_keys_move_the_highlight_and_a_click_chooses() {
     s.harness.get_by_label("Third, Notes").click();
     s.harness.run_steps(4);
     assert!(page_text(&s).contains("[[Third]]"), "{}", page_text(&s));
-    assert!(s.harness.query_by_label(PICKER).is_none());
+    assert!(s.harness.query_by_label(&label()).is_none());
 }
 
 #[test]
@@ -294,14 +294,14 @@ fn escape_closes_the_picker_and_keeps_what_was_typed() {
     );
     click_page(&mut s, 300.0, 134.0);
     type_text(&mut s, "[[Se");
-    assert!(s.harness.query_by_label(PICKER).is_some());
+    assert!(s.harness.query_by_label(&label()).is_some());
     s.harness.key_press(egui::Key::Escape);
     s.harness.run_steps(4);
-    assert!(s.harness.query_by_label(PICKER).is_none());
+    assert!(s.harness.query_by_label(&label()).is_none());
     assert!(page_text(&s).contains("[[Se"));
     // Typing on does not bring it back.
     type_text(&mut s, "c");
-    assert!(s.harness.query_by_label(PICKER).is_none());
+    assert!(s.harness.query_by_label(&label()).is_none());
 }
 
 #[test]

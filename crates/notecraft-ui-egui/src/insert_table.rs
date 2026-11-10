@@ -2,6 +2,7 @@
 //! picker does not offer (it stops at 10 by 8). OK runs `insert.table { rows, columns }`; Esc or
 //! Cancel closes it.
 
+use crate::i18n::{tr, tr_args};
 use egui::{Context, Id, RichText};
 use notecraft_engine::cmd::{ids, Map, Value};
 use notecraft_markdown::table::MAX_COLUMNS;
@@ -10,7 +11,10 @@ use crate::ribbon::Clicked;
 use crate::themes::ThemeTokens;
 
 /// Title of the dialog window, which is also what a screen reader announces.
-pub const TITLE: &str = "Insert Table";
+/// The window title.
+pub fn title() -> String {
+    tr("insert-table-title")
+}
 
 /// Most rows the dialog accepts.
 pub const MAX_ROWS: usize = notecraft_engine::cmd::MAX_INSERT_TABLE_ROWS;
@@ -65,7 +69,7 @@ impl InsertTable {
         let mut close = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         let focus = std::mem::take(&mut self.focus_pending);
         let mut submit = false;
-        egui::Window::new(TITLE)
+        egui::Window::new(title())
             .id(Id::new("insert_table_dialog"))
             .collapsible(false)
             .resizable(false)
@@ -80,17 +84,25 @@ impl InsertTable {
                             .labelled_by(name.id);
                         if parse_size(value, max).is_none() {
                             ui.label(
-                                RichText::new(format!("1 to {max}"))
-                                    .color(t.text_muted)
-                                    .size(12.0),
+                                RichText::new(tr_args(
+                                    "insert-table-range",
+                                    &[("max", max.into())],
+                                ))
+                                .color(t.text_muted)
+                                .size(12.0),
                             );
                         }
                         edit
                     })
                     .inner
                 };
-                let first = field(ui, "Number of columns:", &mut self.columns, MAX_COLUMNS);
-                let second = field(ui, "Number of rows:", &mut self.rows, MAX_ROWS);
+                let first = field(
+                    ui,
+                    &tr("insert-table-columns"),
+                    &mut self.columns,
+                    MAX_COLUMNS,
+                );
+                let second = field(ui, &tr("insert-table-rows"), &mut self.rows, MAX_ROWS);
                 if focus {
                     first.request_focus();
                 }
@@ -101,7 +113,9 @@ impl InsertTable {
                 ui.add_space(8.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
-                        .add(egui::Button::new("Cancel").min_size(egui::vec2(72.0, 28.0)))
+                        .add(
+                            egui::Button::new(tr("dialog-cancel")).min_size(egui::vec2(72.0, 28.0)),
+                        )
                         .clicked()
                     {
                         close = true;

@@ -8,6 +8,7 @@
 //! pictures from freezing the window, at most one picture is decoded per frame; the rest show
 //! "Loading picture" for a frame or two.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 
 use egui::{ColorImage, TextureHandle, TextureId, TextureOptions};
@@ -274,7 +275,7 @@ pub(super) struct PictureLoader<'a> {
 
 fn reason(err: &PictureError) -> String {
     match err {
-        PictureError::Missing => "the file is missing".to_owned(),
+        PictureError::Missing => tr("canvas-picture-missing"),
         other => other.to_string(),
     }
 }
@@ -412,14 +413,14 @@ impl PictureSource for PictureLoader<'_> {
             };
         }
         if self.cache.entries.len() >= MAX_ENTRIES {
-            return Shown::Failed("too many pictures on this page".to_owned());
+            return Shown::Failed(tr("canvas-pictures-too-many"));
         }
         let Some(path) = self.session.attachment_path(link) else {
             let err = PictureError::Missing;
             self.cache
                 .entries
                 .insert(link.to_owned(), Entry::Failed(err.clone()));
-            return Shown::Failed("not a picture file in this notebook".to_owned());
+            return Shown::Failed(tr("canvas-picture-not-found"));
         };
         if self.cache.decoded_this_frame >= DECODES_PER_FRAME {
             self.ctx.request_repaint();

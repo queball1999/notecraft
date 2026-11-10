@@ -2,6 +2,7 @@
 //! is open: New Notebook, Open Notebook, Open File, and the recent list. The recent list is
 //! also on the File backstage's Open page.
 
+use crate::i18n::{tr, tr_args};
 use egui::{Align, Button, Layout, RichText, Sense, Stroke, Ui};
 use notecraft_engine::cmd::{ids, CommandId, Map, Value};
 use notecraft_engine::recent::{RecentItem, RecentKind, Recents};
@@ -14,9 +15,9 @@ const ROW_HEIGHT: f32 = 44.0;
 
 /// The three ways to get a notebook open, as on the start page and the backstage.
 pub(crate) const OPEN_ACTIONS: [(&str, CommandId); 3] = [
-    ("New Notebook", ids::FILE_NEW_NOTEBOOK),
-    ("Open Notebook", ids::FILE_OPEN_NOTEBOOK),
-    ("Open File", ids::FILE_OPEN),
+    ("start-new-notebook", ids::FILE_NEW_NOTEBOOK),
+    ("start-open-notebook", ids::FILE_OPEN_NOTEBOOK),
+    ("start-open-file", ids::FILE_OPEN),
 ];
 
 fn clicked(command: CommandId) -> Clicked {
@@ -49,7 +50,7 @@ pub fn show(ui: &mut Ui, recents: &Recents, tokens: &ThemeTokens, out: &mut Vec<
         ui.with_layout(Layout::top_down(Align::Min), |ui| {
             ui.label(RichText::new("NoteCraft").size(30.0).color(tokens.text));
             ui.label(
-                RichText::new("Open a notebook to get started.")
+                RichText::new(tr("start-open-a-notebook-to-get-started"))
                     .size(15.0)
                     .color(tokens.text_muted),
             );
@@ -73,7 +74,7 @@ pub(crate) fn framed(label: &str, size: f32, tokens: &ThemeTokens) -> Button<'st
 pub(crate) fn action_buttons(ui: &mut Ui, tokens: &ThemeTokens, out: &mut Vec<Clicked>) {
     ui.horizontal(|ui| {
         for (label, command) in OPEN_ACTIONS {
-            let button = framed(label, 14.0, tokens).min_size(egui::vec2(140.0, 34.0));
+            let button = framed(&tr(label), 14.0, tokens).min_size(egui::vec2(140.0, 34.0));
             if ui.add(button).clicked() {
                 out.push(clicked(command));
             }
@@ -89,11 +90,15 @@ pub(crate) fn recent_list(
     tokens: &ThemeTokens,
     out: &mut Vec<Clicked>,
 ) {
-    ui.label(RichText::new("Recent").size(18.0).color(tokens.text));
+    ui.label(
+        RichText::new(tr("start-recent"))
+            .size(18.0)
+            .color(tokens.text),
+    );
     ui.add_space(6.0);
     if recents.is_empty() {
         ui.label(
-            RichText::new("Notebooks and pages you open show up here.").color(tokens.text_muted),
+            RichText::new(tr("start-notebooks-and-pages-you-open-show")).color(tokens.text_muted),
         );
         return;
     }
@@ -103,7 +108,10 @@ pub(crate) fn recent_list(
         }
     }
     ui.add_space(6.0);
-    if ui.add(framed("Clear Recent", 13.0, tokens)).clicked() {
+    if ui
+        .add(framed(&tr("start-clear-recent"), 13.0, tokens))
+        .clicked()
+    {
         out.push(clicked(ids::FILE_RECENT_CLEAR));
     }
 }
@@ -112,8 +120,8 @@ fn recent_row(ui: &mut Ui, item: &RecentItem, tokens: &ThemeTokens) -> egui::Res
     let size = egui::vec2(ui.available_width(), ROW_HEIGHT);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let kind = match item.kind {
-        RecentKind::Notebook => "Notebook",
-        RecentKind::Page => "Page",
+        RecentKind::Notebook => tr("start-kind-notebook"),
+        RecentKind::Page => tr("start-kind-page"),
     };
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, item.name()));
     let painter = ui.painter();
@@ -140,7 +148,13 @@ fn recent_row(ui: &mut Ui, item: &RecentItem, tokens: &ThemeTokens) -> egui::Res
     painter.text(
         left + egui::vec2(0.0, 20.0),
         egui::Align2::LEFT_TOP,
-        format!("{kind}  {}", item.path),
+        tr_args(
+            "start-recent-detail",
+            &[
+                ("kind", kind.as_str().into()),
+                ("path", item.path.as_str().into()),
+            ],
+        ),
         egui::FontId::proportional(12.0),
         tokens.text_muted,
     );

@@ -4,6 +4,7 @@
 //! id. The caret and selection live in the session, so this module keeps only what lasts a
 //! gesture: a drag in progress, the remembered column for Up and Down, and the IME composition.
 
+use crate::i18n::tr;
 use egui::{CursorIcon, EventFilter, Id, PointerButton, Pos2, Rect, Sense, Stroke};
 use notecraft_core::Vec2;
 use notecraft_engine::cmd::{ids, CommandId, Value};
@@ -317,7 +318,7 @@ fn handles(
             Sense::drag(),
         );
         bar.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Other, true, "Move container")
+            egui::WidgetInfo::labeled(egui::WidgetType::Other, true, tr("canvas-move-container"))
         });
         let edge = ui.interact(
             screen_rect(map, edge_rect(container.rect)),
@@ -325,7 +326,7 @@ fn handles(
             Sense::drag(),
         );
         edge.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Other, true, "Resize container")
+            egui::WidgetInfo::labeled(egui::WidgetType::Other, true, tr("canvas-resize-container"))
         });
         let zoom = map.zoom.max(0.01);
         if bar.drag_started_by(PointerButton::Primary) {

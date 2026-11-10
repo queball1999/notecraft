@@ -3,6 +3,7 @@
 //! `tag.summary.set_unchecked`, `tag.summary.refresh`, `tag.summary.open_item`,
 //! `tag.summary.create_page`, `tag.summary.close`); it never changes the session itself.
 
+use crate::i18n::{tr, tr_args};
 use egui::{Color32, FontId, RichText, Ui};
 use notecraft_engine::cmd::{ids, Map, Value};
 use notecraft_engine::{SearchScope, Session, SummaryGroup, SummaryItem};
@@ -159,11 +160,15 @@ pub(crate) fn show(ui: &mut Ui, session: &Session, t: &ThemeTokens, out: &mut Ve
     let state = session.tag_summary();
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Tags Summary").strong().color(t.sidebar_text));
+        ui.label(
+            RichText::new(tr("tags-summary-tags-summary"))
+                .strong()
+                .color(t.sidebar_text),
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
-                .button("Close")
-                .on_hover_text("Close the Tags Summary")
+                .button(tr("dialog-close"))
+                .on_hover_text(tr("tags-summary-close-the-tags-summary"))
                 .clicked()
             {
                 out.push(plain(ids::TAG_SUMMARY_CLOSE));
@@ -172,14 +177,14 @@ pub(crate) fn show(ui: &mut Ui, session: &Session, t: &ThemeTokens, out: &mut Ve
     });
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Group tags by").color(t.text_muted));
+        ui.label(RichText::new(tr("tags-summary-group-tags-by")).color(t.text_muted));
         if let Some(group) = choice(
             ui,
             "tag_summary_group",
-            "Group tags by",
+            &tr("tags-summary-group-label"),
             &SummaryGroup::LIST,
             state.group,
-            SummaryGroup::label,
+            crate::search_pane::group_label,
         ) {
             out.push(command(
                 ids::TAG_SUMMARY_SET_GROUP,
@@ -188,14 +193,14 @@ pub(crate) fn show(ui: &mut Ui, session: &Session, t: &ThemeTokens, out: &mut Ve
         }
     });
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Search").color(t.text_muted));
+        ui.label(RichText::new(tr("dialog-search")).color(t.text_muted));
         if let Some(scope) = choice(
             ui,
             "tag_summary_scope",
-            "Tags search scope",
+            &tr("tags-summary-scope-label"),
             &SearchScope::LIST,
             state.scope,
-            SearchScope::label,
+            crate::search_pane::scope_label,
         ) {
             out.push(command(
                 ids::TAG_SUMMARY_SET_SCOPE,
@@ -205,7 +210,7 @@ pub(crate) fn show(ui: &mut Ui, session: &Session, t: &ThemeTokens, out: &mut Ve
     });
     let mut only = state.only_unchecked;
     if ui
-        .checkbox(&mut only, "Show only unchecked items")
+        .checkbox(&mut only, tr("tags-summary-show-only-unchecked-items"))
         .changed()
     {
         let mut map = Map::new();
@@ -217,12 +222,15 @@ pub(crate) fn show(ui: &mut Ui, session: &Session, t: &ThemeTokens, out: &mut Ve
     }
     let count = state.summary.as_ref().map_or(0, |s| s.count());
     ui.horizontal(|ui| {
-        if ui.button("Refresh Results").clicked() {
+        if ui.button(tr("tags-summary-refresh-results")).clicked() {
             out.push(plain(ids::TAG_SUMMARY_REFRESH));
         }
         let create = ui
-            .add_enabled(count > 0, egui::Button::new("Create Summary Page"))
-            .on_hover_text("Write a new page in this section listing these items");
+            .add_enabled(
+                count > 0,
+                egui::Button::new(tr("tags-summary-create-summary-page")),
+            )
+            .on_hover_text(tr("tags-summary-write-a-new-page-in-this"));
         if create.clicked() {
             out.push(plain(ids::TAG_SUMMARY_CREATE_PAGE));
         }
@@ -230,14 +238,15 @@ pub(crate) fn show(ui: &mut Ui, session: &Session, t: &ThemeTokens, out: &mut Ve
     ui.separator();
 
     let Some(summary) = &state.summary else {
-        ui.label(RichText::new("Press Refresh Results to list tagged notes.").color(t.text_muted));
+        ui.label(
+            RichText::new(tr("tags-summary-press-refresh-results-to-list-tagged"))
+                .color(t.text_muted),
+        );
         return;
     };
     let text = match (count, summary.truncated) {
-        (0, _) => "No tagged notes found.".to_owned(),
-        (1, _) => "1 note".to_owned(),
-        (n, true) => format!("First {n} notes"),
-        (n, false) => format!("{n} notes"),
+        (n, true) => tr_args("tags-summary-notes-first", &[("count", n.into())]),
+        (n, false) => tr_args("tags-summary-notes-count", &[("count", n.into())]),
     };
     ui.label(RichText::new(text).color(t.text_muted));
     let multi = session.notebooks().len() > 1 && summary.scope == SearchScope::All;

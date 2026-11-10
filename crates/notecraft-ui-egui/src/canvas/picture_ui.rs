@@ -8,6 +8,7 @@
 //! with the page point, so a whole drag is one undo step. An object that flowed inside its
 //! container leaves it when dropped (docs/markdown.md section 3.4).
 
+use crate::i18n::tr_args;
 use egui::{CursorIcon, Rect, Sense, Stroke};
 use notecraft_core::{Aabb, Vec2};
 use notecraft_engine::cmd::{ids, CommandId, Map, Value};
@@ -208,7 +209,11 @@ pub(super) fn show(
         let response = ui.interact(rect, id, sense);
         let alt = hit.alt.clone();
         response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Picture {alt}"))
+            egui::WidgetInfo::labeled(
+                egui::WidgetType::Button,
+                true,
+                tr_args("canvas-picture-name", &[("alt", alt.as_str().into())]),
+            )
         });
         if editable {
             let object = (ObjectKind::Picture, hit.link.as_str(), hit.nth, hit.rect);
@@ -283,7 +288,11 @@ pub(super) fn files(
         let response = ui.interact(rect, id, sense);
         let name = hit.name.clone();
         response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("Open {name}"))
+            egui::WidgetInfo::labeled(
+                egui::WidgetType::Button,
+                true,
+                tr_args("canvas-attachment-open", &[("name", name.as_str().into())]),
+            )
         });
         if movable {
             let object = (ObjectKind::File, hit.link.as_str(), hit.nth, hit.rect);

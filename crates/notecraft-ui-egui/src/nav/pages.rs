@@ -1,6 +1,7 @@
 //! The page list: the current section's pages, subpages indented, with Add Page on top. Rows
 //! have a context menu, rename in place (double-click or the menu), and drag to reorder.
 
+use crate::i18n::tr;
 use egui::{RichText, Ui};
 use notecraft_engine::cmd::ids;
 use notecraft_engine::Session;
@@ -19,7 +20,7 @@ pub(crate) fn show(
 ) {
     ui.add_space(6.0);
     let (add, _) = Row {
-        label: "Add Page",
+        label: &tr("nav-add-page"),
         item: false,
         selected: false,
         level: 0,
@@ -29,7 +30,7 @@ pub(crate) fn show(
     }
     .show(ui, t);
     if add
-        .on_hover_text("Add a page to this section (Ctrl+N)")
+        .on_hover_text(tr("nav-add-a-page-to-this-section"))
         .clicked()
     {
         out.push(plain(ids::PAGE_NEW));
@@ -37,11 +38,11 @@ pub(crate) fn show(
     ui.separator();
 
     let Some(section) = session.current_section() else {
-        ui.label(RichText::new("No section is open.").color(t.text_muted));
+        ui.label(RichText::new(tr("nav-no-section-is-open")).color(t.text_muted));
         return;
     };
     if section.pages.is_empty() {
-        ui.label(RichText::new("This section is empty.").color(t.text_muted));
+        ui.label(RichText::new(tr("nav-this-section-is-empty")).color(t.text_muted));
         return;
     }
     let current = session.selection().page.as_deref();

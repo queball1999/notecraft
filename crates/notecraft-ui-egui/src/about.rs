@@ -5,6 +5,7 @@
 //! The build details are gathered by the app (layer 7) and passed in as an [`AppInfo`], so
 //! this crate stays testable with fake values.
 
+use crate::i18n::tr;
 use egui::{CollapsingHeader, Frame, Grid, Margin, RichText, ScrollArea, Stroke, Ui};
 use notecraft_engine::cmd::{ids, Value};
 
@@ -13,8 +14,9 @@ use crate::start;
 use crate::themes::{mix, ThemeTokens};
 
 /// What NoteCraft is, in one line.
-pub const DESCRIPTION: &str =
-    "A clean-room, open-source note-taking app compatible with the OneNote workflow.";
+pub fn description() -> String {
+    tr("about-description")
+}
 
 /// Reverse-DNS app ID.
 pub const APP_ID: &str = "io.github.queball1999.notecraft";
@@ -23,11 +25,14 @@ pub const APP_ID: &str = "io.github.queball1999.notecraft";
 pub const COPYRIGHT: &str = "Copyright (c) 2026 The NoteCraft Contributors";
 
 /// The license summary.
-pub const LICENSE_LINE: &str =
-    "Dual-licensed under the MIT License or the Apache License, Version 2.0, at your option.";
+pub fn license_line() -> String {
+    tr("about-license-line")
+}
 
 /// The trademark notice, always visible on the page.
-pub const TRADEMARK_NOTICE: &str = "Microsoft, OneNote, Office, and Microsoft 365 are trademarks of the Microsoft group of companies. NoteCraft is an independent open-source project. It is not affiliated with, sponsored by, or endorsed by Microsoft Corporation. These names are used only to describe the workflow NoteCraft is compatible with. NoteCraft contains no Microsoft code, artwork, icons, fonts, or templates.";
+pub fn trademark_notice() -> String {
+    tr("about-trademark-notice")
+}
 
 /// Where the source code lives.
 pub const SOURCE_URL: &str = "https://github.com/Queball1999/notecraft";
@@ -36,7 +41,9 @@ pub const ISSUES_URL: &str = "https://github.com/Queball1999/notecraft/issues";
 /// Where the releases are.
 pub const RELEASES_URL: &str = "https://github.com/Queball1999/notecraft/releases";
 
-const THIRD_PARTY_SENTENCE: &str = "NoteCraft is built with open-source Rust crates, each under its own license. They are listed in the source repository (Cargo.lock).";
+fn third_party_sentence() -> String {
+    tr("about-third-party-sentence")
+}
 
 const MIT_TEXT: &str = include_str!("../../../LICENSE-MIT");
 const APACHE_TEXT: &str = include_str!("../../../LICENSE-APACHE");
@@ -147,9 +154,13 @@ pub(crate) fn show(ui: &mut Ui, t: &ThemeTokens, info: &AppInfo, out: &mut Vec<C
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.set_max_width(PAGE_WIDTH);
-            ui.label(RichText::new("About NoteCraft").size(28.0).color(t.text));
+            ui.label(
+                RichText::new(tr("about-about-notecraft"))
+                    .size(28.0)
+                    .color(t.text),
+            );
             ui.add_space(8.0);
-            body(ui, DESCRIPTION, t);
+            body(ui, &description(), t);
 
             ui.add_space(12.0);
             Frame::new()
@@ -159,32 +170,35 @@ pub(crate) fn show(ui: &mut Ui, t: &ThemeTokens, info: &AppInfo, out: &mut Vec<C
                 .inner_margin(Margin::same(12))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    body(ui, TRADEMARK_NOTICE, t);
+                    body(ui, &trademark_notice(), t);
                 });
 
-            heading(ui, "Version", t);
+            heading(ui, &tr("about-version"), t);
             Grid::new("about_info")
                 .num_columns(2)
                 .spacing([24.0, 6.0])
                 .show(ui, |ui| {
-                    row(ui, "Version", or_unknown(&info.version), t);
-                    row(ui, "Commit", or_unknown(&info.commit), t);
-                    row(ui, "Build date", or_unknown(&info.build_date), t);
-                    row(ui, "Build profile", or_unknown(&info.profile), t);
-                    row(ui, "Target", or_unknown(&info.target), t);
-                    row(ui, "System", or_unknown(&info.os), t);
-                    row(ui, "App ID", APP_ID, t);
-                    row(ui, "Copyright", COPYRIGHT, t);
+                    row(ui, &tr("about-version"), or_unknown(&info.version), t);
+                    row(ui, &tr("about-commit"), or_unknown(&info.commit), t);
+                    row(ui, &tr("about-build-date"), or_unknown(&info.build_date), t);
+                    row(ui, &tr("about-build-profile"), or_unknown(&info.profile), t);
+                    row(ui, &tr("about-target"), or_unknown(&info.target), t);
+                    row(ui, &tr("about-system"), or_unknown(&info.os), t);
+                    row(ui, &tr("about-app-id"), APP_ID, t);
+                    row(ui, &tr("about-copyright"), COPYRIGHT, t);
                 });
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if ui.add(start::framed("Copy", 14.0, t)).clicked() {
+                if ui.add(start::framed(&tr("about-copy"), 14.0, t)).clicked() {
                     out.push(Clicked {
                         command: ids::FILE_COPY_ABOUT_INFO,
                         args: Value::Null,
                     });
                 }
-                if ui.add(start::framed("What's New", 14.0, t)).clicked() {
+                if ui
+                    .add(start::framed(&tr("about-whats-new"), 14.0, t))
+                    .clicked()
+                {
                     out.push(Clicked {
                         command: ids::HELP_WHATS_NEW,
                         args: Value::Null,
@@ -192,43 +206,43 @@ pub(crate) fn show(ui: &mut Ui, t: &ThemeTokens, info: &AppInfo, out: &mut Vec<C
                 }
             });
 
-            heading(ui, "Folders", t);
+            heading(ui, &tr("about-folders"), t);
             Grid::new("about_paths")
                 .num_columns(2)
                 .spacing([24.0, 6.0])
                 .show(ui, |ui| {
                     row(
                         ui,
-                        "Settings folder",
+                        &tr("about-settings-folder"),
                         info.settings_dir
                             .as_deref()
-                            .unwrap_or("none (settings are kept in memory)"),
+                            .unwrap_or(&tr("about-no-settings-folder")),
                         t,
                     );
                     row(
                         ui,
-                        "Log folder",
+                        &tr("about-log-folder"),
                         info.log_dir
                             .as_deref()
-                            .unwrap_or("none (file logging is off)"),
+                            .unwrap_or(&tr("about-no-log-folder")),
                         t,
                     );
                 });
 
-            heading(ui, "License", t);
-            body(ui, LICENSE_LINE, t);
-            notice(ui, "MIT License", MIT_TEXT, t);
-            notice(ui, "Apache License, Version 2.0", APACHE_TEXT, t);
+            heading(ui, &tr("about-license"), t);
+            body(ui, &license_line(), t);
+            notice(ui, &tr("about-mit-license"), MIT_TEXT, t);
+            notice(ui, &tr("about-apache-license"), APACHE_TEXT, t);
 
-            heading(ui, "Third-party notices", t);
-            body(ui, THIRD_PARTY_SENTENCE, t);
-            notice(ui, "Bundled assets and adapted code", ATTRIBUTION_TEXT, t);
+            heading(ui, &tr("about-third-party-notices"), t);
+            body(ui, &third_party_sentence(), t);
+            notice(ui, &tr("about-bundled-assets"), ATTRIBUTION_TEXT, t);
 
-            heading(ui, "Links", t);
+            heading(ui, &tr("about-links"), t);
             ui.horizontal_wrapped(|ui| {
-                link(ui, "Source code", SOURCE_URL, t);
-                link(ui, "Report an issue", ISSUES_URL, t);
-                link(ui, "Releases", RELEASES_URL, t);
+                link(ui, &tr("about-source-code"), SOURCE_URL, t);
+                link(ui, &tr("about-report-an-issue"), ISSUES_URL, t);
+                link(ui, &tr("about-releases"), RELEASES_URL, t);
             });
             ui.add_space(16.0);
         });
@@ -350,9 +364,9 @@ mod tests {
             "x86_64-pc-windows-msvc",
             APP_ID,
             COPYRIGHT,
-            DESCRIPTION,
-            LICENSE_LINE,
-            TRADEMARK_NOTICE,
+            &description(),
+            &license_line(),
+            &trademark_notice(),
             "C:\\Fake\\Settings",
             "C:\\Fake\\Settings\\logs",
         ] {
@@ -421,17 +435,17 @@ mod tests {
     #[test]
     fn fixed_texts_are_plain_ascii() {
         for text in [
-            DESCRIPTION,
+            &description(),
             COPYRIGHT,
-            LICENSE_LINE,
-            TRADEMARK_NOTICE,
-            THIRD_PARTY_SENTENCE,
+            &license_line(),
+            &trademark_notice(),
+            &third_party_sentence(),
             MIT_TEXT,
             APACHE_TEXT,
             ATTRIBUTION_TEXT,
         ] {
             assert!(text.is_ascii());
         }
-        assert!(TRADEMARK_NOTICE.contains("not affiliated with, sponsored by, or endorsed by"));
+        assert!(trademark_notice().contains("not affiliated with, sponsored by, or endorsed by"));
     }
 }

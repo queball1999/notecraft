@@ -6,6 +6,7 @@
 //!
 //! The icons are drawn here from triangles and bars; they are original work.
 
+use crate::i18n::tr;
 use egui::{Color32, Pos2, Rect, Sense, Shape, Stroke, Ui, WidgetInfo, WidgetType};
 use notecraft_engine::cmd::{ids, CommandId, Map, Value};
 use notecraft_engine::Session;
@@ -17,13 +18,27 @@ use crate::themes::ThemeTokens;
 pub const HEIGHT: f32 = 40.0;
 
 /// The accessible names of the controls, which UI tests look up.
-pub const REWIND: &str = "Rewind";
-pub const SKIP_BACK: &str = "Skip back";
-pub const PLAY: &str = "Play";
-pub const PAUSE: &str = "Pause";
-pub const SKIP_FORWARD: &str = "Skip forward";
-pub const POSITION: &str = "Replay position";
-pub const CLOSE: &str = "Close replay";
+pub fn rewind() -> String {
+    tr("replay-rewind")
+}
+pub fn skip_back() -> String {
+    tr("replay-skip-back")
+}
+pub fn play() -> String {
+    tr("replay-play")
+}
+pub fn pause() -> String {
+    tr("replay-pause")
+}
+pub fn skip_forward() -> String {
+    tr("replay-skip-forward")
+}
+pub fn position() -> String {
+    tr("replay-position")
+}
+pub fn close() -> String {
+    tr("replay-close")
+}
 
 /// The room the bar takes: its height, or 0 while no replay runs.
 pub fn height(session: &Session) -> f32 {
@@ -111,7 +126,7 @@ fn paint_glyph(ui: &Ui, rect: Rect, glyph: Glyph, color: Color32) {
 }
 
 /// One icon button; true when it was clicked.
-fn icon_button(ui: &mut Ui, tokens: &ThemeTokens, label: &'static str, glyph: Glyph) -> bool {
+fn icon_button(ui: &mut Ui, tokens: &ThemeTokens, label: &str, glyph: Glyph) -> bool {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(32.0, 28.0), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, label));
     let response = response.on_hover_text(label);
@@ -140,7 +155,7 @@ fn slider(
     out: &mut Vec<Clicked>,
 ) {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 28.0), Sense::click_and_drag());
-    response.widget_info(|| WidgetInfo::slider(true, f64::from(time), POSITION));
+    response.widget_info(|| WidgetInfo::slider(true, f64::from(time), position()));
     let track = Rect::from_center_size(rect.center(), egui::vec2(rect.width() - 14.0, 4.0));
     let fraction = if total > 0.0 {
         (time / total).clamp(0.0, 1.0)
@@ -194,21 +209,21 @@ pub fn show(
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.add_space(10.0);
             ui.spacing_mut().item_spacing.x = 2.0;
-            if icon_button(ui, tokens, REWIND, Glyph::Rewind) {
+            if icon_button(ui, tokens, &rewind(), Glyph::Rewind) {
                 push(out, ids::REPLAY_REWIND, Value::Null);
             }
-            if icon_button(ui, tokens, SKIP_BACK, Glyph::SkipBack) {
+            if icon_button(ui, tokens, &skip_back(), Glyph::SkipBack) {
                 push(out, ids::REPLAY_SKIP_BACK, Value::Null);
             }
             let (label, glyph, command) = if playing {
-                (PAUSE, Glyph::Pause, ids::REPLAY_PAUSE)
+                (pause(), Glyph::Pause, ids::REPLAY_PAUSE)
             } else {
-                (PLAY, Glyph::Play, ids::REPLAY_PLAY)
+                (play(), Glyph::Play, ids::REPLAY_PLAY)
             };
-            if icon_button(ui, tokens, label, glyph) {
+            if icon_button(ui, tokens, &label, glyph) {
                 push(out, command, Value::Null);
             }
-            if icon_button(ui, tokens, SKIP_FORWARD, Glyph::SkipForward) {
+            if icon_button(ui, tokens, &skip_forward(), Glyph::SkipForward) {
                 push(out, ids::REPLAY_SKIP_FORWARD, Value::Null);
             }
             ui.add_space(8.0);
@@ -222,7 +237,7 @@ pub fn show(
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(10.0);
-                if ui.button(CLOSE).clicked() {
+                if ui.button(close()).clicked() {
                     push(out, ids::REPLAY_CLOSE, Value::Null);
                 }
             });

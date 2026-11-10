@@ -2,6 +2,7 @@
 //! widget only renders this table. Tab and group names and order follow OneNote 2016 to 2021;
 //! there are no tabs OneNote does not have (build_plan/02 PR 0.5).
 
+use crate::i18n::tr;
 use notecraft_engine::cmd::{ids, CommandId, Map, Value};
 
 use crate::icons::Icon;
@@ -62,7 +63,10 @@ pub fn args_value(args: &[Arg]) -> Value {
 /// An entry in a dropdown menu or the File backstage list.
 #[derive(Clone, Copy, Debug)]
 pub struct Item {
+    /// A message id in the string table (or, for a literal item, the text itself).
     pub label: &'static str,
+    /// The label is not translated (a font name, a theme name, a number).
+    pub literal: bool,
     pub command: CommandId,
     pub args: &'static [Arg],
     pub preview: Preview,
@@ -82,9 +86,27 @@ impl Item {
     pub const fn new(label: &'static str, command: CommandId) -> Self {
         Self {
             label,
+            literal: false,
             command,
             args: &[],
             preview: Preview::None,
+        }
+    }
+
+    /// An item whose label is shown as written: a font, theme, or paper name, or a number.
+    pub const fn literal(label: &'static str, command: CommandId) -> Self {
+        Self {
+            literal: true,
+            ..Self::new(label, command)
+        }
+    }
+
+    /// The label to show, in the current locale.
+    pub fn text(&self) -> String {
+        if self.literal {
+            self.label.to_owned()
+        } else {
+            tr(self.label)
         }
     }
 
@@ -249,6 +271,7 @@ impl Menu {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Button {
+    /// The message id of the label (also its stable identity).
     pub label: &'static str,
     pub icon: Icon,
     /// The command the button runs, or for a dropdown the command its items share.
@@ -259,6 +282,11 @@ pub struct Button {
 }
 
 impl Button {
+    /// The label to show, in the current locale.
+    pub fn text(&self) -> String {
+        tr(self.label)
+    }
+
     pub const fn large(label: &'static str, icon: Icon, command: CommandId) -> Self {
         Self::new(label, icon, command, Size::Large)
     }
@@ -434,6 +462,7 @@ pub enum Column {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Group {
+    /// The message id of the group's name.
     pub name: &'static str,
     pub columns: &'static [Column],
 }
@@ -447,13 +476,26 @@ pub enum TabKind {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Tab {
+    /// The message id of the tab's name.
     pub name: &'static str,
     /// The key tip letter (Alt, then this letter).
     pub key: &'static str,
     pub kind: TabKind,
 }
 
+impl Tab {
+    /// The tab's name, in the current locale.
+    pub fn title(&self) -> String {
+        tr(self.name)
+    }
+}
+
 impl Group {
+    /// The group's name, in the current locale.
+    pub fn title(&self) -> String {
+        tr(self.name)
+    }
+
     /// Every button in the group, in drawing order.
     pub fn buttons(&self) -> impl Iterator<Item = &'static Button> + '_ {
         self.columns
@@ -472,18 +514,18 @@ impl Group {
 
 /// Every command the ribbon can run, with the label it shows: buttons, their menu items,
 /// and the File backstage entries.
-pub fn all_commands() -> Vec<(&'static str, CommandId, &'static [Arg])> {
+pub fn all_commands() -> Vec<(String, CommandId, &'static [Arg])> {
     let mut out = Vec::new();
     for tab in TABS.iter().chain(CONTEXT_TABS) {
         match tab.kind {
             TabKind::Backstage(items) => {
-                out.extend(items.iter().map(|i| (i.label, i.command, i.args)));
+                out.extend(items.iter().map(|i| (i.text(), i.command, i.args)));
             }
             TabKind::Groups(groups) => {
                 for button in groups.iter().flat_map(|g| g.buttons().collect::<Vec<_>>()) {
-                    out.push((button.label, button.command, button.args));
+                    out.push((button.text(), button.command, button.args));
                     let items = button.menu.items();
-                    out.extend(items.iter().map(|i| (i.label, i.command, i.args)));
+                    out.extend(items.iter().map(|i| (i.text(), i.command, i.args)));
                 }
             }
         }
@@ -494,34 +536,42 @@ pub fn all_commands() -> Vec<(&'static str, CommandId, &'static [Arg])> {
 // File tab
 
 const BACKSTAGE: &[Item] = &[
-    Item::new("Info", ids::FILE_INFO),
-    Item::new("New", ids::FILE_NEW_NOTEBOOK),
-    Item::new("Open", ids::FILE_OPEN),
-    Item::new("Print", ids::FILE_PRINT),
-    Item::new("Export", ids::FILE_EXPORT),
-    Item::new("Close", ids::FILE_CLOSE_NOTEBOOK),
-    Item::new("Options", ids::FILE_OPTIONS),
-    Item::new("About", ids::FILE_ABOUT),
+    Item::new("ribbon-file-info", ids::FILE_INFO),
+    Item::new("ribbon-file-new", ids::FILE_NEW_NOTEBOOK),
+    Item::new("ribbon-file-open", ids::FILE_OPEN),
+    Item::new("ribbon-file-print", ids::FILE_PRINT),
+    Item::new("ribbon-file-export", ids::FILE_EXPORT),
+    Item::new("ribbon-file-close", ids::FILE_CLOSE_NOTEBOOK),
+    Item::new("ribbon-file-options", ids::FILE_OPTIONS),
+    Item::new("ribbon-file-about", ids::FILE_ABOUT),
 ];
 
 // Home tab
 
 const PASTE_OPTIONS: &[Item] = &[
-    Item::new("Keep Source Formatting", ids::EDIT_PASTE_KEEP_FORMATTING),
-    Item::new("Merge Formatting", ids::EDIT_PASTE_MERGE_FORMATTING),
-    Item::new("Keep Text Only", ids::EDIT_PASTE_TEXT_ONLY),
-    Item::new("Paste as Picture", ids::EDIT_PASTE_PICTURE),
+    Item::new(
+        "ribbon-home-keep-source-formatting",
+        ids::EDIT_PASTE_KEEP_FORMATTING,
+    ),
+    Item::new(
+        "ribbon-home-merge-formatting",
+        ids::EDIT_PASTE_MERGE_FORMATTING,
+    ),
+    Item::new("ribbon-home-keep-text-only", ids::EDIT_PASTE_TEXT_ONLY),
+    Item::new("ribbon-home-paste-as-picture", ids::EDIT_PASTE_PICTURE),
 ];
 
 const CLIPBOARD: Group = Group {
-    name: "Clipboard",
+    name: "ribbon-home-group-clipboard",
     columns: &[
-        Column::Large(Button::large("Paste", Icon::Paste, ids::EDIT_PASTE).split(PASTE_OPTIONS)),
+        Column::Large(
+            Button::large("ribbon-home-paste", Icon::Paste, ids::EDIT_PASTE).split(PASTE_OPTIONS),
+        ),
         Column::Stack(&[
-            Button::small("Cut", Icon::Cut, ids::EDIT_CUT),
-            Button::small("Copy", Icon::Copy, ids::EDIT_COPY),
+            Button::small("ribbon-home-cut", Icon::Cut, ids::EDIT_CUT),
+            Button::small("ribbon-home-copy", Icon::Copy, ids::EDIT_COPY),
             Button::small(
-                "Format Painter",
+                "ribbon-home-format-painter",
                 Icon::FormatPainter,
                 ids::EDIT_FORMAT_PAINTER,
             ),
@@ -531,37 +581,37 @@ const CLIPBOARD: Group = Group {
 
 /// Font families offered in the Font list. Only the names are stored; nothing is bundled.
 const FONTS: &[Item] = &[
-    Item::new("Calibri", ids::FORMAT_FONT_FAMILY).args(&[str_arg("name", "Calibri")]),
-    Item::new("Arial", ids::FORMAT_FONT_FAMILY).args(&[str_arg("name", "Arial")]),
-    Item::new("Segoe UI", ids::FORMAT_FONT_FAMILY).args(&[str_arg("name", "Segoe UI")]),
-    Item::new("Georgia", ids::FORMAT_FONT_FAMILY).args(&[str_arg("name", "Georgia")]),
-    Item::new("Times New Roman", ids::FORMAT_FONT_FAMILY)
+    Item::literal("Calibri", ids::FORMAT_FONT_FAMILY).args(&[str_arg("name", "Calibri")]),
+    Item::literal("Arial", ids::FORMAT_FONT_FAMILY).args(&[str_arg("name", "Arial")]),
+    Item::literal("Segoe UI", ids::FORMAT_FONT_FAMILY).args(&[str_arg("name", "Segoe UI")]),
+    Item::literal("Georgia", ids::FORMAT_FONT_FAMILY).args(&[str_arg("name", "Georgia")]),
+    Item::literal("Times New Roman", ids::FORMAT_FONT_FAMILY)
         .args(&[str_arg("name", "Times New Roman")]),
-    Item::new("Consolas", ids::FORMAT_FONT_FAMILY).args(&[str_arg("name", "Consolas")]),
+    Item::literal("Consolas", ids::FORMAT_FONT_FAMILY).args(&[str_arg("name", "Consolas")]),
 ];
 
 const FONT_SIZES: &[Item] = &[
-    Item::new("8", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 8.0)]),
-    Item::new("9", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 9.0)]),
-    Item::new("10", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 10.0)]),
-    Item::new("11", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 11.0)]),
-    Item::new("12", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 12.0)]),
-    Item::new("14", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 14.0)]),
-    Item::new("16", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 16.0)]),
-    Item::new("18", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 18.0)]),
-    Item::new("20", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 20.0)]),
-    Item::new("24", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 24.0)]),
-    Item::new("28", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 28.0)]),
-    Item::new("36", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 36.0)]),
-    Item::new("48", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 48.0)]),
-    Item::new("72", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 72.0)]),
+    Item::literal("8", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 8.0)]),
+    Item::literal("9", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 9.0)]),
+    Item::literal("10", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 10.0)]),
+    Item::literal("11", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 11.0)]),
+    Item::literal("12", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 12.0)]),
+    Item::literal("14", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 14.0)]),
+    Item::literal("16", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 16.0)]),
+    Item::literal("18", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 18.0)]),
+    Item::literal("20", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 20.0)]),
+    Item::literal("24", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 24.0)]),
+    Item::literal("28", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 28.0)]),
+    Item::literal("36", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 36.0)]),
+    Item::literal("48", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 48.0)]),
+    Item::literal("72", ids::FORMAT_FONT_SIZE).args(&[num_arg("points", 72.0)]),
 ];
 
 const BASIC_TEXT: Group = Group {
-    name: "Basic Text",
+    name: "ribbon-home-group-basic-text",
     columns: &[Column::Rows(&[
         &[
-            Button::small("Font", Icon::Font, ids::FORMAT_FONT_FAMILY).combo(Combo {
+            Button::small("ribbon-home-font", Icon::Font, ids::FORMAT_FONT_FAMILY).combo(Combo {
                 items: FONTS,
                 current: "Calibri",
                 width: 128.0,
@@ -570,7 +620,12 @@ const BASIC_TEXT: Group = Group {
                 number: None,
                 fonts: true,
             }),
-            Button::small("Font Size", Icon::FontSize, ids::FORMAT_FONT_SIZE).combo(Combo {
+            Button::small(
+                "ribbon-home-font-size",
+                Icon::FontSize,
+                ids::FORMAT_FONT_SIZE,
+            )
+            .combo(Combo {
                 items: FONT_SIZES,
                 current: "11",
                 width: 44.0,
@@ -579,29 +634,53 @@ const BASIC_TEXT: Group = Group {
                 number: Some((1.0, 1638.0)),
                 fonts: false,
             }),
-            Button::icon("Bullets", Icon::Bullets, ids::FORMAT_BULLETS),
-            Button::icon("Numbering", Icon::Numbering, ids::FORMAT_NUMBERING),
-            Button::icon("Decrease Indent", Icon::Outdent, ids::FORMAT_OUTDENT),
-            Button::icon("Increase Indent", Icon::Indent, ids::FORMAT_INDENT),
+            Button::icon("ribbon-home-bullets", Icon::Bullets, ids::FORMAT_BULLETS),
             Button::icon(
-                "Clear All Formatting",
+                "ribbon-home-numbering",
+                Icon::Numbering,
+                ids::FORMAT_NUMBERING,
+            ),
+            Button::icon(
+                "ribbon-home-decrease-indent",
+                Icon::Outdent,
+                ids::FORMAT_OUTDENT,
+            ),
+            Button::icon(
+                "ribbon-home-increase-indent",
+                Icon::Indent,
+                ids::FORMAT_INDENT,
+            ),
+            Button::icon(
+                "ribbon-home-clear-all-formatting",
                 Icon::ClearFormatting,
                 ids::FORMAT_CLEAR,
             ),
         ],
         &[
-            Button::icon("Bold", Icon::Bold, ids::FORMAT_BOLD),
-            Button::icon("Italic", Icon::Italic, ids::FORMAT_ITALIC),
-            Button::icon("Underline", Icon::Underline, ids::FORMAT_UNDERLINE),
+            Button::icon("ribbon-home-bold", Icon::Bold, ids::FORMAT_BOLD),
+            Button::icon("ribbon-home-italic", Icon::Italic, ids::FORMAT_ITALIC),
             Button::icon(
-                "Strikethrough",
+                "ribbon-home-underline",
+                Icon::Underline,
+                ids::FORMAT_UNDERLINE,
+            ),
+            Button::icon(
+                "ribbon-home-strikethrough",
                 Icon::Strikethrough,
                 ids::FORMAT_STRIKETHROUGH,
             ),
-            Button::icon("Subscript", Icon::Subscript, ids::FORMAT_SUBSCRIPT),
-            Button::icon("Superscript", Icon::Superscript, ids::FORMAT_SUPERSCRIPT),
             Button::icon(
-                "Text Highlight Color",
+                "ribbon-home-subscript",
+                Icon::Subscript,
+                ids::FORMAT_SUBSCRIPT,
+            ),
+            Button::icon(
+                "ribbon-home-superscript",
+                Icon::Superscript,
+                ids::FORMAT_SUPERSCRIPT,
+            ),
+            Button::icon(
+                "ribbon-home-text-highlight-color",
                 Icon::Highlight,
                 ids::FORMAT_HIGHLIGHT,
             )
@@ -612,49 +691,66 @@ const BASIC_TEXT: Group = Group {
                 columns: 5,
                 palette: Palette::Grid,
                 default: 0xFFF176,
-                none: Some(("No Color", "none")),
+                none: Some(("ribbon-home-no-color", "none")),
                 none_last: true,
                 custom: true,
             }),
-            Button::icon("Font Color", Icon::FontColor, ids::FORMAT_FONT_COLOR).colors(ColorMenu {
+            Button::icon(
+                "ribbon-home-font-color",
+                Icon::FontColor,
+                ids::FORMAT_FONT_COLOR,
+            )
+            .colors(ColorMenu {
                 split: true,
                 arg: "color",
                 colors: COLOR_GRID,
                 columns: 10,
                 palette: Palette::Theme,
                 default: 0xE53935,
-                none: Some(("Automatic", "none")),
+                none: Some(("ribbon-home-automatic", "none")),
                 none_last: false,
                 custom: true,
             }),
         ],
         &[
-            Button::icon("Align Left", Icon::AlignLeft, ids::FORMAT_ALIGN_LEFT),
-            Button::icon("Center", Icon::AlignCenter, ids::FORMAT_ALIGN_CENTER),
-            Button::icon("Align Right", Icon::AlignRight, ids::FORMAT_ALIGN_RIGHT),
+            Button::icon(
+                "ribbon-home-align-left",
+                Icon::AlignLeft,
+                ids::FORMAT_ALIGN_LEFT,
+            ),
+            Button::icon(
+                "ribbon-home-center",
+                Icon::AlignCenter,
+                ids::FORMAT_ALIGN_CENTER,
+            ),
+            Button::icon(
+                "ribbon-home-align-right",
+                Icon::AlignRight,
+                ids::FORMAT_ALIGN_RIGHT,
+            ),
         ],
     ])],
 };
 
 const ALL_STYLES: &[Item] = &[
-    Item::new("Heading 1", ids::STYLE_APPLY).args(&[str_arg("style", "heading1")]),
-    Item::new("Heading 2", ids::STYLE_APPLY).args(&[str_arg("style", "heading2")]),
-    Item::new("Heading 3", ids::STYLE_APPLY).args(&[str_arg("style", "heading3")]),
-    Item::new("Heading 4", ids::STYLE_APPLY).args(&[str_arg("style", "heading4")]),
-    Item::new("Heading 5", ids::STYLE_APPLY).args(&[str_arg("style", "heading5")]),
-    Item::new("Heading 6", ids::STYLE_APPLY).args(&[str_arg("style", "heading6")]),
-    Item::new("Page Title", ids::STYLE_APPLY).args(&[str_arg("style", "title")]),
-    Item::new("Citation", ids::STYLE_APPLY).args(&[str_arg("style", "citation")]),
-    Item::new("Quote", ids::STYLE_APPLY).args(&[str_arg("style", "quote")]),
-    Item::new("Code", ids::STYLE_APPLY).args(&[str_arg("style", "code")]),
-    Item::new("Normal", ids::STYLE_APPLY).args(&[str_arg("style", "normal")]),
+    Item::new("ribbon-home-heading-1", ids::STYLE_APPLY).args(&[str_arg("style", "heading1")]),
+    Item::new("ribbon-home-heading-2", ids::STYLE_APPLY).args(&[str_arg("style", "heading2")]),
+    Item::new("ribbon-home-heading-3", ids::STYLE_APPLY).args(&[str_arg("style", "heading3")]),
+    Item::new("ribbon-home-heading-4", ids::STYLE_APPLY).args(&[str_arg("style", "heading4")]),
+    Item::new("ribbon-home-heading-5", ids::STYLE_APPLY).args(&[str_arg("style", "heading5")]),
+    Item::new("ribbon-home-heading-6", ids::STYLE_APPLY).args(&[str_arg("style", "heading6")]),
+    Item::new("ribbon-home-page-title", ids::STYLE_APPLY).args(&[str_arg("style", "title")]),
+    Item::new("ribbon-home-citation", ids::STYLE_APPLY).args(&[str_arg("style", "citation")]),
+    Item::new("ribbon-home-quote", ids::STYLE_APPLY).args(&[str_arg("style", "quote")]),
+    Item::new("ribbon-home-code", ids::STYLE_APPLY).args(&[str_arg("style", "code")]),
+    Item::new("ribbon-home-normal", ids::STYLE_APPLY).args(&[str_arg("style", "normal")]),
 ];
 
 const STYLES: Group = Group {
-    name: "Styles",
+    name: "ribbon-home-group-styles",
     columns: &[Column::Gallery(Gallery::new(
         GalleryKind::Styles,
-        Button::large("Styles", Icon::Style, ids::STYLE_APPLY).dropdown(ALL_STYLES),
+        Button::large("ribbon-home-styles", Icon::Style, ids::STYLE_APPLY).dropdown(ALL_STYLES),
         2,
         132.0,
         11,
@@ -666,41 +762,49 @@ const STYLES: Group = Group {
 /// tags each frame (default and custom, renamed, hidden, and moved), then add Customize Tags
 /// and Remove Tag from below.
 const MORE_TAGS: &[Item] = &[
-    Item::new("To Do", ids::TAG_APPLY).args(&[str_arg("tag", "todo")]),
-    Item::new("Important", ids::TAG_APPLY).args(&[str_arg("tag", "important")]),
-    Item::new("Question", ids::TAG_APPLY).args(&[str_arg("tag", "question")]),
-    Item::new("Customize Tags", ids::TAG_CUSTOMIZE),
-    Item::new("Remove Tag", ids::TAG_REMOVE),
+    Item::new("ribbon-home-to-do", ids::TAG_APPLY).args(&[str_arg("tag", "todo")]),
+    Item::new("ribbon-home-important", ids::TAG_APPLY).args(&[str_arg("tag", "important")]),
+    Item::new("ribbon-home-question", ids::TAG_APPLY).args(&[str_arg("tag", "question")]),
+    Item::new("ribbon-home-customize-tags", ids::TAG_CUSTOMIZE),
+    Item::new("ribbon-home-remove-tag", ids::TAG_REMOVE),
 ];
 
 const TAGS: Group = Group {
-    name: "Tags",
+    name: "ribbon-home-group-tags",
     columns: &[
         Column::Gallery(Gallery::new(
             GalleryKind::Tags,
-            Button::large("Tags", Icon::Tag, ids::TAG_APPLY).dropdown(MORE_TAGS),
+            Button::large("ribbon-home-tags", Icon::Tag, ids::TAG_APPLY).dropdown(MORE_TAGS),
             2,
             160.0,
             3,
         )),
-        Column::Large(Button::large("To Do Tag", Icon::TodoTag, ids::TAG_TODO)),
-        Column::Large(Button::large("Find Tags", Icon::FindTags, ids::TAG_FIND)),
+        Column::Large(Button::large(
+            "ribbon-home-to-do-tag",
+            Icon::TodoTag,
+            ids::TAG_TODO,
+        )),
+        Column::Large(Button::large(
+            "ribbon-home-find-tags",
+            Icon::FindTags,
+            ids::TAG_FIND,
+        )),
     ],
 };
 
 const EMAIL: Group = Group {
-    name: "Email",
+    name: "ribbon-home-group-email",
     columns: &[Column::Large(Button::large(
-        "Email Page",
+        "ribbon-home-email-page",
         Icon::Email,
         ids::EMAIL_PAGE,
     ))],
 };
 
 const MEETINGS: Group = Group {
-    name: "Meetings",
+    name: "ribbon-home-group-meetings",
     columns: &[Column::Large(Button::large(
-        "Meeting Details",
+        "ribbon-home-meeting-details",
         Icon::Meeting,
         ids::MEETING_DETAILS,
     ))],
@@ -710,108 +814,121 @@ const MEETINGS: Group = Group {
 
 /// Page templates. These are NoteCraft's own templates, named by purpose.
 const TEMPLATES: &[Item] = &[
-    Item::new("Blank", ids::INSERT_PAGE_TEMPLATE).args(&[str_arg("template", "blank")]),
-    Item::new("Meeting Notes", ids::INSERT_PAGE_TEMPLATE).args(&[str_arg("template", "meeting")]),
-    Item::new("To Do List", ids::INSERT_PAGE_TEMPLATE).args(&[str_arg("template", "todo")]),
-    Item::new("Simple Lecture Notes", ids::INSERT_PAGE_TEMPLATE)
-        .args(&[str_arg("template", "lecture")]),
-    Item::new("Project Overview", ids::INSERT_PAGE_TEMPLATE)
+    Item::new("ribbon-insert-blank", ids::INSERT_PAGE_TEMPLATE)
+        .args(&[str_arg("template", "blank")]),
+    Item::new("ribbon-insert-meeting-notes", ids::INSERT_PAGE_TEMPLATE)
+        .args(&[str_arg("template", "meeting")]),
+    Item::new("ribbon-insert-to-do-list", ids::INSERT_PAGE_TEMPLATE)
+        .args(&[str_arg("template", "todo")]),
+    Item::new(
+        "ribbon-insert-simple-lecture-notes",
+        ids::INSERT_PAGE_TEMPLATE,
+    )
+    .args(&[str_arg("template", "lecture")]),
+    Item::new("ribbon-insert-project-overview", ids::INSERT_PAGE_TEMPLATE)
         .args(&[str_arg("template", "project")]),
 ];
 
 /// Common symbols. The values are escapes so the source stays ASCII.
 const SYMBOLS: &[Item] = &[
-    Item::new("Degree", ids::INSERT_SYMBOL).args(&[str_arg("symbol", "\u{00B0}")]),
-    Item::new("Plus-Minus", ids::INSERT_SYMBOL).args(&[str_arg("symbol", "\u{00B1}")]),
-    Item::new("Multiplication", ids::INSERT_SYMBOL).args(&[str_arg("symbol", "\u{00D7}")]),
-    Item::new("Division", ids::INSERT_SYMBOL).args(&[str_arg("symbol", "\u{00F7}")]),
-    Item::new("Pi", ids::INSERT_SYMBOL).args(&[str_arg("symbol", "\u{03C0}")]),
-    Item::new("Euro", ids::INSERT_SYMBOL).args(&[str_arg("symbol", "\u{20AC}")]),
-    Item::new("Copyright", ids::INSERT_SYMBOL).args(&[str_arg("symbol", "\u{00A9}")]),
-    Item::new("Check Mark", ids::INSERT_SYMBOL).args(&[str_arg("symbol", "\u{2713}")]),
+    Item::new("ribbon-insert-degree", ids::INSERT_SYMBOL).args(&[str_arg("symbol", "\u{00B0}")]),
+    Item::new("ribbon-insert-plus-minus", ids::INSERT_SYMBOL)
+        .args(&[str_arg("symbol", "\u{00B1}")]),
+    Item::new("ribbon-insert-multiplication", ids::INSERT_SYMBOL)
+        .args(&[str_arg("symbol", "\u{00D7}")]),
+    Item::new("ribbon-insert-division", ids::INSERT_SYMBOL).args(&[str_arg("symbol", "\u{00F7}")]),
+    Item::new("ribbon-insert-pi", ids::INSERT_SYMBOL).args(&[str_arg("symbol", "\u{03C0}")]),
+    Item::new("ribbon-insert-euro", ids::INSERT_SYMBOL).args(&[str_arg("symbol", "\u{20AC}")]),
+    Item::new("ribbon-insert-copyright", ids::INSERT_SYMBOL).args(&[str_arg("symbol", "\u{00A9}")]),
+    Item::new("ribbon-insert-check-mark", ids::INSERT_SYMBOL)
+        .args(&[str_arg("symbol", "\u{2713}")]),
 ];
 
 const INSERT_GROUPS: &[Group] = &[
     Group {
-        name: "Insert",
+        name: "ribbon-insert-group-insert",
         columns: &[Column::Large(Button::large(
-            "Insert Space",
+            "ribbon-insert-insert-space",
             Icon::InsertSpace,
             ids::INSERT_SPACE,
         ))],
     },
     Group {
-        name: "Tables",
+        name: "ribbon-insert-group-tables",
         columns: &[Column::Large(
-            Button::large("Table", Icon::Table, ids::INSERT_TABLE).table_grid(),
+            Button::large("ribbon-insert-table", Icon::Table, ids::INSERT_TABLE).table_grid(),
         )],
     },
     Group {
-        name: "Files",
+        name: "ribbon-insert-group-files",
         columns: &[
             Column::Large(Button::large(
-                "File Printout",
+                "ribbon-insert-file-printout",
                 Icon::FilePrintout,
                 ids::INSERT_FILE_PRINTOUT,
             )),
             Column::Large(Button::large(
-                "File Attachment",
+                "ribbon-insert-file-attachment",
                 Icon::FileAttachment,
                 ids::INSERT_FILE_ATTACHMENT,
             )),
         ],
     },
     Group {
-        name: "Images",
+        name: "ribbon-insert-group-images",
         columns: &[
             Column::Large(Button::large(
-                "Pictures",
+                "ribbon-insert-pictures",
                 Icon::Picture,
                 ids::INSERT_PICTURE,
             )),
             Column::Large(Button::large(
-                "Screen Clipping",
+                "ribbon-insert-screen-clipping",
                 Icon::ScreenClipping,
                 ids::INSERT_SCREEN_CLIPPING,
             )),
         ],
     },
     Group {
-        name: "Links",
+        name: "ribbon-insert-group-links",
         columns: &[Column::Large(Button::large(
-            "Link",
+            "ribbon-insert-link",
             Icon::Link,
             ids::INSERT_LINK,
         ))],
     },
     Group {
-        name: "Recording",
+        name: "ribbon-insert-group-recording",
         columns: &[
             Column::Large(Button::large(
-                "Record Audio",
+                "ribbon-insert-record-audio",
                 Icon::Audio,
                 ids::INSERT_AUDIO,
             )),
             Column::Large(Button::large(
-                "Record Video",
+                "ribbon-insert-record-video",
                 Icon::Video,
                 ids::INSERT_VIDEO,
             )),
         ],
     },
     Group {
-        name: "Time Stamp",
+        name: "ribbon-insert-group-time-stamp",
         columns: &[Column::Stack(&[
-            Button::small("Date", Icon::Date, ids::INSERT_DATE),
-            Button::small("Time", Icon::Time, ids::INSERT_TIME),
-            Button::small("Date & Time", Icon::DateTime, ids::INSERT_DATE_TIME),
+            Button::small("ribbon-insert-date", Icon::Date, ids::INSERT_DATE),
+            Button::small("ribbon-insert-time", Icon::Time, ids::INSERT_TIME),
+            Button::small(
+                "ribbon-insert-date-and-time",
+                Icon::DateTime,
+                ids::INSERT_DATE_TIME,
+            ),
         ])],
     },
     Group {
-        name: "Pages",
+        name: "ribbon-insert-group-pages",
         columns: &[Column::Large(
             Button::large(
-                "Page Templates",
+                "ribbon-insert-page-templates",
                 Icon::PageTemplate,
                 ids::INSERT_PAGE_TEMPLATE,
             )
@@ -819,14 +936,17 @@ const INSERT_GROUPS: &[Group] = &[
         )],
     },
     Group {
-        name: "Symbols",
+        name: "ribbon-insert-group-symbols",
         columns: &[
             Column::Large(Button::large(
-                "Equation",
+                "ribbon-insert-equation",
                 Icon::Equation,
                 ids::INSERT_EQUATION,
             )),
-            Column::Large(Button::large("Symbol", Icon::Symbol, ids::INSERT_SYMBOL).split(SYMBOLS)),
+            Column::Large(
+                Button::large("ribbon-insert-symbol", Icon::Symbol, ids::INSERT_SYMBOL)
+                    .split(SYMBOLS),
+            ),
         ],
     },
 ];
@@ -834,56 +954,59 @@ const INSERT_GROUPS: &[Group] = &[
 // Draw tab
 
 const ERASERS: &[Item] = &[
-    Item::new("Stroke Eraser", ids::DRAW_ERASER).args(&[str_arg("mode", "stroke")]),
-    Item::new("Small Eraser", ids::DRAW_ERASER)
+    Item::new("ribbon-draw-stroke-eraser", ids::DRAW_ERASER).args(&[str_arg("mode", "stroke")]),
+    Item::new("ribbon-draw-small-eraser", ids::DRAW_ERASER)
         .args(&[str_arg("mode", "point"), str_arg("size", "small")]),
-    Item::new("Medium Eraser", ids::DRAW_ERASER)
+    Item::new("ribbon-draw-medium-eraser", ids::DRAW_ERASER)
         .args(&[str_arg("mode", "point"), str_arg("size", "medium")]),
-    Item::new("Large Eraser", ids::DRAW_ERASER)
+    Item::new("ribbon-draw-large-eraser", ids::DRAW_ERASER)
         .args(&[str_arg("mode", "point"), str_arg("size", "large")]),
 ];
 
 /// The Shapes gallery: the 16 presets, in `ShapeKind::ALL` order.
 const SHAPE_KINDS: &[Item] = &[
-    Item::new("Line", ids::DRAW_SHAPE).args(&[str_arg("kind", "line")]),
-    Item::new("Arrow", ids::DRAW_SHAPE).args(&[str_arg("kind", "arrow")]),
-    Item::new("Double Arrow", ids::DRAW_SHAPE).args(&[str_arg("kind", "double_arrow")]),
-    Item::new("Rectangle", ids::DRAW_SHAPE).args(&[str_arg("kind", "rectangle")]),
-    Item::new("Rounded Rectangle", ids::DRAW_SHAPE).args(&[str_arg("kind", "rounded_rectangle")]),
-    Item::new("Ellipse", ids::DRAW_SHAPE).args(&[str_arg("kind", "ellipse")]),
-    Item::new("Triangle", ids::DRAW_SHAPE).args(&[str_arg("kind", "triangle")]),
-    Item::new("Right Triangle", ids::DRAW_SHAPE).args(&[str_arg("kind", "right_triangle")]),
-    Item::new("Diamond", ids::DRAW_SHAPE).args(&[str_arg("kind", "diamond")]),
-    Item::new("Pentagon", ids::DRAW_SHAPE).args(&[str_arg("kind", "pentagon")]),
-    Item::new("Hexagon", ids::DRAW_SHAPE).args(&[str_arg("kind", "hexagon")]),
-    Item::new("Parallelogram", ids::DRAW_SHAPE).args(&[str_arg("kind", "parallelogram")]),
-    Item::new("Trapezoid", ids::DRAW_SHAPE).args(&[str_arg("kind", "trapezoid")]),
-    Item::new("Star", ids::DRAW_SHAPE).args(&[str_arg("kind", "star")]),
-    Item::new("Cloud", ids::DRAW_SHAPE).args(&[str_arg("kind", "cloud")]),
-    Item::new("Axes", ids::DRAW_SHAPE).args(&[str_arg("kind", "axes")]),
+    Item::new("ribbon-draw-line", ids::DRAW_SHAPE).args(&[str_arg("kind", "line")]),
+    Item::new("ribbon-draw-arrow", ids::DRAW_SHAPE).args(&[str_arg("kind", "arrow")]),
+    Item::new("ribbon-draw-double-arrow", ids::DRAW_SHAPE).args(&[str_arg("kind", "double_arrow")]),
+    Item::new("ribbon-draw-rectangle", ids::DRAW_SHAPE).args(&[str_arg("kind", "rectangle")]),
+    Item::new("ribbon-draw-rounded-rectangle", ids::DRAW_SHAPE)
+        .args(&[str_arg("kind", "rounded_rectangle")]),
+    Item::new("ribbon-draw-ellipse", ids::DRAW_SHAPE).args(&[str_arg("kind", "ellipse")]),
+    Item::new("ribbon-draw-triangle", ids::DRAW_SHAPE).args(&[str_arg("kind", "triangle")]),
+    Item::new("ribbon-draw-right-triangle", ids::DRAW_SHAPE)
+        .args(&[str_arg("kind", "right_triangle")]),
+    Item::new("ribbon-draw-diamond", ids::DRAW_SHAPE).args(&[str_arg("kind", "diamond")]),
+    Item::new("ribbon-draw-pentagon", ids::DRAW_SHAPE).args(&[str_arg("kind", "pentagon")]),
+    Item::new("ribbon-draw-hexagon", ids::DRAW_SHAPE).args(&[str_arg("kind", "hexagon")]),
+    Item::new("ribbon-draw-parallelogram", ids::DRAW_SHAPE)
+        .args(&[str_arg("kind", "parallelogram")]),
+    Item::new("ribbon-draw-trapezoid", ids::DRAW_SHAPE).args(&[str_arg("kind", "trapezoid")]),
+    Item::new("ribbon-draw-star", ids::DRAW_SHAPE).args(&[str_arg("kind", "star")]),
+    Item::new("ribbon-draw-cloud", ids::DRAW_SHAPE).args(&[str_arg("kind", "cloud")]),
+    Item::new("ribbon-draw-axes", ids::DRAW_SHAPE).args(&[str_arg("kind", "axes")]),
 ];
 
 /// Outline widths the Shape Weight menu offers, in points.
 const SHAPE_WEIGHTS: &[Item] = &[
-    Item::new("0.5 pt", ids::SHAPE_SET_STYLE)
+    Item::literal("0.5 pt", ids::SHAPE_SET_STYLE)
         .args(&[num_arg("width", 0.5)])
         .width(0.5),
-    Item::new("1 pt", ids::SHAPE_SET_STYLE)
+    Item::literal("1 pt", ids::SHAPE_SET_STYLE)
         .args(&[num_arg("width", 1.0)])
         .width(1.0),
-    Item::new("1.5 pt", ids::SHAPE_SET_STYLE)
+    Item::literal("1.5 pt", ids::SHAPE_SET_STYLE)
         .args(&[num_arg("width", 1.5)])
         .width(1.5),
-    Item::new("2.25 pt", ids::SHAPE_SET_STYLE)
+    Item::literal("2.25 pt", ids::SHAPE_SET_STYLE)
         .args(&[num_arg("width", 2.25)])
         .width(2.25),
-    Item::new("3 pt", ids::SHAPE_SET_STYLE)
+    Item::literal("3 pt", ids::SHAPE_SET_STYLE)
         .args(&[num_arg("width", 3.0)])
         .width(3.0),
-    Item::new("4.5 pt", ids::SHAPE_SET_STYLE)
+    Item::literal("4.5 pt", ids::SHAPE_SET_STYLE)
         .args(&[num_arg("width", 4.5)])
         .width(4.5),
-    Item::new("6 pt", ids::SHAPE_SET_STYLE)
+    Item::literal("6 pt", ids::SHAPE_SET_STYLE)
         .args(&[num_arg("width", 6.0)])
         .width(6.0),
 ];
@@ -898,7 +1021,7 @@ const SHAPES_MENU: ShapesMenu = ShapesMenu {
         columns: 10,
         palette: Palette::Theme,
         default: 0xF9A825,
-        none: Some(("No Fill", "none")),
+        none: Some(("ribbon-draw-no-fill", "none")),
         none_last: false,
         custom: true,
     },
@@ -917,25 +1040,26 @@ const SHAPES_MENU: ShapesMenu = ShapesMenu {
 };
 
 const ADD_TOOLS: &[Item] = &[
-    Item::new("Pen", ids::DRAW_TOOL_ADD).args(&[str_arg("kind", "pen")]),
-    Item::new("Highlighter", ids::DRAW_TOOL_ADD).args(&[str_arg("kind", "highlighter")]),
-    Item::new("Pencil", ids::DRAW_TOOL_ADD)
+    Item::new("ribbon-draw-pen", ids::DRAW_TOOL_ADD).args(&[str_arg("kind", "pen")]),
+    Item::new("ribbon-draw-highlighter", ids::DRAW_TOOL_ADD)
+        .args(&[str_arg("kind", "highlighter")]),
+    Item::new("ribbon-draw-pencil", ids::DRAW_TOOL_ADD)
         .args(&[str_arg("kind", "pen"), str_arg("texture", "pencil")]),
-    Item::new("Rainbow Pen", ids::DRAW_TOOL_ADD)
+    Item::new("ribbon-draw-rainbow-pen", ids::DRAW_TOOL_ADD)
         .args(&[str_arg("kind", "pen"), str_arg("texture", "rainbow")]),
-    Item::new("Galaxy Pen", ids::DRAW_TOOL_ADD)
+    Item::new("ribbon-draw-galaxy-pen", ids::DRAW_TOOL_ADD)
         .args(&[str_arg("kind", "pen"), str_arg("texture", "galaxy")]),
-    Item::new("Lava Pen", ids::DRAW_TOOL_ADD)
+    Item::new("ribbon-draw-lava-pen", ids::DRAW_TOOL_ADD)
         .args(&[str_arg("kind", "pen"), str_arg("texture", "lava")]),
-    Item::new("Ocean Pen", ids::DRAW_TOOL_ADD)
+    Item::new("ribbon-draw-ocean-pen", ids::DRAW_TOOL_ADD)
         .args(&[str_arg("kind", "pen"), str_arg("texture", "ocean")]),
-    Item::new("Gold Pen", ids::DRAW_TOOL_ADD)
+    Item::new("ribbon-draw-gold-pen", ids::DRAW_TOOL_ADD)
         .args(&[str_arg("kind", "pen"), str_arg("texture", "gold")]),
-    Item::new("Silver Pen", ids::DRAW_TOOL_ADD)
+    Item::new("ribbon-draw-silver-pen", ids::DRAW_TOOL_ADD)
         .args(&[str_arg("kind", "pen"), str_arg("texture", "silver")]),
-    Item::new("Bronze Pen", ids::DRAW_TOOL_ADD)
+    Item::new("ribbon-draw-bronze-pen", ids::DRAW_TOOL_ADD)
         .args(&[str_arg("kind", "pen"), str_arg("texture", "bronze")]),
-    Item::new("Rose Gold Pen", ids::DRAW_TOOL_ADD)
+    Item::new("ribbon-draw-rose-gold-pen", ids::DRAW_TOOL_ADD)
         .args(&[str_arg("kind", "pen"), str_arg("texture", "rose_gold")]),
 ];
 
@@ -956,7 +1080,7 @@ const FORMAT_BACKGROUND: BackgroundMenu = BackgroundMenu {
         columns: 5,
         palette: Palette::Grid,
         default: 0xB8C4D0,
-        none: Some(("Automatic", "none")),
+        none: Some(("ribbon-draw-automatic", "none")),
         none_last: false,
         custom: true,
     },
@@ -967,7 +1091,7 @@ const FORMAT_BACKGROUND: BackgroundMenu = BackgroundMenu {
         columns: 5,
         palette: Palette::Grid,
         default: 0xDCEBF7,
-        none: Some(("No Color", "none")),
+        none: Some(("ribbon-draw-no-color", "none")),
         none_last: false,
         custom: true,
     },
@@ -975,68 +1099,80 @@ const FORMAT_BACKGROUND: BackgroundMenu = BackgroundMenu {
 
 /// The Arrange dropdown of the Draw tab: paint order of the selected ink and shapes.
 const ARRANGE: &[Item] = &[
-    Item::new("Bring to Front", ids::DRAW_BRING_TO_FRONT),
-    Item::new("Bring Forward", ids::DRAW_BRING_FORWARD),
-    Item::new("Send Backward", ids::DRAW_SEND_BACKWARD),
-    Item::new("Send to Back", ids::DRAW_SEND_TO_BACK),
+    Item::new("ribbon-draw-bring-to-front", ids::DRAW_BRING_TO_FRONT),
+    Item::new("ribbon-draw-bring-forward", ids::DRAW_BRING_FORWARD),
+    Item::new("ribbon-draw-send-backward", ids::DRAW_SEND_BACKWARD),
+    Item::new("ribbon-draw-send-to-back", ids::DRAW_SEND_TO_BACK),
 ];
 
 const DRAW_GROUPS: &[Group] = &[
     Group {
-        name: "Undo",
+        name: "ribbon-draw-group-undo",
         columns: &[Column::Stack(&[
-            Button::icon("Undo", Icon::Undo, ids::EDIT_UNDO),
-            Button::icon("Redo", Icon::Redo, ids::EDIT_REDO),
+            Button::icon("ribbon-draw-undo", Icon::Undo, ids::EDIT_UNDO),
+            Button::icon("ribbon-draw-redo", Icon::Redo, ids::EDIT_REDO),
         ])],
     },
     Group {
-        name: "Selection",
+        name: "ribbon-draw-group-selection",
         columns: &[Column::Stack(&[
-            Button::small("Select", Icon::Select, ids::DRAW_TYPE),
-            Button::small("Lasso Select", Icon::Lasso, ids::DRAW_LASSO),
-            Button::small("Arrange", Icon::Arrange, ids::DRAW_BRING_FORWARD).dropdown(ARRANGE),
+            Button::small("ribbon-draw-select", Icon::Select, ids::DRAW_TYPE),
+            Button::small("ribbon-draw-lasso-select", Icon::Lasso, ids::DRAW_LASSO),
+            Button::small(
+                "ribbon-draw-arrange",
+                Icon::Arrange,
+                ids::DRAW_BRING_FORWARD,
+            )
+            .dropdown(ARRANGE),
         ])],
     },
     Group {
-        name: "Drawing Tools",
+        name: "ribbon-draw-group-drawing-tools",
         columns: &[
-            Column::Large(Button::large("Eraser", Icon::Eraser, ids::DRAW_ERASER).split(ERASERS)),
+            Column::Large(
+                Button::large("ribbon-draw-eraser", Icon::Eraser, ids::DRAW_ERASER).split(ERASERS),
+            ),
             Column::Tools,
             Column::Large(
-                Button::large("Add", Icon::AddTool, ids::DRAW_TOOL_ADD).dropdown(ADD_TOOLS),
+                Button::large("ribbon-draw-add", Icon::AddTool, ids::DRAW_TOOL_ADD)
+                    .dropdown(ADD_TOOLS),
             ),
         ],
     },
     Group {
-        name: "Input Mode",
+        name: "ribbon-draw-group-input-mode",
         columns: &[Column::Rows(&[
-            &[Button::icon("Panning Hand", Icon::PanHand, ids::DRAW_PAN)],
             &[Button::icon(
-                "Draw with Touch",
+                "ribbon-draw-panning-hand",
+                Icon::PanHand,
+                ids::DRAW_PAN,
+            )],
+            &[Button::icon(
+                "ribbon-draw-draw-with-touch",
                 Icon::DrawTouch,
                 ids::DRAW_TOUCH,
             )],
         ])],
     },
     Group {
-        name: "Stencils",
+        name: "ribbon-draw-group-stencils",
         columns: &[Column::Large(Button::large(
-            "Ruler",
+            "ribbon-draw-ruler",
             Icon::Ruler,
             ids::DRAW_RULER,
         ))],
     },
     Group {
-        name: "Edit",
+        name: "ribbon-draw-group-edit",
         columns: &[
             Column::Large(Button::large(
-                "Insert Space",
+                "ribbon-draw-insert-space",
                 Icon::InsertSpace,
                 ids::INSERT_SPACE,
             )),
             Column::Large(
                 Button::large(
-                    "Format Background",
+                    "ribbon-draw-format-background",
                     Icon::FormatBackground,
                     ids::VIEW_RULE_LINES,
                 )
@@ -1045,54 +1181,55 @@ const DRAW_GROUPS: &[Group] = &[
         ],
     },
     Group {
-        name: "Shapes",
+        name: "ribbon-draw-group-shapes",
         columns: &[
             Column::Large(
-                Button::large("Shapes", Icon::Shapes, ids::DRAW_SHAPE).shapes(&SHAPES_MENU),
+                Button::large("ribbon-draw-shapes", Icon::Shapes, ids::DRAW_SHAPE)
+                    .shapes(&SHAPES_MENU),
             ),
             Column::Large(Button::large(
-                "Ink to Shape",
+                "ribbon-draw-ink-to-shape",
                 Icon::InkToShape,
                 ids::DRAW_INK_TO_SHAPE,
             )),
         ],
     },
     Group {
-        name: "Text",
+        name: "ribbon-draw-group-text",
         columns: &[Column::Large(Button::large(
-            "Ink to Text",
+            "ribbon-draw-ink-to-text",
             Icon::InkToText,
             ids::DRAW_INK_TO_TEXT,
         ))],
     },
     Group {
-        name: "Math",
+        name: "ribbon-draw-group-math",
         columns: &[Column::Large(Button::large(
-            "Ink to Math",
+            "ribbon-draw-ink-to-math",
             Icon::InkToMath,
             ids::DRAW_INK_TO_MATH,
         ))],
     },
     Group {
-        name: "Replay",
+        name: "ribbon-draw-group-replay",
         columns: &[Column::Large(Button::large(
-            "Ink Replay",
+            "ribbon-draw-ink-replay",
             Icon::InkReplay,
             ids::DRAW_INK_REPLAY,
         ))],
     },
     Group {
-        name: "Mode",
+        name: "ribbon-draw-group-mode",
         columns: &[Column::Large(Button::large(
-            "Full Page View",
+            "ribbon-draw-full-page-view",
             Icon::FullPage,
             ids::VIEW_FULL_PAGE,
         ))],
     },
     Group {
-        name: "Help",
+        name: "ribbon-draw-group-help",
         columns: &[Column::Large(Button::large(
-            "Ink Help",
+            "ribbon-draw-ink-help",
             Icon::Help,
             ids::HELP_HELP,
         ))],
@@ -1103,17 +1240,21 @@ const DRAW_GROUPS: &[Group] = &[
 
 const HISTORY_GROUPS: &[Group] = &[
     Group {
-        name: "Unread",
+        name: "ribbon-history-group-unread",
         columns: &[
             Column::Large(Button::large(
-                "Next Unread",
+                "ribbon-history-next-unread",
                 Icon::NextUnread,
                 ids::HISTORY_NEXT_UNREAD,
             )),
             Column::Stack(&[
-                Button::small("Mark as Read", Icon::MarkRead, ids::HISTORY_MARK_READ),
                 Button::small(
-                    "Show Unread Changes",
+                    "ribbon-history-mark-as-read",
+                    Icon::MarkRead,
+                    ids::HISTORY_MARK_READ,
+                ),
+                Button::small(
+                    "ribbon-history-show-unread-changes",
                     Icon::ShowUnread,
                     ids::HISTORY_SHOW_UNREAD,
                 ),
@@ -1121,35 +1262,35 @@ const HISTORY_GROUPS: &[Group] = &[
         ],
     },
     Group {
-        name: "Authors",
+        name: "ribbon-history-group-authors",
         columns: &[
             Column::Large(Button::large(
-                "Find by Author",
+                "ribbon-history-find-by-author",
                 Icon::FindByAuthor,
                 ids::HISTORY_FIND_BY_AUTHOR,
             )),
             Column::Large(Button::large(
-                "Hide Authors",
+                "ribbon-history-hide-authors",
                 Icon::HideAuthors,
                 ids::HISTORY_HIDE_AUTHORS,
             )),
         ],
     },
     Group {
-        name: "History",
+        name: "ribbon-history-group-history",
         columns: &[
             Column::Large(Button::large(
-                "Page Versions",
+                "ribbon-history-page-versions",
                 Icon::PageVersions,
                 ids::HISTORY_PAGE_VERSIONS,
             )),
             Column::Large(Button::large(
-                "Notebook Recycle Bin",
+                "ribbon-history-notebook-recycle-bin",
                 Icon::RecycleBin,
                 ids::HISTORY_RECYCLE_BIN,
             )),
             Column::Large(Button::large(
-                "Recent Edits",
+                "ribbon-history-recent-edits",
                 Icon::RecentEdits,
                 ids::HISTORY_RECENT_EDITS,
             )),
@@ -1161,47 +1302,47 @@ const HISTORY_GROUPS: &[Group] = &[
 
 const REVIEW_GROUPS: &[Group] = &[
     Group {
-        name: "Spelling",
+        name: "ribbon-review-group-spelling",
         columns: &[
             Column::Large(Button::large(
-                "Spelling",
+                "ribbon-review-spelling",
                 Icon::Spelling,
                 ids::REVIEW_SPELLING,
             )),
             Column::Stack(&[Button::small(
-                "Thesaurus",
+                "ribbon-review-thesaurus",
                 Icon::Thesaurus,
                 ids::REVIEW_THESAURUS,
             )]),
         ],
     },
     Group {
-        name: "Language",
+        name: "ribbon-review-group-language",
         columns: &[Column::Large(Button::large(
-            "Language",
+            "ribbon-review-language",
             Icon::Language,
             ids::REVIEW_LANGUAGE,
         ))],
     },
     Group {
-        name: "Section",
+        name: "ribbon-review-group-section",
         columns: &[
             Column::Large(Button::large(
-                "Password",
+                "ribbon-review-password",
                 Icon::Password,
                 ids::REVIEW_PASSWORD,
             )),
             Column::Stack(&[Button::small(
-                "Lock All",
+                "ribbon-review-lock-all",
                 Icon::LockAll,
                 ids::REVIEW_LOCK_ALL,
             )]),
         ],
     },
     Group {
-        name: "Notes",
+        name: "ribbon-review-group-notes",
         columns: &[Column::Large(Button::large(
-            "Linked Notes",
+            "ribbon-review-linked-notes",
             Icon::LinkedNotes,
             ids::REVIEW_LINKED_NOTES,
         ))],
@@ -1211,59 +1352,87 @@ const REVIEW_GROUPS: &[Group] = &[
 // Table Layout tab (contextual: shown while the caret is in a table, PR 3.4)
 
 const TABLE_SELECT_ITEMS: &[Item] = &[
-    Item::new("Select Cell", ids::TABLE_SELECT_CELL),
-    Item::new("Select Row", ids::TABLE_SELECT_ROW),
-    Item::new("Select Column", ids::TABLE_SELECT_COLUMN),
-    Item::new("Select Table", ids::TABLE_SELECT),
+    Item::new("ribbon-table-select-cell", ids::TABLE_SELECT_CELL),
+    Item::new("ribbon-table-select-row", ids::TABLE_SELECT_ROW),
+    Item::new("ribbon-table-select-column", ids::TABLE_SELECT_COLUMN),
+    Item::new("ribbon-table-select-table", ids::TABLE_SELECT),
 ];
 
 const TABLE_DELETE_ITEMS: &[Item] = &[
-    Item::new("Delete Columns", ids::TABLE_DELETE_COLUMNS),
-    Item::new("Delete Rows", ids::TABLE_DELETE_ROWS),
-    Item::new("Delete Table", ids::TABLE_DELETE),
+    Item::new("ribbon-table-delete-columns", ids::TABLE_DELETE_COLUMNS),
+    Item::new("ribbon-table-delete-rows", ids::TABLE_DELETE_ROWS),
+    Item::new("ribbon-table-delete-table", ids::TABLE_DELETE),
 ];
 
 const TABLE_GROUPS: &[Group] = &[
     Group {
-        name: "Table",
+        name: "ribbon-table-group-table",
         columns: &[
             Column::Large(
-                Button::large("Select", Icon::SelectTable, ids::TABLE_SELECT)
+                Button::large("ribbon-table-select", Icon::SelectTable, ids::TABLE_SELECT)
                     .dropdown(TABLE_SELECT_ITEMS),
             ),
             Column::Large(Button::large(
-                "Header Row",
+                "ribbon-table-header-row",
                 Icon::HeaderRow,
                 ids::TABLE_HEADER_ROW,
             )),
         ],
     },
     Group {
-        name: "Rows & Columns",
+        name: "ribbon-table-group-rows-and-columns",
         columns: &[
             Column::Large(
-                Button::large("Delete", Icon::DeleteRows, ids::TABLE_DELETE_ROWS)
-                    .dropdown(TABLE_DELETE_ITEMS),
+                Button::large(
+                    "ribbon-table-delete",
+                    Icon::DeleteRows,
+                    ids::TABLE_DELETE_ROWS,
+                )
+                .dropdown(TABLE_DELETE_ITEMS),
             ),
             Column::Stack(&[
-                Button::small("Insert Above", Icon::InsertAbove, ids::TABLE_INSERT_ABOVE),
-                Button::small("Insert Below", Icon::InsertBelow, ids::TABLE_INSERT_BELOW),
+                Button::small(
+                    "ribbon-table-insert-above",
+                    Icon::InsertAbove,
+                    ids::TABLE_INSERT_ABOVE,
+                ),
+                Button::small(
+                    "ribbon-table-insert-below",
+                    Icon::InsertBelow,
+                    ids::TABLE_INSERT_BELOW,
+                ),
             ]),
             Column::Stack(&[
-                Button::small("Insert Left", Icon::InsertLeft, ids::TABLE_INSERT_LEFT),
-                Button::small("Insert Right", Icon::InsertRight, ids::TABLE_INSERT_RIGHT),
+                Button::small(
+                    "ribbon-table-insert-left",
+                    Icon::InsertLeft,
+                    ids::TABLE_INSERT_LEFT,
+                ),
+                Button::small(
+                    "ribbon-table-insert-right",
+                    Icon::InsertRight,
+                    ids::TABLE_INSERT_RIGHT,
+                ),
             ]),
         ],
     },
     Group {
-        name: "Alignment",
+        name: "ribbon-table-group-alignment",
         columns: &[Column::Stack(&[
-            Button::small("Align Left", Icon::AlignLeft, ids::TABLE_ALIGN)
+            Button::small("ribbon-table-align-left", Icon::AlignLeft, ids::TABLE_ALIGN)
                 .args(&[str_arg("align", "left")]),
-            Button::small("Align Center", Icon::AlignCenter, ids::TABLE_ALIGN)
-                .args(&[str_arg("align", "center")]),
-            Button::small("Align Right", Icon::AlignRight, ids::TABLE_ALIGN)
-                .args(&[str_arg("align", "right")]),
+            Button::small(
+                "ribbon-table-align-center",
+                Icon::AlignCenter,
+                ids::TABLE_ALIGN,
+            )
+            .args(&[str_arg("align", "center")]),
+            Button::small(
+                "ribbon-table-align-right",
+                Icon::AlignRight,
+                ids::TABLE_ALIGN,
+            )
+            .args(&[str_arg("align", "right")]),
         ])],
     },
 ];
@@ -1271,143 +1440,189 @@ const TABLE_GROUPS: &[Group] = &[
 // View tab
 
 pub(crate) const RULE_LINES: &[Item] = &[
-    Item::new("None", ids::VIEW_RULE_LINES).args(&[str_arg("style", "none")]),
-    Item::new("Narrow Ruled", ids::VIEW_RULE_LINES).args(&[str_arg("style", "narrow")]),
-    Item::new("College Ruled", ids::VIEW_RULE_LINES).args(&[str_arg("style", "college")]),
-    Item::new("Standard Ruled", ids::VIEW_RULE_LINES).args(&[str_arg("style", "standard")]),
-    Item::new("Wide Ruled", ids::VIEW_RULE_LINES).args(&[str_arg("style", "wide")]),
-    Item::new("Small Grid", ids::VIEW_RULE_LINES).args(&[str_arg("style", "grid_small")]),
-    Item::new("Medium Grid", ids::VIEW_RULE_LINES).args(&[str_arg("style", "grid_medium")]),
-    Item::new("Large Grid", ids::VIEW_RULE_LINES).args(&[str_arg("style", "grid_large")]),
-    Item::new("Very Large Grid", ids::VIEW_RULE_LINES).args(&[str_arg("style", "grid_xlarge")]),
-    Item::new("Dotted", ids::VIEW_RULE_LINES).args(&[str_arg("style", "dotted")]),
+    Item::new("ribbon-view-none", ids::VIEW_RULE_LINES).args(&[str_arg("style", "none")]),
+    Item::new("ribbon-view-narrow-ruled", ids::VIEW_RULE_LINES).args(&[str_arg("style", "narrow")]),
+    Item::new("ribbon-view-college-ruled", ids::VIEW_RULE_LINES)
+        .args(&[str_arg("style", "college")]),
+    Item::new("ribbon-view-standard-ruled", ids::VIEW_RULE_LINES)
+        .args(&[str_arg("style", "standard")]),
+    Item::new("ribbon-view-wide-ruled", ids::VIEW_RULE_LINES).args(&[str_arg("style", "wide")]),
+    Item::new("ribbon-view-small-grid", ids::VIEW_RULE_LINES)
+        .args(&[str_arg("style", "grid_small")]),
+    Item::new("ribbon-view-medium-grid", ids::VIEW_RULE_LINES)
+        .args(&[str_arg("style", "grid_medium")]),
+    Item::new("ribbon-view-large-grid", ids::VIEW_RULE_LINES)
+        .args(&[str_arg("style", "grid_large")]),
+    Item::new("ribbon-view-very-large-grid", ids::VIEW_RULE_LINES)
+        .args(&[str_arg("style", "grid_xlarge")]),
+    Item::new("ribbon-view-dotted", ids::VIEW_RULE_LINES).args(&[str_arg("style", "dotted")]),
 ];
 
 pub(crate) const PAPER_SIZES: &[Item] = &[
-    Item::new("Auto", ids::VIEW_PAPER_SIZE).args(&[str_arg("size", "auto")]),
-    Item::new("Letter", ids::VIEW_PAPER_SIZE).args(&[str_arg("size", "letter")]),
-    Item::new("Legal", ids::VIEW_PAPER_SIZE).args(&[str_arg("size", "legal")]),
-    Item::new("A4", ids::VIEW_PAPER_SIZE).args(&[str_arg("size", "a4")]),
-    Item::new("A5", ids::VIEW_PAPER_SIZE).args(&[str_arg("size", "a5")]),
+    Item::new("ribbon-view-auto", ids::VIEW_PAPER_SIZE).args(&[str_arg("size", "auto")]),
+    Item::literal("Letter", ids::VIEW_PAPER_SIZE).args(&[str_arg("size", "letter")]),
+    Item::literal("Legal", ids::VIEW_PAPER_SIZE).args(&[str_arg("size", "legal")]),
+    Item::literal("A4", ids::VIEW_PAPER_SIZE).args(&[str_arg("size", "a4")]),
+    Item::literal("A5", ids::VIEW_PAPER_SIZE).args(&[str_arg("size", "a5")]),
 ];
 
 pub(crate) const ZOOM_LEVELS: &[Item] = &[
-    Item::new("50%", ids::VIEW_ZOOM).args(&[int_arg("percent", 50)]),
-    Item::new("75%", ids::VIEW_ZOOM).args(&[int_arg("percent", 75)]),
-    Item::new("100%", ids::VIEW_ZOOM).args(&[int_arg("percent", 100)]),
-    Item::new("125%", ids::VIEW_ZOOM).args(&[int_arg("percent", 125)]),
-    Item::new("150%", ids::VIEW_ZOOM).args(&[int_arg("percent", 150)]),
-    Item::new("200%", ids::VIEW_ZOOM).args(&[int_arg("percent", 200)]),
+    Item::literal("50%", ids::VIEW_ZOOM).args(&[int_arg("percent", 50)]),
+    Item::literal("75%", ids::VIEW_ZOOM).args(&[int_arg("percent", 75)]),
+    Item::literal("100%", ids::VIEW_ZOOM).args(&[int_arg("percent", 100)]),
+    Item::literal("125%", ids::VIEW_ZOOM).args(&[int_arg("percent", 125)]),
+    Item::literal("150%", ids::VIEW_ZOOM).args(&[int_arg("percent", 150)]),
+    Item::literal("200%", ids::VIEW_ZOOM).args(&[int_arg("percent", 200)]),
 ];
 
 const THEMES: &[Item] = &[
-    Item::new("OneNote 2016", ids::VIEW_THEME_SET).args(&[str_arg("preset", "onenote2016")]),
-    Item::new("OneNote 2019", ids::VIEW_THEME_SET).args(&[str_arg("preset", "onenote2019")]),
-    Item::new("OneNote 2021", ids::VIEW_THEME_SET).args(&[str_arg("preset", "onenote2021")]),
-    Item::new("Microsoft 365", ids::VIEW_THEME_SET).args(&[str_arg("preset", "m365")]),
+    Item::literal("OneNote 2016", ids::VIEW_THEME_SET).args(&[str_arg("preset", "onenote2016")]),
+    Item::literal("OneNote 2019", ids::VIEW_THEME_SET).args(&[str_arg("preset", "onenote2019")]),
+    Item::literal("OneNote 2021", ids::VIEW_THEME_SET).args(&[str_arg("preset", "onenote2021")]),
+    Item::literal("Microsoft 365", ids::VIEW_THEME_SET).args(&[str_arg("preset", "m365")]),
 ];
 
 const MODES: &[Item] = &[
-    Item::new("Light", ids::VIEW_MODE_SET).args(&[str_arg("mode", "light")]),
-    Item::new("Dark", ids::VIEW_MODE_SET).args(&[str_arg("mode", "dark")]),
-    Item::new("Use System Setting", ids::VIEW_MODE_SET).args(&[str_arg("mode", "system")]),
+    Item::new("ribbon-view-light", ids::VIEW_MODE_SET).args(&[str_arg("mode", "light")]),
+    Item::new("ribbon-view-dark", ids::VIEW_MODE_SET).args(&[str_arg("mode", "dark")]),
+    Item::new("ribbon-view-use-system-setting", ids::VIEW_MODE_SET)
+        .args(&[str_arg("mode", "system")]),
 ];
 
 const VIEW_GROUPS: &[Group] = &[
     Group {
-        name: "Views",
+        name: "ribbon-view-group-views",
         columns: &[
             Column::Large(Button::large(
-                "Normal View",
+                "ribbon-view-normal-view",
                 Icon::NormalView,
                 ids::VIEW_NORMAL,
             )),
             Column::Large(Button::large(
-                "Full Page View",
+                "ribbon-view-full-page-view",
                 Icon::FullPage,
                 ids::VIEW_FULL_PAGE,
             )),
-            Column::Large(Button::large("Dock to Desktop", Icon::Dock, ids::VIEW_DOCK)),
             Column::Large(Button::large(
-                "Navigation Panes",
+                "ribbon-view-dock-to-desktop",
+                Icon::Dock,
+                ids::VIEW_DOCK,
+            )),
+            Column::Large(Button::large(
+                "ribbon-view-navigation-panes",
                 Icon::Navigation,
                 ids::VIEW_NAVIGATION_TOGGLE,
             )),
         ],
     },
     Group {
-        name: "Page Setup",
+        name: "ribbon-view-group-page-setup",
         columns: &[
             Column::Large(
-                Button::large("Page Color", Icon::PageColor, ids::VIEW_PAGE_COLOR).colors(
-                    ColorMenu {
-                        split: false,
-                        arg: "color",
-                        colors: PAGE_COLOR_GRID,
-                        columns: 5,
-                        palette: Palette::Grid,
-                        default: 0xDCEBF7,
-                        none: Some(("No Color", "none")),
-                        none_last: false,
-                        custom: true,
-                    },
+                Button::large(
+                    "ribbon-view-page-color",
+                    Icon::PageColor,
+                    ids::VIEW_PAGE_COLOR,
+                )
+                .colors(ColorMenu {
+                    split: false,
+                    arg: "color",
+                    colors: PAGE_COLOR_GRID,
+                    columns: 5,
+                    palette: Palette::Grid,
+                    default: 0xDCEBF7,
+                    none: Some(("ribbon-view-no-color", "none")),
+                    none_last: false,
+                    custom: true,
+                }),
+            ),
+            Column::Large(
+                Button::large(
+                    "ribbon-view-rule-lines",
+                    Icon::RuleLines,
+                    ids::VIEW_RULE_LINES,
+                )
+                .papers(RULE_LINES),
+            ),
+            Column::Stack(&[
+                Button::small(
+                    "ribbon-view-hide-page-title",
+                    Icon::HideTitle,
+                    ids::VIEW_HIDE_TITLE,
                 ),
-            ),
-            Column::Large(
-                Button::large("Rule Lines", Icon::RuleLines, ids::VIEW_RULE_LINES)
-                    .papers(RULE_LINES),
-            ),
-            Column::Stack(&[
-                Button::small("Hide Page Title", Icon::HideTitle, ids::VIEW_HIDE_TITLE),
-                Button::small("Paper Size", Icon::PaperSize, ids::VIEW_PAPER_SIZE)
-                    .dropdown(PAPER_SIZES),
+                Button::small(
+                    "ribbon-view-paper-size",
+                    Icon::PaperSize,
+                    ids::VIEW_PAPER_SIZE,
+                )
+                .dropdown(PAPER_SIZES),
             ]),
         ],
     },
     Group {
-        name: "Zoom",
+        name: "ribbon-view-group-zoom",
         columns: &[
             Column::Stack(&[
-                Button::small("Zoom Out", Icon::ZoomOut, ids::VIEW_ZOOM_OUT),
-                Button::small("Zoom In", Icon::ZoomIn, ids::VIEW_ZOOM_IN),
+                Button::small("ribbon-view-zoom-out", Icon::ZoomOut, ids::VIEW_ZOOM_OUT),
+                Button::small("ribbon-view-zoom-in", Icon::ZoomIn, ids::VIEW_ZOOM_IN),
             ]),
-            Column::Large(Button::large("Zoom", Icon::Zoom, ids::VIEW_ZOOM).dropdown(ZOOM_LEVELS)),
+            Column::Large(
+                Button::large("ribbon-view-zoom", Icon::Zoom, ids::VIEW_ZOOM).dropdown(ZOOM_LEVELS),
+            ),
             Column::Stack(&[
-                Button::small("100%", Icon::ZoomActual, ids::VIEW_ZOOM_ACTUAL),
-                Button::small("Page Width", Icon::PageWidth, ids::VIEW_ZOOM_PAGE_WIDTH),
+                Button::small("ribbon-view-100", Icon::ZoomActual, ids::VIEW_ZOOM_ACTUAL),
+                Button::small(
+                    "ribbon-view-page-width",
+                    Icon::PageWidth,
+                    ids::VIEW_ZOOM_PAGE_WIDTH,
+                ),
             ]),
         ],
     },
     Group {
-        name: "Snap",
+        name: "ribbon-view-group-snap",
         columns: &[Column::Stack(&[
-            Button::small("Snap to Grid", Icon::SnapGrid, ids::VIEW_SNAP_TO_GRID),
-            Button::small("Alignment Guides", Icon::Guides, ids::VIEW_ALIGNMENT_GUIDES),
+            Button::small(
+                "ribbon-view-snap-to-grid",
+                Icon::SnapGrid,
+                ids::VIEW_SNAP_TO_GRID,
+            ),
+            Button::small(
+                "ribbon-view-alignment-guides",
+                Icon::Guides,
+                ids::VIEW_ALIGNMENT_GUIDES,
+            ),
         ])],
     },
     Group {
-        name: "Window",
+        name: "ribbon-view-group-window",
         columns: &[
             Column::Large(Button::large(
-                "New Window",
+                "ribbon-view-new-window",
                 Icon::NewWindow,
                 ids::VIEW_NEW_WINDOW,
             )),
             Column::Large(Button::large(
-                "New Docked Window",
+                "ribbon-view-new-docked-window",
                 Icon::NewDockedWindow,
                 ids::VIEW_NEW_DOCKED_WINDOW,
             )),
         ],
     },
     Group {
-        name: "Theme",
+        name: "ribbon-view-group-theme",
         columns: &[
             Column::Large(
-                Button::large("Theme", Icon::Theme, ids::VIEW_THEME_SET).dropdown(THEMES),
+                Button::large("ribbon-view-theme", Icon::Theme, ids::VIEW_THEME_SET)
+                    .dropdown(THEMES),
             ),
             Column::Large(
-                Button::large("Dark Mode", Icon::DarkMode, ids::VIEW_MODE_TOGGLE).split(MODES),
+                Button::large(
+                    "ribbon-view-dark-mode",
+                    Icon::DarkMode,
+                    ids::VIEW_MODE_TOGGLE,
+                )
+                .split(MODES),
             ),
         ],
     },
@@ -1416,22 +1631,30 @@ const VIEW_GROUPS: &[Group] = &[
 // Help tab
 
 const HELP_GROUPS: &[Group] = &[Group {
-    name: "Help",
+    name: "ribbon-help-group-help",
     columns: &[
-        Column::Large(Button::large("Help", Icon::Help, ids::HELP_HELP)),
-        Column::Large(Button::large("Support", Icon::Support, ids::HELP_SUPPORT)),
         Column::Large(Button::large(
-            "Feedback",
+            "ribbon-help-help",
+            Icon::Help,
+            ids::HELP_HELP,
+        )),
+        Column::Large(Button::large(
+            "ribbon-help-support",
+            Icon::Support,
+            ids::HELP_SUPPORT,
+        )),
+        Column::Large(Button::large(
+            "ribbon-help-feedback",
             Icon::Feedback,
             ids::HELP_FEEDBACK,
         )),
         Column::Large(Button::large(
-            "Show Training",
+            "ribbon-help-show-training",
             Icon::Training,
             ids::HELP_TRAINING,
         )),
         Column::Large(Button::large(
-            "What's New",
+            "ribbon-help-whats-new",
             Icon::WhatsNew,
             ids::HELP_WHATS_NEW,
         )),
@@ -1441,42 +1664,42 @@ const HELP_GROUPS: &[Group] = &[Group {
 /// Every ribbon tab, in OneNote order.
 pub static TABS: &[Tab] = &[
     Tab {
-        name: "File",
+        name: "ribbon-tab-file",
         key: "F",
         kind: TabKind::Backstage(BACKSTAGE),
     },
     Tab {
-        name: "Home",
+        name: "ribbon-tab-home",
         key: "H",
         kind: TabKind::Groups(&[CLIPBOARD, BASIC_TEXT, STYLES, TAGS, EMAIL, MEETINGS]),
     },
     Tab {
-        name: "Insert",
+        name: "ribbon-tab-insert",
         key: "N",
         kind: TabKind::Groups(INSERT_GROUPS),
     },
     Tab {
-        name: "Draw",
+        name: "ribbon-tab-draw",
         key: "D",
         kind: TabKind::Groups(DRAW_GROUPS),
     },
     Tab {
-        name: "History",
+        name: "ribbon-tab-history",
         key: "S",
         kind: TabKind::Groups(HISTORY_GROUPS),
     },
     Tab {
-        name: "Review",
+        name: "ribbon-tab-review",
         key: "R",
         kind: TabKind::Groups(REVIEW_GROUPS),
     },
     Tab {
-        name: "View",
+        name: "ribbon-tab-view",
         key: "W",
         kind: TabKind::Groups(VIEW_GROUPS),
     },
     Tab {
-        name: "Help",
+        name: "ribbon-tab-help",
         key: "Y",
         kind: TabKind::Groups(HELP_GROUPS),
     },
@@ -1485,7 +1708,7 @@ pub static TABS: &[Tab] = &[
 /// Tabs that appear only while they apply, after the Help tab. Their index in the tab strip is
 /// `TABS.len()` plus their place here. The table layout tab shows while the caret is in a table.
 pub static CONTEXT_TABS: &[Tab] = &[Tab {
-    name: "Table Layout",
+    name: "ribbon-tab-table-layout",
     // Key tips cover the tabs of [`TABS`] only.
     key: "",
     kind: TabKind::Groups(TABLE_GROUPS),
@@ -1670,14 +1893,49 @@ mod tests {
         }
     }
 
+    /// Every tab, group, button, and menu item names a message in the string table (a typo in
+    /// an id would show the id on screen).
+    #[test]
+    fn every_ribbon_label_is_in_the_string_table() {
+        let mut missing = Vec::new();
+        let mut check = |id: &str| {
+            if !notecraft_i18n::has(id) {
+                missing.push(id.to_owned());
+            }
+        };
+        for tab in TABS.iter().chain(CONTEXT_TABS) {
+            check(tab.name);
+            match tab.kind {
+                TabKind::Backstage(items) => items.iter().for_each(|i| check(i.label)),
+                TabKind::Groups(groups) => {
+                    for group in groups {
+                        check(group.name);
+                        for button in group.buttons() {
+                            check(button.label);
+                            for item in button.menu.items().iter().filter(|i| !i.literal) {
+                                check(item.label);
+                            }
+                            if let Menu::Colors(colors) = button.menu {
+                                if let Some((none, _)) = colors.none {
+                                    check(none);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(missing, Vec::<String>::new());
+    }
+
     #[test]
     fn tabs_follow_onenote_and_labels_are_unique_per_group() {
-        let names: Vec<&str> = TABS.iter().map(|tab| tab.name).collect();
+        let names: Vec<String> = TABS.iter().map(|tab| tab.title()).collect();
         let onenote = [
             "File", "Home", "Insert", "Draw", "History", "Review", "View", "Help",
         ];
-        assert!(names.iter().all(|name| onenote.contains(name)));
-        assert_eq!(names.first(), Some(&"File"));
+        assert!(names.iter().all(|name| onenote.contains(&name.as_str())));
+        assert_eq!(names.first().map(String::as_str), Some("File"));
         for tab in TABS {
             if let TabKind::Groups(groups) = tab.kind {
                 for group in groups {
@@ -1686,8 +1944,8 @@ mod tests {
                         assert!(
                             seen.insert(button.label),
                             "{} twice in {}",
-                            button.label,
-                            group.name
+                            button.text(),
+                            group.title()
                         );
                     }
                 }

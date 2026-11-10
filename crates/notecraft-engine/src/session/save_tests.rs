@@ -280,7 +280,7 @@ fn convert_to_markdown_asks_first_then_drops_ink_and_markers() {
     let mut session = open(&dir);
     let out = run(&mut session, "page.convert_to_markdown", json!({}));
     assert_eq!(out["needs_confirm"], true);
-    assert_eq!(out["warning"], CONVERT_WARNING);
+    assert_eq!(out["warning"], convert_warning());
     assert!(dir.path().join("Sec/A.notecraft").exists());
     let out = run(
         &mut session,

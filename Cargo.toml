@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/notecraft-core",
+    "crates/notecraft-i18n",
     "crates/notecraft-storage",
     "crates/notecraft-model",
     "crates/notecraft-markdown",
@@ -37,6 +38,7 @@ indexing_slicing = "warn"
 
 [workspace.dependencies]
 notecraft-core = { path = "crates/notecraft-core" }
+notecraft-i18n = { path = "crates/notecraft-i18n" }
 notecraft-storage = { path = "crates/notecraft-storage" }
 notecraft-model = { path = "crates/notecraft-model" }
 notecraft-markdown = { path = "crates/notecraft-markdown" }
@@ -87,6 +89,9 @@ lopdf = { version = "0.47", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 # PDF rasterizer for File Printout (PR 3.8). hayro is Apache-2.0 OR MIT, pure Rust, no unsafe, renders on the CPU; docs/architecture.md section 15 records the evaluation.
 hayro = { version = "0.9", default-features = false, features = ["embed-fonts"] }
+# String tables (PR 3.11). fluent-bundle and unic-langid are Apache-2.0 OR MIT; pure Rust, build for wasm32. craft-libs has no localization crate at the pinned commit (its README leaves localization to each app).
+fluent-bundle = "0.16"
+unic-langid = "0.9"
 # craft-libs: every crate from one pinned commit (docs/craft-libs.md section 5).
 craft-atomic = { git = "https://github.com/storytold/craft-libs", rev = "457a078809690994b22debdffb703ff36d3129df" }
 craft-ui = { git = "https://github.com/storytold/craft-libs", rev = "457a078809690994b22debdffb703ff36d3129df" }
