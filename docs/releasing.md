@@ -1,6 +1,6 @@
 # Releasing
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-05. Change: Phase 2 close review (stage line, review date); earlier: signing secrets not set; v0.0.2 ships unsigned, issue #5 before the beta (maintainer decision, 2026-10-19); earlier: stage line: Phase 1 merged into main (#55); earlier: release step for WHATS_NEW.md; earlier: linked docs/install.md for per-artifact install steps.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-10. Change: URL scheme registration in the installers (PR 3.9); earlier: Phase 2 close review (stage line, review date); earlier: signing secrets not set; v0.0.2 ships unsigned, issue #5 before the beta (maintainer decision, 2026-10-19); earlier: stage line: Phase 1 merged into main (#55); earlier: release step for WHATS_NEW.md; earlier: linked docs/install.md for per-artifact install steps.
 
 Pushing to the `release` branch runs `.github/workflows/release.yml`, which builds, signs (when secrets exist), notarizes, packages, and drafts a GitHub Release. The release flow and packaging scripts follow the related craft apps, but the workflow itself is NoteCraft's own: the shared release workflow in craft-common-actions builds macOS on a paid `macos-15-xlarge` runner, and it has no license, so NoteCraft cannot copy it. NoteCraft's workflow uses only GitHub's standard hosted runners, which are free for public repositories.
 
@@ -76,6 +76,7 @@ NoteCraft-specific choices in the adapted files:
 - MSI: new `UpgradeCode` (27ECD2DC-C5B0-4E04-987E-7A24F50DB30A) and component GUIDs, never shared with another app. Manufacturer is The NoteCraft Contributors. `.notecraft` opens in NoteCraft by default; `.md` is only offered under Open with.
 - Linux: MIME type `application/x-notecraft` (a subclass of `text/markdown`) for `*.notecraft`; the desktop entry also lists `text/markdown`. The deb/rpm maintainer defaults to the placeholder `maintainers@notecraft.invalid`; set `NOTECRAFT_MAINTAINER` to a real address before publishing packages.
 - macOS: exported type `io.github.queball1999.notecraft.page` (rank Owner) and markdown (rank Alternate). The DMG is a plain window with the app and an Applications link; GridCraft's DMG background and layout were not reused, and the script picks up `packaging/macos/dmg/background.tiff` and `dmg-layout.DS_Store` if NoteCraft ever adds its own.
+- URL scheme: every package registers `notecraft://`. MSI: `Software\Classes\notecraft` and the `NoteCraft.Url` ProgId with a `URLAssociations` entry under Capabilities. macOS: `CFBundleURLTypes` in Info.plist. Linux (deb, rpm, AppImage, Flatpak): `x-scheme-handler/notecraft` in the desktop entry, whose `Exec` uses `%U`. The app opens a `notecraft://` command line argument. macOS passes a clicked link to the app as an Apple event instead; the app does not read that yet, so on macOS a link launches NoteCraft without opening the page.
 - Icons: original artwork in `assets/app-icon/` (README there); `packaging/icons.sh` renders every size with resvg and packs the `.ico` and `.icns` with `cargo xtask ico` and `cargo xtask icns`, so it runs on any OS.
 
 ## 5. Secrets
@@ -119,3 +120,4 @@ None of these are set yet. v0.0.1 and v0.0.2 ship unsigned (Windows) and ad-hoc 
 | 2026-10-18 | 1 | Section 2 gains a release step: write the version section in `WHATS_NEW.md`. |
 | 2026-10-18 | 1 | Stage line: Phase 1 merged into main (#55); the v0.0.2 alpha is next. |
 | 2026-11-05 | 2 | Phase 2 close: reviewed (Last reviewed bumped), stage line set to Phase 2 closed. |
+| 2026-11-10 | 3 | Registered the notecraft:// URL scheme in the MSI, Info.plist, and the desktop entry (PR 3.9). |

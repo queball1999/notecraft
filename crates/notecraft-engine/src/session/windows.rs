@@ -89,12 +89,19 @@ impl Session {
         if self.window_state.in_window {
             return None;
         }
-        let at = self.window_state.list.iter().position(|w| w.id == id)?;
-        if !self.selection_is_valid(&self.window_state.list[at].selection) {
-            let fallback = self.selection.clone();
-            self.window_state.list[at].selection = fallback;
+        let mut own = self
+            .window_state
+            .list
+            .iter()
+            .find(|w| w.id == id)?
+            .selection
+            .clone();
+        if !self.selection_is_valid(&own) {
+            own = self.selection.clone();
+            if let Some(window) = self.window_state.list.iter_mut().find(|w| w.id == id) {
+                window.selection = own.clone();
+            }
         }
-        let own = self.window_state.list[at].selection.clone();
         self.window_state.in_window = true;
         Some(std::mem::replace(&mut self.selection, own))
     }

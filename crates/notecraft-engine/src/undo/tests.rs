@@ -753,6 +753,8 @@ fn undo_and_redo_are_specced_with_shortcuts() {
 /// Ready undoable commands that need a notebook folder on disk, so they are not rows in
 /// `UNDO_CASES`; their undo and redo is tested in `cmd/attach.rs` and `session/attach.rs`.
 const UNDO_TESTED_ELSEWHERE: &[&str] = &[
+    // cmd::url_tests::pasting_a_link_to_a_page_of_this_notebook_offers_a_page_link
+    "links.convert_pasted_url",
     "insert.picture",
     "insert.file_attachment",
     "edit.paste_picture",
@@ -1047,7 +1049,9 @@ fn commands_that_are_not_undoable_leave_the_history_alone() {
             && !spec.undoable
             && spec.args_schema.iter().all(|arg| !arg.required)
             && !id.starts_with("file.")
-            && !id.starts_with("edit.");
+            && !id.starts_with("edit.")
+            // Needs a notebook folder on disk; cmd::url_tests covers it.
+            && id != "page.copy_link";
         if !runnable {
             continue;
         }

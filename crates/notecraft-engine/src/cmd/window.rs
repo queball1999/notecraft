@@ -71,7 +71,7 @@ pub(super) fn forward(
     })
 }
 
-fn command_arg<'a>(id: CommandId, args: &'a Map<String, Value>) -> Result<&'a str, CommandError> {
+fn command_arg(id: CommandId, args: &Map<String, Value>) -> Result<&str, CommandError> {
     args.get("command")
         .and_then(Value::as_str)
         .map(str::trim)
