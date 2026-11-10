@@ -44,9 +44,9 @@ pub use notebook_dir::{
 };
 pub use notebook_toml::{NotebookConfig, ReadOutcome};
 pub use page_file::{
-    decode_page_bytes, keep_original_bytes, read_page_bytes, read_page_file, read_page_file_with,
-    write_page_text, PageEncoding, PageReadError, PageText, WriteOutcome, MAX_PAGE_BYTES,
-    not_utf8_notice,
+    decode_page_bytes, keep_original_bytes, not_utf8_notice, read_page_bytes, read_page_file,
+    read_page_file_with, write_page_text, PageEncoding, PageReadError, PageText, WriteOutcome,
+    MAX_PAGE_BYTES,
 };
 pub use page_kind::{change_page_kind, keep_snapshot_before_convert, keep_unreadable_copy};
 pub use recovery::{Journal, RecoveryEntry};

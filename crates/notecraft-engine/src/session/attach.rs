@@ -318,14 +318,16 @@ impl Session {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let meta = std::fs::metadata(source).map_err(|_| fail(&tr("insert-that-file-could-not-be-found")))?;
+        let meta = std::fs::metadata(source)
+            .map_err(|_| fail(&tr("insert-that-file-could-not-be-found")))?;
         if !meta.is_file() {
             return Err(fail(&tr("insert-that-file-could-not-be-found")));
         }
         if meta.len() > crate::printout::MAX_PDF_BYTES as u64 {
             return Err(fail(&tr("insert-the-pdf-is-too-large-over")));
         }
-        let bytes = std::fs::read(source).map_err(|_| fail(&tr("insert-that-file-could-not-be-read")))?;
+        let bytes =
+            std::fs::read(source).map_err(|_| fail(&tr("insert-that-file-could-not-be-read")))?;
         if !bytes.starts_with(b"%PDF")
             && !bytes
                 .get(..1024)

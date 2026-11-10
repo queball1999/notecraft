@@ -43,6 +43,8 @@ mod print_dialog;
 #[cfg(test)]
 mod print_tests;
 #[cfg(test)]
+mod pseudo_tests;
+#[cfg(test)]
 mod qat_tests;
 pub mod replay_bar;
 #[cfg(test)]

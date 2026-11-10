@@ -1000,7 +1000,9 @@ impl Session {
                 let found = find_node(&nb.sections, None, id, 0);
                 match found.map(|f| f.node) {
                     Some(SectionNode::Group(g)) => (&g.children, Some(plan.rel(id).to_owned())),
-                    Some(SectionNode::Section(_)) => return fail(&tr("edit-a-section-cannot-hold-sections")),
+                    Some(SectionNode::Section(_)) => {
+                        return fail(&tr("edit-a-section-cannot-hold-sections"))
+                    }
                     None => return fail(&tr("edit-no-section-group-with-that-id")),
                 }
             }
@@ -1205,7 +1207,9 @@ impl Session {
                 }
                 match find_node(&nb.sections, None, p, 0).map(|f| f.node) {
                     Some(SectionNode::Group(g)) => (&g.children, Some(plan.rel(p).to_owned())),
-                    Some(SectionNode::Section(_)) => return fail(&tr("edit-a-section-cannot-hold-sections")),
+                    Some(SectionNode::Section(_)) => {
+                        return fail(&tr("edit-a-section-cannot-hold-sections"))
+                    }
                     None => return fail(&tr("edit-no-section-group-with-that-id")),
                 }
             }

@@ -2,11 +2,11 @@
 //! the setting, the planning of link edits for a structure step, the report of what was done,
 //! and the offer to fix links after a rename made outside NoteCraft.
 
-use notecraft_i18n::t_args as tr_args;
 use super::Session;
 use crate::link_rename::{plan, PageSource, PlanPage, RewritePlan, SkipReason};
 use crate::links::page_path;
 use crate::undo::{FsOp, Op, Scope, Transaction};
+use notecraft_i18n::t_args as tr_args;
 
 /// What the last structure step did to page links.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

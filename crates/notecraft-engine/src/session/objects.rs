@@ -7,8 +7,8 @@
 //! marks the page unsaved (a `.md` page with a placed object is promoted to `.notecraft` on
 //! save, like one with ink).
 
-use notecraft_i18n::t as tr;
 use notecraft_core::Vec2;
+use notecraft_i18n::t as tr;
 use notecraft_markdown::objects::{count_of, object_slots};
 use notecraft_model::object::{MAX_COORD, MAX_OBJECTS};
 use notecraft_model::{ObjectKind, PlacedObject};

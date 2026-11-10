@@ -6,8 +6,8 @@ use notecraft_i18n::t_args as tr_args;
 use std::path::{Path, PathBuf};
 
 use notecraft_storage::{
-    decode_page_bytes, keep_original_bytes, read_page_bytes, write_page_text, PageEncoding,
-    not_utf8_notice,
+    decode_page_bytes, keep_original_bytes, not_utf8_notice, read_page_bytes, write_page_text,
+    PageEncoding,
 };
 
 use super::saving::{hash_text, Resolved};
@@ -66,7 +66,10 @@ impl Session {
                     PageNotice {
                         text: tr_args(
                             "notice-convert-failed",
-                            &[("notice", not_utf8_notice().into()), ("reason", reason.as_str().into())],
+                            &[
+                                ("notice", not_utf8_notice().into()),
+                                ("reason", reason.as_str().into()),
+                            ],
                         ),
                         read_only: true,
                     },

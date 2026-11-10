@@ -1,6 +1,6 @@
 # Shared craft libraries
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-10. Change: craft-print adopted by the notecraft app (PR 3.7); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: craft-atomic also writes the recovery journal (PR 1.7); craft-atomic adopted by notecraft-storage (PR 1.4).
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-10. Change: no localization crate at the pinned commit; NoteCraft uses fluent-bundle through `notecraft-i18n` (PR 3.11); earlier: craft-print adopted by the notecraft app (PR 3.7); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: craft-atomic also writes the recovery journal (PR 1.7); craft-atomic adopted by notecraft-storage (PR 1.4).
 
 NoteCraft uses the shared crates in [storytold/craft-libs](https://github.com/storytold/craft-libs) instead of writing its own versions. This doc says which ones, where, and how to update them. For each crate's API, read its docs at the pinned commit; this doc does not repeat them.
 
@@ -68,6 +68,8 @@ Dependabot ignores `craft-*` on purpose (`.github/dependabot.yml`).
 
 Do not fork the code into NoteCraft. Open an issue or PR on craft-libs, and if NoteCraft needs a stopgap, put it behind a small trait in the NoteCraft crate that would use the shared crate, with a `// TODO(craft-libs#<n>)` comment, so it is easy to remove.
 
+Localization: craft-libs has no localization crate at the pinned commit (its README says localization stays in each app), so `notecraft-i18n` wraps `fluent-bundle` itself (docs/architecture.md section 16). If a shared `craft-i18n` appears, swap the lookup inside `notecraft-i18n`; callers use only `t` and `t_args`.
+
 ## Revision history
 
 | Date | Phase | Change |
@@ -83,3 +85,4 @@ Do not fork the code into NoteCraft. Open an issue or PR on craft-libs, and if N
 | 2026-10-18 | 1 | Stage line: Phase 1 merged into main (#55); the v0.0.2 alpha is next. |
 | 2026-11-05 | 2 | Phase 2 close: reviewed (Last reviewed bumped), stage line set to Phase 2 closed. |
 | 2026-11-10 | 3 | craft-print adopted: the app sends File > Print jobs through it (PR 3.7). Its Windows build script pulls reqwest and aws-lc-sys. |
+| 2026-11-10 | 3 | Note: no craft-libs localization crate; `notecraft-i18n` uses fluent-bundle (PR 3.11). |
