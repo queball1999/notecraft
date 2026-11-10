@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use notecraft_engine::cmd::pdf_options_from_args;
-use notecraft_engine::export::{HtmlOptions, PdfFonts};
+use notecraft_engine::export::{HtmlOptions, PdfFonts, PdfOptions};
 use notecraft_engine::printout::rasterize_pdf;
 use notecraft_engine::session::PdfScope;
 use serde_json::json;
@@ -177,6 +177,31 @@ fn render_page(
     }
 }
 
+/// The PDF of the page shown, as `file.export_pdf` would write it (also used by the MCP
+/// `render_canvas` tool, which returns the bytes instead of a file).
+pub fn page_pdf(opened: &Opened, options: &PdfOptions) -> Result<Vec<u8>, Failure> {
+    let job = opened
+        .session
+        .pdf_job(PdfScope::Page)
+        .map_err(|why| Failure::new(code::ERROR, why))?;
+    let pdf = job
+        .export(opened.session.tags(), &PdfFonts::system(), options)
+        .map_err(|e| Failure::new(code::ERROR, e.to_string()))?;
+    Ok(pdf.bytes)
+}
+
+/// The first page of a PDF drawn to PNG bytes, and how many pages the PDF has.
+pub fn first_page_png(pdf: &[u8]) -> Result<(Vec<u8>, usize), Failure> {
+    let printout = rasterize_pdf(pdf).map_err(|why| Failure::new(code::ERROR, why))?;
+    let total = printout.total_pages;
+    let first = printout
+        .pages
+        .into_iter()
+        .next()
+        .ok_or_else(|| Failure::new(code::ERROR, "the page drew no picture"))?;
+    Ok((first.png, total))
+}
+
 /// The first page of the page's PDF, drawn to a PNG.
 fn render_png(
     opened: &mut Opened,
@@ -207,32 +232,17 @@ fn render_png(
             format!("the folder for {path} was not found"),
         ));
     }
-    let job = opened
-        .session
-        .pdf_job(PdfScope::Page)
-        .map_err(|why| Failure::new(code::ERROR, why))?;
-    let pdf = job
-        .export(opened.session.tags(), &PdfFonts::system(), &options)
-        .map_err(|e| Failure::new(code::ERROR, e.to_string()))?;
-    let printout = rasterize_pdf(&pdf.bytes).map_err(|why| Failure::new(code::ERROR, why))?;
-    let first = printout
-        .pages
-        .into_iter()
-        .next()
-        .ok_or_else(|| Failure::new(code::ERROR, "the page drew no picture"))?;
-    craft_atomic::atomic_write(target, &first.png)
+    let pdf = page_pdf(opened, &options)?;
+    let (png, total_pages) = first_page_png(&pdf)?;
+    craft_atomic::atomic_write(target, &png)
         .map_err(|e| Failure::new(code::ERROR, format!("cannot write {path}: {e}")))?;
-    let note = (printout.total_pages > 1).then(|| {
-        format!(
-            "the page takes {} PDF pages; only the first is in the PNG",
-            printout.total_pages
-        )
-    });
+    let note = (total_pages > 1)
+        .then(|| format!("the page takes {total_pages} PDF pages; only the first is in the PNG"));
     Ok(Rendered {
         path: Some(path.to_owned()),
-        bytes: first.png.len(),
+        bytes: png.len(),
         html: None,
-        pdf_pages: Some(printout.total_pages as u64),
+        pdf_pages: Some(total_pages as u64),
         note,
     })
 }

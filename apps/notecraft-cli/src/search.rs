@@ -15,23 +15,23 @@ use crate::notebook::{self, folder_arg, Failure, Notebook};
 use crate::{bad_args, code, err, fail, out, Globals};
 
 /// Hits printed when `--limit` is not given.
-const DEFAULT_LIMIT: usize = 20;
+pub const DEFAULT_LIMIT: usize = 20;
 /// Most `--tag` options accepted.
-const MAX_TAGS: usize = 32;
+pub const MAX_TAGS: usize = 32;
 
 /// What the command line asked for.
 #[derive(Debug, Default, PartialEq, Eq)]
-struct Request {
-    query: String,
-    tags: Vec<String>,
-    limit: usize,
-    scope: Option<String>,
-    within: Option<String>,
-    folder: Option<String>,
+pub struct Request {
+    pub query: String,
+    pub tags: Vec<String>,
+    pub limit: usize,
+    pub scope: Option<String>,
+    pub within: Option<String>,
+    pub folder: Option<String>,
 }
 
 /// A note tag as typed: without the `#`, lowercase.
-fn clean_tag(text: &str) -> String {
+pub fn clean_tag(text: &str) -> String {
     text.trim().trim_start_matches('#').to_lowercase()
 }
 
@@ -179,8 +179,51 @@ fn resolve_where(request: &Request, notebook: &Notebook) -> Result<Where, Failur
     })
 }
 
-fn fail_msg(globals: &Globals, code: u8, message: String) -> ExitCode {
-    fail(globals, &Failure::new(code, message))
+/// What a search found, before it is shown.
+pub enum Outcome {
+    Ranked(RankedOut),
+    Tagged(TaggedOut),
+}
+
+/// Ranked page (and attachment) hits.
+pub struct RankedOut {
+    pub hits: Vec<SearchHit>,
+    pub truncated: bool,
+    /// With `--tag`: the tags each hit's page carries, by page id.
+    pub carried: BTreeMap<String, Vec<String>>,
+    pub scope: SearchScope,
+}
+
+/// Tagged items, for a search with tags and no query.
+pub struct TaggedOut {
+    pub rows: Vec<TaggedRow>,
+    pub truncated: bool,
+    pub scope: SearchScope,
+}
+
+/// Run a request against the notebook: the index is brought up to date first, as the app's
+/// refresh would. If that fails but an index exists (a read-only notebook), what is there is
+/// searched and `warn` hears about it. Shared by the `search` subcommand and the MCP tool.
+pub fn run_search(
+    request: &Request,
+    notebook: &Notebook,
+    warn: &mut dyn FnMut(&str),
+) -> Result<Outcome, Failure> {
+    let place = resolve_where(request, notebook)?;
+    if let Err(message) = index_notebook(&notebook.root, false) {
+        if !index_path(&notebook.root).is_file() {
+            return Err(Failure::new(
+                code::ERROR,
+                format!("cannot update the index: {message}"),
+            ));
+        }
+        warn(&format!("the index was not updated: {message}"));
+    }
+    if request.query.trim().is_empty() {
+        tagged_only(request, &place, notebook).map(Outcome::Tagged)
+    } else {
+        ranked(request, &place, notebook).map(Outcome::Ranked)
+    }
 }
 
 /// `search <query> [--tag <t>]... [--limit <n>] [--scope <s> --in <path>] [<folder>]`.
@@ -197,29 +240,15 @@ pub fn search_command(globals: &Globals, rest: &[String]) -> ExitCode {
         Ok(notebook) => notebook,
         Err(failure) => return fail(globals, &failure),
     };
-    let place = match resolve_where(&request, &notebook) {
-        Ok(place) => place,
+    let outcome = run_search(&request, &notebook, &mut |warning| {
+        err(&format!("notecraft-cli: warning: {warning}"));
+    });
+    match outcome {
+        Ok(Outcome::Ranked(found)) => show_ranked(globals, &request, &notebook, &found),
+        Ok(Outcome::Tagged(found)) => show_tagged(globals, &request, &found),
         Err(failure) => return fail(globals, &failure),
-    };
-    // The index is brought up to date first, as the app's refresh would. If that fails but an
-    // index exists (a read-only notebook), search what is there.
-    if let Err(message) = index_notebook(&notebook.root, false) {
-        if !index_path(&notebook.root).is_file() {
-            return fail_msg(
-                globals,
-                code::ERROR,
-                format!("cannot update the index: {message}"),
-            );
-        }
-        err(&format!(
-            "notecraft-cli: warning: the index was not updated: {message}"
-        ));
     }
-    if request.query.trim().is_empty() {
-        tagged_only(globals, &request, &place, &notebook)
-    } else {
-        ranked(globals, &request, &place, &notebook)
-    }
+    ExitCode::SUCCESS
 }
 
 /// The tagged items in `scope` carrying any of `tags`, in notebook order.
@@ -232,7 +261,7 @@ fn tagged(
     index.tagged_items(scope, tags).map_err(|e| e.to_string())
 }
 
-fn ranked(globals: &Globals, request: &Request, place: &Where, notebook: &Notebook) -> ExitCode {
+fn ranked(request: &Request, place: &Where, notebook: &Notebook) -> Result<RankedOut, Failure> {
     let root = SearchRoot {
         id: notebook.tree.id.clone(),
         name: notebook.tree.name.clone(),
@@ -249,17 +278,12 @@ fn ranked(globals: &Globals, request: &Request, place: &Where, notebook: &Notebo
     // With --tag, only pages that carry one of the tags stay, with the tags they carry.
     let mut carried: BTreeMap<String, Vec<String>> = BTreeMap::new();
     if !request.tags.is_empty() {
-        match tagged(notebook, &TagScope::Notebook, &request.tags) {
-            Ok(rows) => {
-                for row in rows {
-                    let list = carried.entry(row.page_id).or_default();
-                    if !list.contains(&row.tag) {
-                        list.push(row.tag);
-                    }
-                }
-            }
-            Err(message) => {
-                return fail_msg(globals, code::ERROR, format!("cannot read tags: {message}"))
+        let rows = tagged(notebook, &TagScope::Notebook, &request.tags)
+            .map_err(|m| Failure::new(code::ERROR, format!("cannot read tags: {m}")))?;
+        for row in rows {
+            let list = carried.entry(row.page_id).or_default();
+            if !list.contains(&row.tag) {
+                list.push(row.tag);
             }
         }
     }
@@ -275,133 +299,157 @@ fn ranked(globals: &Globals, request: &Request, place: &Where, notebook: &Notebo
         hits.truncate(request.limit);
         truncated = true;
     }
-    let prefix = format!("{}/", notebook.tree.id);
-    let path_of = |hit: &SearchHit| match &hit.attachment {
+    Ok(RankedOut {
+        hits,
+        truncated,
+        carried,
+        scope: place.scope,
+    })
+}
+
+/// The path a hit is shown under: the file of an attachment, else the page path.
+fn hit_path(notebook: &Notebook, hit: &SearchHit) -> String {
+    match &hit.attachment {
         Some(file) => file.path.clone(),
         None => hit
             .page_id
-            .strip_prefix(&prefix)
+            .strip_prefix(&format!("{}/", notebook.tree.id))
             .unwrap_or(&hit.page_id)
             .to_owned(),
-    };
-    if globals.json {
-        let list: Vec<serde_json::Value> = hits
-            .iter()
-            .map(|hit| {
-                let mut value = serde_json::json!({
-                    "kind": if hit.kind == HitKind::Page { "page" } else { "attachment" },
-                    "path": path_of(hit),
-                    "page_id": hit.page_id,
-                    "title": hit.title,
-                    "section": hit.section_path,
-                    "rank": hit.rank,
-                    "modified": hit.modified,
-                    "snippet": hit.snippet,
-                    "highlights": hit.highlights.iter().map(|(a, b)| [a, b]).collect::<Vec<_>>(),
-                });
-                if let (Some(tags), Some(map)) = (carried.get(&hit.page_id), value.as_object_mut())
-                {
-                    map.insert("tags".to_owned(), serde_json::json!(tags));
-                }
-                value
-            })
-            .collect();
-        out(&serde_json::json!({
-            "ok": true,
-            "query": request.query,
-            "tags": request.tags,
-            "scope": place.scope.id(),
-            "count": list.len(),
-            "truncated": truncated,
-            "hits": list,
-        })
-        .to_string());
-    } else {
-        for hit in &hits {
-            out(&format!("{}  {}", path_of(hit), hit.title));
-            if !hit.snippet.trim().is_empty() {
-                out(&format!("    {}", hit.snippet.trim()));
+    }
+}
+
+/// The JSON of ranked hits (`search --json` and the MCP `search_notes` tool).
+pub fn ranked_json(request: &Request, notebook: &Notebook, found: &RankedOut) -> serde_json::Value {
+    let list: Vec<serde_json::Value> = found
+        .hits
+        .iter()
+        .map(|hit| {
+            let mut value = serde_json::json!({
+                "kind": if hit.kind == HitKind::Page { "page" } else { "attachment" },
+                "path": hit_path(notebook, hit),
+                "page_id": hit.page_id,
+                "title": hit.title,
+                "section": hit.section_path,
+                "rank": hit.rank,
+                "modified": hit.modified,
+                "snippet": hit.snippet,
+                "highlights": hit.highlights.iter().map(|(a, b)| [a, b]).collect::<Vec<_>>(),
+            });
+            if let (Some(tags), Some(map)) =
+                (found.carried.get(&hit.page_id), value.as_object_mut())
+            {
+                map.insert("tags".to_owned(), serde_json::json!(tags));
             }
-        }
-        if hits.is_empty() && !globals.quiet {
-            out("No matches.");
-        }
-        if truncated {
-            err(&format!(
-                "notecraft-cli: more pages matched; showing the first {}",
-                hits.len()
-            ));
+            value
+        })
+        .collect();
+    serde_json::json!({
+        "ok": true,
+        "query": request.query,
+        "tags": request.tags,
+        "scope": found.scope.id(),
+        "count": list.len(),
+        "truncated": found.truncated,
+        "hits": list,
+    })
+}
+
+fn show_ranked(globals: &Globals, request: &Request, notebook: &Notebook, found: &RankedOut) {
+    if globals.json {
+        out(&ranked_json(request, notebook, found).to_string());
+        return;
+    }
+    for hit in &found.hits {
+        out(&format!("{}  {}", hit_path(notebook, hit), hit.title));
+        if !hit.snippet.trim().is_empty() {
+            out(&format!("    {}", hit.snippet.trim()));
         }
     }
-    ExitCode::SUCCESS
+    if found.hits.is_empty() && !globals.quiet {
+        out("No matches.");
+    }
+    if found.truncated {
+        err(&format!(
+            "notecraft-cli: more pages matched; showing the first {}",
+            found.hits.len()
+        ));
+    }
 }
 
 fn tagged_only(
-    globals: &Globals,
     request: &Request,
     place: &Where,
     notebook: &Notebook,
-) -> ExitCode {
-    let mut rows = match tagged(notebook, &place.tags, &request.tags) {
-        Ok(rows) => rows,
-        Err(message) => {
-            return fail_msg(globals, code::ERROR, format!("cannot read tags: {message}"))
-        }
-    };
+) -> Result<TaggedOut, Failure> {
+    let mut rows = tagged(notebook, &place.tags, &request.tags)
+        .map_err(|m| Failure::new(code::ERROR, format!("cannot read tags: {m}")))?;
     let truncated = rows.len() > request.limit;
     rows.truncate(request.limit);
-    if globals.json {
-        let list: Vec<serde_json::Value> = rows
-            .iter()
-            .map(|row| {
-                serde_json::json!({
-                    "path": row.page_path,
-                    "page_id": row.page_id,
-                    "title": row.page_title,
-                    "section": row.section,
-                    "tag": row.tag,
-                    "text": row.text,
-                    "checked": row.checked,
-                    "modified": row.modified,
-                })
+    Ok(TaggedOut {
+        rows,
+        truncated,
+        scope: place.scope,
+    })
+}
+
+/// The JSON of tagged items (`search --json` and the MCP `search_notes` tool).
+pub fn tagged_json(request: &Request, found: &TaggedOut) -> serde_json::Value {
+    let list: Vec<serde_json::Value> = found
+        .rows
+        .iter()
+        .map(|row| {
+            serde_json::json!({
+                "path": row.page_path,
+                "page_id": row.page_id,
+                "title": row.page_title,
+                "section": row.section,
+                "tag": row.tag,
+                "text": row.text,
+                "checked": row.checked,
+                "modified": row.modified,
             })
-            .collect();
-        out(&serde_json::json!({
-            "ok": true,
-            "tags": request.tags,
-            "scope": place.scope.id(),
-            "count": list.len(),
-            "truncated": truncated,
-            "items": list,
         })
-        .to_string());
-    } else {
-        for row in &rows {
-            let mark = match row.checked {
-                Some(true) => " [x]",
-                Some(false) => " [ ]",
-                None => "",
-            };
-            out(&format!(
-                "{}  {}  #{}{} {}",
-                row.page_path,
-                row.page_title,
-                row.tag,
-                mark,
-                row.text.trim()
-            ));
-        }
-        if rows.is_empty() && !globals.quiet {
-            out("No tagged items.");
-        }
-        if truncated {
-            err(&format!(
-                "notecraft-cli: more items matched; showing the first {}",
-                rows.len()
-            ));
-        }
+        .collect();
+    serde_json::json!({
+        "ok": true,
+        "tags": request.tags,
+        "scope": found.scope.id(),
+        "count": list.len(),
+        "truncated": found.truncated,
+        "items": list,
+    })
+}
+
+fn show_tagged(globals: &Globals, request: &Request, found: &TaggedOut) {
+    if globals.json {
+        out(&tagged_json(request, found).to_string());
+        return;
     }
-    ExitCode::SUCCESS
+    for row in &found.rows {
+        let mark = match row.checked {
+            Some(true) => " [x]",
+            Some(false) => " [ ]",
+            None => "",
+        };
+        out(&format!(
+            "{}  {}  #{}{} {}",
+            row.page_path,
+            row.page_title,
+            row.tag,
+            mark,
+            row.text.trim()
+        ));
+    }
+    if found.rows.is_empty() && !globals.quiet {
+        out("No tagged items.");
+    }
+    if found.truncated {
+        err(&format!(
+            "notecraft-cli: more items matched; showing the first {}",
+            found.rows.len()
+        ));
+    }
 }
 
 #[cfg(test)]

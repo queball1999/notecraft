@@ -20,6 +20,7 @@ mod check;
 mod export;
 mod index;
 mod info;
+mod mcp;
 mod notebook;
 mod pagejob;
 mod print;
@@ -74,6 +75,10 @@ COMMANDS:
                                             run commands headlessly, in order, on an empty
                                             session (or the sample notebooks with --sample);
                                             prints one JSON result per command
+  notecraft-cli mcp [--allow-destructive]   serve a notebook to AI agents over stdio (Model Context
+                                            Protocol, JSON-RPC lines on stdin and stdout);
+                                            deleting and moving tools stay off unless
+                                            --allow-destructive is given
   notecraft-cli [<command>] -h | --help     this help
   notecraft-cli --version
 
@@ -85,6 +90,7 @@ EXIT CODES:
 /// The subcommands, in `USAGE` order.
 const SUBCOMMANDS: &[&str] = &[
     "info", "text", "check", "search", "index", "render", "export", "print", "commands", "run",
+    "mcp",
 ];
 
 /// Longest `--cmd` value accepted, in bytes (Windows caps a whole command line near 32 KB).
@@ -127,6 +133,8 @@ struct Globals {
     notebook: Option<String>,
     json: bool,
     quiet: bool,
+    /// `--log-level`, if given (the MCP server logs tool names and timing at `info`).
+    log_level: Option<String>,
 }
 
 const LOG_LEVELS: [&str; 5] = ["error", "warn", "info", "debug", "trace"];
@@ -159,6 +167,8 @@ fn extract_globals(raw: Vec<String>) -> Result<(Globals, Vec<String>), String> {
                         "--log-level must be one of {}",
                         LOG_LEVELS.join(", ")
                     ));
+                } else {
+                    globals.log_level = Some(value);
                 }
             }
             "--cmd" | "--page" => {
@@ -248,6 +258,7 @@ fn main() -> ExitCode {
         "print" => print::print(&globals, rest),
         "commands" => commands(&globals, rest),
         "run" => run(&globals, rest),
+        "mcp" => mcp::mcp(&globals, rest),
         other => bad_args(&format!("unknown command `{other}`")),
     }
 }
