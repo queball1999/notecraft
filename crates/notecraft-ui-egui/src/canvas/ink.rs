@@ -18,11 +18,12 @@ use notecraft_canvas::ink::{
 };
 use notecraft_core::{
     Aabb, InkColor, InkPoint, InkTexture, InkTool, PointerEvent, PointerKind, PointerPhase,
-    PointerSample, Stroke, Vec2,
+    PointerSample, Stroke, TouchRole, Vec2,
 };
 use notecraft_engine::cmd::{ids, Value};
 use notecraft_engine::PenStyle;
 
+use super::touch_ui::TouchGate;
 use super::{multiply, textures, PageToScreen};
 
 /// How one stroke is filled: a plain color, or a procedural texture (see
@@ -100,12 +101,14 @@ pub(crate) fn pointer_events(
     previous_time: Option<f64>,
     now: f64,
     active_touch: &mut Option<egui::TouchId>,
+    gate: &TouchGate<'_>,
 ) -> Vec<PointerEvent> {
     let touching = events
         .iter()
         .any(|event| matches!(event, egui::Event::Touch { .. }));
     // (phase, position, pressure, kind) before times are assigned.
     let mut raw = Vec::new();
+    let mut ordinal = 0;
     for event in events.iter().take(MAX_EVENTS_PER_FRAME) {
         match *event {
             egui::Event::Touch {
@@ -115,6 +118,28 @@ pub(crate) fn pointer_events(
                 force,
                 ..
             } => {
+                let role = gate.role(ordinal);
+                ordinal += 1;
+                if force.is_none() {
+                    // A finger. It draws only with Draw with Touch on, never as a palm or
+                    // while the pen is down, and never as one of two or more fingers (those
+                    // pan and zoom); a stroke it had started is dropped.
+                    let draws = gate.draw_with_touch && role.role == TouchRole::Finger;
+                    if !draws || role.fingers >= 2 {
+                        // Two or more fingers mean no pen is down (the pen's arrival drops
+                        // the fingers), so a stroke in progress is a finger's. An ignored
+                        // finger cancels only its own stroke, never the pen's.
+                        let mine = *active_touch == Some(id) || role.fingers >= 2;
+                        if mine && active_touch.take().is_some() {
+                            raw.push((PointerPhase::Cancel, pos, None, PointerKind::Touch));
+                        }
+                        continue;
+                    }
+                } else if phase == egui::TouchPhase::Start && active_touch.is_some() {
+                    // The pen came down while a finger was drawing: that was a palm.
+                    *active_touch = None;
+                    raw.push((PointerPhase::Cancel, pos, None, PointerKind::Touch));
+                }
                 let phase = match phase {
                     egui::TouchPhase::Start if active_touch.is_none() => {
                         *active_touch = Some(id);
@@ -257,12 +282,14 @@ impl InkUi {
         map: PageToScreen,
         tool: Tool,
         can_start: impl Fn(egui::Pos2) -> bool,
+        gate: &TouchGate<'_>,
         clicked: &mut Vec<Clicked>,
     ) -> Capture {
         let now = ui.input(|input| input.time);
         let previous = self.last_time.replace(now);
-        let events =
-            ui.input(|input| pointer_events(&input.events, map, previous, now, &mut self.touch));
+        let events = ui.input(|input| {
+            pointer_events(&input.events, map, previous, now, &mut self.touch, gate)
+        });
         let pen = match tool {
             Tool::Draw(pen) => Some(pen),
             Tool::Off | Tool::Erase(..) => None,
@@ -989,7 +1016,14 @@ mod tests {
             button(egui::pos2(130.0, 70.0), false),
         ];
         let mut touch = None;
-        let out = pointer_events(&events, MAP, Some(1.0), 1.01, &mut touch);
+        let out = pointer_events(
+            &events,
+            MAP,
+            Some(1.0),
+            1.01,
+            &mut touch,
+            &TouchGate::open(),
+        );
         assert_eq!(out.len(), 3);
         assert_eq!(out[0].phase, PointerPhase::Down);
         assert_eq!(out[0].sample.pos, Vec2::new(5.0, 10.0));
@@ -1023,7 +1057,7 @@ mod tests {
             touch(1, egui::TouchPhase::End, egui::pos2(130.0, 70.0), Some(0.0)),
         ];
         let mut active = None;
-        let out = pointer_events(&events, MAP, None, 5.0, &mut active);
+        let out = pointer_events(&events, MAP, None, 5.0, &mut active, &TouchGate::open());
         let phases: Vec<_> = out.iter().map(|e| e.phase).collect();
         assert_eq!(
             phases,
@@ -1045,7 +1079,7 @@ mod tests {
             touch(1, egui::TouchPhase::Cancel, egui::pos2(120.0, 70.0), None),
         ];
         let mut active = None;
-        let out = pointer_events(&events, MAP, None, 5.0, &mut active);
+        let out = pointer_events(&events, MAP, None, 5.0, &mut active, &TouchGate::open());
         assert_eq!(out.len(), 3);
         assert!(out.iter().all(|e| e.sample.kind == PointerKind::Touch));
         assert_eq!(out[2].phase, PointerPhase::Cancel);
@@ -1064,9 +1098,9 @@ mod tests {
             },
         ];
         let mut touch = None;
-        assert!(pointer_events(&events, MAP, None, 1.0, &mut touch).is_empty());
+        assert!(pointer_events(&events, MAP, None, 1.0, &mut touch, &TouchGate::open()).is_empty());
         let many = vec![egui::Event::PointerMoved(egui::pos2(110.0, 70.0)); 100_000];
-        let out = pointer_events(&many, MAP, None, 1.0, &mut touch);
+        let out = pointer_events(&many, MAP, None, 1.0, &mut touch, &TouchGate::open());
         assert_eq!(out.len(), MAX_EVENTS_PER_FRAME);
     }
 
@@ -1203,7 +1237,14 @@ mod tests {
         events.extend(moves(200));
         events.push(button(egui::pos2(110.0 + 3.0 * 200.0, 70.0), false));
         let mut touch = None;
-        let out = pointer_events(&events, MAP, Some(1.0), 1.016, &mut touch);
+        let out = pointer_events(
+            &events,
+            MAP,
+            Some(1.0),
+            1.016,
+            &mut touch,
+            &TouchGate::open(),
+        );
         assert_eq!(out.len(), 202);
         assert!(out.windows(2).all(|w| w[0].sample.time < w[1].sample.time));
         let mut builder = StrokeBuilder::default();

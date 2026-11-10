@@ -105,6 +105,7 @@ icons! {
     InkReplay => |p, _| draw::ink_replay(p);
     Lasso => |p, _| draw::lasso(p);
     PanHand => |p, _| draw::pan_hand(p);
+    DrawTouch => |p, c| draw::draw_touch(p, c.accent);
     Pen => |p, c| draw::pen(p, c.accent);
     Highlighter => |p, c| draw::highlighter(p, c.accent);
     Eraser => |p, _| draw::eraser(p);

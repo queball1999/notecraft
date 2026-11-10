@@ -8,6 +8,7 @@ use super::replay;
 use super::search;
 use super::select;
 use super::shape;
+use super::touch;
 use super::{
     attach, canvas, draw, edit, equation, export, file, find, format, history, ids, layout, links,
     nav, print, spell, stamp, structure, table, tag_summary, tags, templates, text, theme, url,
@@ -867,6 +868,11 @@ const INK_TO_SHAPE_MODE_ARGS: &[ArgSpec] = &[ArgSpec::optional(
     "enabled",
     ArgKind::Bool,
     "Turn Ink to Shape on or off; toggled when left out.",
+)];
+const TOUCH_MODE_ARGS: &[ArgSpec] = &[ArgSpec::optional(
+    "enabled",
+    ArgKind::Bool,
+    "Turn Draw with Touch on or off; toggled when left out.",
 )];
 const INK_TO_SHAPE_ARGS: &[ArgSpec] = &[
     ArgSpec::optional(
@@ -1850,6 +1856,13 @@ pub(super) static SPECS: &[CommandSpec] = &[
         "Panning Hand",
         "Move around the page by dragging.",
     ),
+    CommandSpec::new(
+        ids::DRAW_TOUCH,
+        "Draw with Touch",
+        "Let one finger draw with the current tool instead of panning the page.",
+    )
+    .args(TOUCH_MODE_ARGS)
+    .ready(),
     CommandSpec::new(ids::DRAW_PEN, "Pen", "Draw with a pen.")
         .args(PEN_TEXTURE_ARGS)
         .ready(),
@@ -2929,6 +2942,7 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (ids::DRAW_THICKNESS, draw::draw_thickness),
     (ids::INK_ADD_STROKE, draw::add_stroke),
     (ids::DRAW_INK_TO_SHAPE, ink_shape::toggle),
+    (ids::DRAW_TOUCH, touch::toggle),
     (ids::INK_TO_SHAPE, ink_shape::to_shape),
     (ids::DRAW_INK_REPLAY, replay::ink_replay),
     (ids::REPLAY_PLAY, replay::play),

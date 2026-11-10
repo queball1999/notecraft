@@ -42,6 +42,34 @@ pub(super) fn pan_hand(p: &Pen) {
     p.line(&[(4.5, 9.0), (2.5, 7.0), (2.0, 8.5), (4.0, 11.5)]);
 }
 
+pub(super) fn draw_touch(p: &Pen, accent: Color32) {
+    // One pointing finger over a line of ink.
+    p.line(&[
+        (5.0, 8.0),
+        (5.0, 3.5),
+        (6.0, 2.0),
+        (7.5, 2.0),
+        (8.5, 3.5),
+        (8.5, 7.5),
+        (11.5, 8.5),
+        (12.0, 11.0),
+        (10.5, 12.0),
+        (5.5, 12.0),
+        (4.0, 10.0),
+    ]);
+    p.line_colored(
+        &[
+            (1.5, 14.5),
+            (4.5, 13.5),
+            (8.0, 15.0),
+            (11.0, 13.8),
+            (14.5, 14.8),
+        ],
+        1.5,
+        accent,
+    );
+}
+
 pub(super) fn pen(p: &Pen, accent: Color32) {
     // A pen held at an angle, with a short stroke of ink.
     p.polygon(

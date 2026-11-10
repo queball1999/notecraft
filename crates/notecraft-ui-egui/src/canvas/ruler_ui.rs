@@ -78,6 +78,7 @@ pub(super) fn interact(
     session: &Session,
     state: &mut RulerUi,
     view: Aabb,
+    twist: Option<(Pos2, f32)>,
     clicked: &mut Vec<Clicked>,
 ) -> bool {
     let (ruler, visible) = session.ink().ruler();
@@ -97,14 +98,29 @@ pub(super) fn interact(
     let over = hover.is_some_and(|at| ruler.contains(map.page(at)));
     // The wheel turns the ruler while the pointer is over it, and keeps the page still.
     let scroll = ui.input(|input| input.smooth_scroll_delta.y);
-    let twist = ui.input(|input| input.rotation_delta());
+    // A trackpad twist (egui's `Event::Rotate`) turns it while the pointer is over it. Two
+    // fingers on a touch screen are the touch recognizer's: egui's own multi-touch rotation is
+    // left out, or the ruler would turn twice.
+    let trackpad = ui.input(|input| {
+        if input.multi_touch().is_some() {
+            0.0
+        } else {
+            input.rotation_delta()
+        }
+    });
     let mut turn = 0.0;
     if over && scroll != 0.0 {
         turn += -scroll / NOTCH * WHEEL_DEGREES;
         ui.input_mut(|input| input.smooth_scroll_delta = egui::Vec2::ZERO);
     }
-    if over && twist != 0.0 {
-        turn += twist.to_degrees();
+    if over && trackpad != 0.0 {
+        turn += trackpad.to_degrees();
+    }
+    // Two fingers twisting on the ruler turn it (the touch recognizer decides what is a twist).
+    if let Some((at, radians)) = twist {
+        if ruler.contains(map.page(at)) && radians.is_finite() {
+            turn += radians.to_degrees();
+        }
     }
     if turn != 0.0 && turn.is_finite() {
         let angle = (ruler.angle + turn).rem_euclid(360.0);

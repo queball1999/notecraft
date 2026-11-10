@@ -246,6 +246,8 @@ command_ids! {
     DRAW_LASSO = "draw.lasso";
     /// Move around the page by dragging.
     DRAW_PAN = "draw.pan";
+    /// Let one finger draw instead of pan.
+    DRAW_TOUCH = "draw.touch";
     /// Draw with a pen.
     DRAW_PEN = "draw.pen";
     /// Draw with a highlighter.

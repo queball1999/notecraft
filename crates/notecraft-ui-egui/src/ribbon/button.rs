@@ -108,6 +108,7 @@ fn is_in_use(button: &Button, look: Look<'_>) -> bool {
             look.pen.is_none() && look.shape.is_none() && !look.lasso && !look.insert_space
         }
         ids::DRAW_RULER => look.ruler,
+        ids::DRAW_TOUCH => look.draw_with_touch,
         ids::DRAW_INK_TO_SHAPE => look.ink_to_shape,
         ids::DRAW_INK_REPLAY => look.replay,
         ids::DRAW_LASSO => look.lasso,

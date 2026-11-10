@@ -3,14 +3,14 @@
 
 use egui::containers::scroll_area::{DragScroll, ScrollSource};
 use egui::{CursorIcon, PointerButton, Rect, ScrollArea, Sense, UiBuilder};
-use notecraft_core::Vec2;
+use notecraft_core::{Gesture, Vec2};
 use notecraft_engine::cmd::{ids, Map, Value};
 use notecraft_engine::{mock, DrawTool, Session};
 
 use super::spell_ui;
 use super::{
     editing, flow, ink, link_picker, links, paper, picture_ui, pictures, ruler_ui, select_ui,
-    shape_ui, title, CanvasUi, PageToScreen,
+    shape_ui, title, touch_ui, CanvasUi, PageToScreen,
 };
 use crate::ribbon::Clicked;
 use crate::themes::ThemeTokens;
@@ -32,6 +32,9 @@ pub fn show(
     clicked: &mut Vec<Clicked>,
 ) -> f32 {
     state.follow_session(session.view().zoom_percent);
+    let draw_with_touch = session.ink().draw_with_touch();
+    let touch = apply_touch(ui, rect, session, state, clicked);
+    let touch_busy = state.touch.busy();
     zoom_gestures(ui, rect, state, clicked);
 
     let zoom = state.viewport.zoom();
@@ -166,6 +169,10 @@ pub fn show(
                     map,
                     shown,
                     clicked,
+                    touch_ui::TouchGate {
+                        draw_with_touch,
+                        roles: &touch.roles,
+                    },
                     PageColors {
                         flow,
                         text: tokens.text,
@@ -197,10 +204,12 @@ pub fn show(
                         session,
                         &mut state.ruler,
                         ink::visible_box(map, shown),
+                        touch.twist(),
                         clicked,
                     );
                 let took_pointer = ruler_took
                     || (!replaying
+                        && !touch_busy
                         && shape_ui::interact(
                             ui,
                             &response,
@@ -268,7 +277,7 @@ pub fn show(
                         flow,
                         map,
                         tokens,
-                        panning: space_held(ui),
+                        panning: space_held(ui) || touch_busy,
                         link_click,
                     };
                     editing::publish_table(ui.ctx(), &frame);
@@ -289,7 +298,7 @@ pub fn show(
                             session,
                             flow,
                             &parsed.runs,
-                            space_held(ui),
+                            space_held(ui) || touch_busy,
                             &mut state.select,
                             clicked,
                         );
@@ -430,6 +439,7 @@ struct InkFrame {
 
 /// Capture strokes and eraser drags. The tools work only while they are the active tool; Space
 /// held means the user is panning, so none of them starts.
+#[allow(clippy::too_many_arguments)]
 fn capture_ink(
     ui: &egui::Ui,
     response: &egui::Response,
@@ -438,6 +448,7 @@ fn capture_ink(
     map: PageToScreen,
     shown: Rect,
     clicked: &mut Vec<Clicked>,
+    gate: touch_ui::TouchGate<'_>,
     colors: PageColors<'_>,
 ) -> InkFrame {
     let tool = session.ink().tool();
@@ -488,7 +499,9 @@ fn capture_ink(
             && ctx.layer_id_at(at) == Some(layer_id)
             && !ruler_ui::body_contains(session, map, at)
     };
-    let capture = state.ink.capture(ui, map, capture_tool, can_start, clicked);
+    let capture = state
+        .ink
+        .capture(ui, map, capture_tool, can_start, &gate, clicked);
     if tool != DrawTool::Type && response.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
     }
@@ -602,19 +615,65 @@ fn paint_pens(
 
 /// Ctrl+wheel and pinch over the canvas zoom about the pointer.
 fn zoom_gestures(ui: &egui::Ui, rect: Rect, state: &mut CanvasUi, clicked: &mut Vec<Clicked>) {
+    // Two fingers on a touch screen are the touch recognizer's: egui's own multi-touch zoom
+    // would zoom a second time.
+    if ui.input(|input| input.multi_touch().is_some()) {
+        return;
+    }
     let (factor, pointer) = ui.input(|input| (input.zoom_delta(), input.pointer.hover_pos()));
     let Some(pointer) = pointer.filter(|_| factor != 1.0 && ui.rect_contains_pointer(rect)) else {
         return;
     };
     let anchor = pointer - rect.min;
     if let Some(percent) = state.zoom_gesture(Vec2::new(anchor.x, anchor.y), factor) {
-        let mut args = Map::new();
-        args.insert("percent".to_owned(), Value::from(percent));
-        clicked.push(Clicked {
-            command: ids::VIEW_ZOOM,
-            args: Value::Object(args),
-        });
+        push_zoom(clicked, percent);
     }
+}
+
+fn push_zoom(clicked: &mut Vec<Clicked>, percent: u16) {
+    let mut args = Map::new();
+    args.insert("percent".to_owned(), Value::from(percent));
+    clicked.push(Clicked {
+        command: ids::VIEW_ZOOM,
+        args: Value::Object(args),
+    });
+}
+
+/// Read this frame's touches (PR 3.10) and apply the pan and pinch zoom they ask for, before
+/// the page is laid out. The ruler's twist is left in the returned frame for the ruler.
+fn apply_touch(
+    ui: &egui::Ui,
+    rect: Rect,
+    session: &Session,
+    state: &mut CanvasUi,
+    clicked: &mut Vec<Clicked>,
+) -> touch_ui::TouchFrame {
+    let map = state.last_map.map(|(map, _)| map);
+    // A finger that lands on the ruler is the ruler's (it drags it), and two fingers on it
+    // twist it.
+    let on_ruler =
+        |at: egui::Pos2| map.is_some_and(|map| ruler_ui::body_contains(session, map, at));
+    let draw = session.ink().draw_with_touch();
+    let frame = state.touch.begin_frame(ui, rect, draw, on_ruler, on_ruler);
+    for gesture in &frame.gestures {
+        match *gesture {
+            Gesture::Pan { delta } => {
+                state.viewport.pan_by(delta);
+                state.force_offset = true;
+            }
+            Gesture::Zoom { factor, center } => {
+                let anchor = Vec2::new(center.x - rect.min.x, center.y - rect.min.y);
+                if let Some(percent) = state.zoom_gesture(anchor, factor) {
+                    push_zoom(clicked, percent);
+                }
+            }
+            Gesture::Twist { .. } | Gesture::Tap { .. } | Gesture::Cancel => {}
+        }
+    }
+    if !frame.gestures.is_empty() {
+        ui.ctx().request_repaint();
+    }
+    frame
 }
 
 /// Name the scroll bars, which egui leaves unlabeled, so a screen reader says which one it is.

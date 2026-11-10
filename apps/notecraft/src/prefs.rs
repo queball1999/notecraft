@@ -282,6 +282,10 @@ pub struct DrawPrefs {
     /// Draw > Ink to Shape is on. A value of the wrong type is read as off.
     #[serde(deserialize_with = "lenient_false")]
     pub ink_to_shape: bool,
+    /// Draw > Draw with Touch is on: one finger draws instead of panning. Off by default, as
+    /// in OneNote on a device with a pen. A value of the wrong type is read as off.
+    #[serde(deserialize_with = "lenient_false")]
+    pub draw_with_touch: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
@@ -323,6 +327,13 @@ impl DrawPrefs {
     pub fn observe_ink_to_shape(&mut self, on: bool) {
         if self.ink_to_shape != on {
             self.ink_to_shape = on;
+        }
+    }
+
+    /// Record whether Draw with Touch is on; leaves it alone when nothing changed.
+    pub fn observe_draw_with_touch(&mut self, on: bool) {
+        if self.draw_with_touch != on {
+            self.draw_with_touch = on;
         }
     }
 
@@ -1038,6 +1049,24 @@ tools = [{}]",
         assert!(!odd.draw.ink_to_shape);
         let none: Prefs = toml::from_str("[draw]\n").unwrap();
         assert!(!none.draw.ink_to_shape);
+    }
+
+    #[test]
+    fn draw_with_touch_is_remembered_and_a_bad_value_reads_as_off() {
+        let mut prefs = DrawPrefs::default();
+        assert!(!prefs.draw_with_touch);
+        prefs.observe_draw_with_touch(true);
+        let text = toml::to_string(&Prefs {
+            draw: prefs,
+            ..Prefs::default()
+        })
+        .unwrap();
+        let back: Prefs = toml::from_str(&text).unwrap();
+        assert!(back.draw.draw_with_touch);
+        let odd: Prefs = toml::from_str("[draw]\ndraw_with_touch = 3\n").unwrap();
+        assert!(!odd.draw.draw_with_touch);
+        let none: Prefs = toml::from_str("[draw]\n").unwrap();
+        assert!(!none.draw.draw_with_touch);
     }
 
     #[test]

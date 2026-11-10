@@ -64,6 +64,9 @@ mod text;
 #[cfg(test)]
 mod text_tests;
 mod theme;
+mod touch;
+#[cfg(test)]
+mod touch_tests;
 mod url;
 #[cfg(test)]
 mod url_tests;

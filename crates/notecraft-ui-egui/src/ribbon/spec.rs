@@ -1009,11 +1009,14 @@ const DRAW_GROUPS: &[Group] = &[
     },
     Group {
         name: "Input Mode",
-        columns: &[Column::Large(Button::large(
-            "Panning Hand",
-            Icon::PanHand,
-            ids::DRAW_PAN,
-        ))],
+        columns: &[Column::Rows(&[
+            &[Button::icon("Panning Hand", Icon::PanHand, ids::DRAW_PAN)],
+            &[Button::icon(
+                "Draw with Touch",
+                Icon::DrawTouch,
+                ids::DRAW_TOUCH,
+            )],
+        ])],
     },
     Group {
         name: "Stencils",
