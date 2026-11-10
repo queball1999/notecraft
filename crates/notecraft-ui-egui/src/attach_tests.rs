@@ -69,7 +69,9 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 
 /// A two-page PDF made by the PDF export.
 fn tiny_pdf() -> Vec<u8> {
-    use notecraft_engine::export::{export_pdf, NoPictures, PdfFonts, PdfInput, PdfOptions, PdfPage};
+    use notecraft_engine::export::{
+        export_pdf, NoPictures, PdfFonts, PdfInput, PdfOptions, PdfPage,
+    };
     let pages: Vec<PdfPage> = (0..2)
         .map(|i| PdfPage {
             id: format!("nb/{i}.md"),

@@ -113,11 +113,7 @@ fn export_html_done_text(value: &Value) -> String {
         format!("{pages} pages")
     };
     let mut text = format!("Saved {what} as an HTML file: {path}");
-    let limit_mb = value
-        .get("max_bytes")
-        .and_then(Value::as_u64)
-        .unwrap_or(0)
-        / (1024 * 1024);
+    let limit_mb = value.get("max_bytes").and_then(Value::as_u64).unwrap_or(0) / (1024 * 1024);
     if value.get("truncated").and_then(Value::as_bool) == Some(true) {
         text.push_str(&format!(
             ". The file reached its {limit_mb} MB limit, so the last pages are not in it."

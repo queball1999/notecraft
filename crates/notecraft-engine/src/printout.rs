@@ -223,7 +223,10 @@ mod tests {
         }
         let page = session.current_page().map(|p| p.id.clone()).expect("page");
         let text = session.page_text(&page).expect("text").to_owned();
-        assert!(text.contains(&format!("[report.pdf]({pdf_link})")), "{text}");
+        assert!(
+            text.contains(&format!("[report.pdf]({pdf_link})")),
+            "{text}"
+        );
         assert!(
             text.contains(&format!("![report page 1]({})", links[0])),
             "{text}"

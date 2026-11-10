@@ -263,8 +263,7 @@ fn export_web_and_zip(ui: &mut Ui, t: &crate::themes::ThemeTokens, out: &mut Vec
         .color(t.text),
     );
     ui.add_space(16.0);
-    let button =
-        start::framed("Export Notebook as Zip", 14.0, t).min_size(egui::vec2(220.0, 34.0));
+    let button = start::framed("Export Notebook as Zip", 14.0, t).min_size(egui::vec2(220.0, 34.0));
     if ui.add(button).clicked() {
         out.push(Clicked::new(ids::FILE_EXPORT_ZIP, &[]));
     }

@@ -325,7 +325,11 @@ impl Session {
             return Err(fail("the PDF is too large (over 64 MB)."));
         }
         let bytes = std::fs::read(source).map_err(|_| fail("that file could not be read."))?;
-        if !bytes.starts_with(b"%PDF") && !bytes.get(..1024).is_some_and(|h| h.windows(4).any(|w| w == b"%PDF")) {
+        if !bytes.starts_with(b"%PDF")
+            && !bytes
+                .get(..1024)
+                .is_some_and(|h| h.windows(4).any(|w| w == b"%PDF"))
+        {
             return Err(fail("that file is not a PDF."));
         }
         let printout =
@@ -354,37 +358,46 @@ impl Session {
         let markdown = paragraphs.join("\n\n");
         let (offset, mut inserted) = append_paragraph(shown_text, &markdown);
         if shown_end < text.len() {
-            inserted.push_str(if inserted.contains("\r\n") { "\r\n" } else { "\n" });
+            inserted.push_str(if inserted.contains("\r\n") {
+                "\r\n"
+            } else {
+                "\n"
+            });
         }
         let before = self.page_objects(&page).to_vec();
-        let mut tx = Transaction::new(Scope::Page(page.clone()), "Insert file printout")
-            .with(Op::ReplaceText {
+        let mut tx = Transaction::new(Scope::Page(page.clone()), "Insert file printout").with(
+            Op::ReplaceText {
                 page: page.clone(),
                 at: offset,
                 removed: String::new(),
                 inserted,
-            });
+            },
+        );
         if let Some(start) = at {
             let slots = object_slots(&notecraft_markdown::parse(shown_text));
             let mut after = before.clone();
             let mut y = start.y;
-            let mut place = |kind: ObjectKind, link: &str, x: f32, y: f32, after: &mut Vec<PlacedObject>| {
-                let earlier = after.iter().filter(|o| o.kind == kind && o.src == link).count();
-                let in_text = count_of(&slots, kind, link);
-                let existing_placed = before
-                    .iter()
-                    .filter(|o| o.kind == kind && o.src == link)
-                    .count();
-                let nth = in_text + earlier.saturating_sub(existing_placed);
-                let id = super::objects::next_object_id(after, kind);
-                after.push(PlacedObject {
-                    id,
-                    kind,
-                    src: link.to_owned(),
-                    nth,
-                    pos: super::objects::clamp(Vec2::new(x, y)),
-                });
-            };
+            let place =
+                |kind: ObjectKind, link: &str, x: f32, y: f32, after: &mut Vec<PlacedObject>| {
+                    let earlier = after
+                        .iter()
+                        .filter(|o| o.kind == kind && o.src == link)
+                        .count();
+                    let in_text = count_of(&slots, kind, link);
+                    let existing_placed = before
+                        .iter()
+                        .filter(|o| o.kind == kind && o.src == link)
+                        .count();
+                    let nth = in_text + earlier.saturating_sub(existing_placed);
+                    let id = super::objects::next_object_id(after, kind);
+                    after.push(PlacedObject {
+                        id,
+                        kind,
+                        src: link.to_owned(),
+                        nth,
+                        pos: super::objects::clamp(Vec2::new(x, y)),
+                    });
+                };
             place(ObjectKind::File, &pdf.link, start.x, y, &mut after);
             y += PRINTOUT_FILE_HEIGHT + PRINTOUT_GAP;
             for (png, shown) in &stored {

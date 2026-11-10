@@ -332,7 +332,14 @@ mod tests {
             let mut entry = archive.by_index(i).expect("entry");
             let mut bytes = Vec::new();
             entry.read_to_end(&mut bytes).expect("read");
-            out.insert(entry.name_raw().iter().map(|b| char::from(*b)).collect::<String>(), bytes);
+            out.insert(
+                entry
+                    .name_raw()
+                    .iter()
+                    .map(|b| char::from(*b))
+                    .collect::<String>(),
+                bytes,
+            );
         }
         out
     }
@@ -344,7 +351,11 @@ mod tests {
         write(&root, "notebook.toml", b"name = \"My Notebook\"\n");
         write(&root, "Sec/One.md", b"# One\n\nHello.\n");
         write(&root, "Sec/Two.notecraft", b"# Two\n");
-        write(&root, "Sec/attachments/ab-pic.png", &[0x89, b'P', b'N', b'G', 1, 2, 3]);
+        write(
+            &root,
+            "Sec/attachments/ab-pic.png",
+            &[0x89, b'P', b'N', b'G', 1, 2, 3],
+        );
         write(&root, ".notecraft/index.sqlite", b"SQLite format 3");
         write(&root, ".notecraft/index.sqlite-wal", b"wal");
         write(&root, ".notecraft/index.sqlite-shm", b"shm");

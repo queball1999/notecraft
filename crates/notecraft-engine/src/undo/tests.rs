@@ -755,6 +755,8 @@ fn undo_and_redo_are_specced_with_shortcuts() {
 const UNDO_TESTED_ELSEWHERE: &[&str] = &[
     "insert.picture",
     "insert.file_attachment",
+    // Needs a PDF and a notebook folder; printout.rs tests its undo.
+    "insert.file_printout",
     "edit.paste_picture",
     "picture.resize",
     "picture.move",

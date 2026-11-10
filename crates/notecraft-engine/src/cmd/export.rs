@@ -147,7 +147,6 @@ pub(super) fn export_pdf(
     })
 }
 
-
 /// The target path of an export: 1 to 4096 characters with no control characters, a folder
 /// that exists, not a folder itself, and one of `extensions` (the first is added when the name
 /// has none).
@@ -181,7 +180,9 @@ fn target_path(
     if !parent_ok {
         return Err(invalid(
             id,
-            format!("the folder for the {what} was not found: {path}. Choose a folder that exists."),
+            format!(
+                "the folder for the {what} was not found: {path}. Choose a folder that exists."
+            ),
         ));
     }
     if target.is_dir() {
@@ -457,7 +458,10 @@ mod tests {
             .collect();
         assert!(names.contains(&"nb/Sec/One.md".to_owned()), "{names:?}");
         assert!(names.contains(&"nb/Sec/Two.md".to_owned()));
-        assert!(names.iter().all(|n| !n.contains("index.sqlite")), "{names:?}");
+        assert!(
+            names.iter().all(|n| !n.contains("index.sqlite")),
+            "{names:?}"
+        );
         assert_eq!(out["skipped"], json!([]));
         // Bad arguments write nothing.
         for args in [

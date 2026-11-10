@@ -493,7 +493,10 @@ fn shapes_are_vector_paths_in_paint_order_under_the_ink() {
     let green = content.find("0.50196").expect("green arrow");
     let magenta = content.find("1 0 1 rg").expect("ink");
     assert!(blue < green && green < magenta, "{content}");
-    assert!(content.contains("0.78431374 0 0 RG 4 w"), "red outline, 4 wide");
+    assert!(
+        content.contains("0.78431374 0 0 RG 4 w"),
+        "red outline, 4 wide"
+    );
     // The box (100,200)-(300,300) turned 30 degrees about (200,250): first corner is exact.
     assert!(content.contains("138.39746 156.69873 m"), "{content}");
     // The arrow head is filled and stroked (B) in the outline color.

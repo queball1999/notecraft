@@ -221,9 +221,14 @@ fn exporting_the_notebook_as_zip_writes_the_folder() {
         .file_names()
         .filter_map(|n| n.ok().map(|n| n.into_owned()))
         .collect();
-    assert!(names.iter().any(|n| n.ends_with("Notes/First.md")), "{names:?}");
     assert!(
-        toasts(&s).iter().any(|t| t.starts_with("Saved the notebook")),
+        names.iter().any(|n| n.ends_with("Notes/First.md")),
+        "{names:?}"
+    );
+    assert!(
+        toasts(&s)
+            .iter()
+            .any(|t| t.starts_with("Saved the notebook")),
         "{:?}",
         toasts(&s)
     );

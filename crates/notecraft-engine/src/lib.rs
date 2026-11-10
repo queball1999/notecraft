@@ -11,7 +11,6 @@
 
 pub mod cmd;
 pub mod export;
-pub mod printout;
 pub mod find;
 pub mod ink;
 #[cfg(not(target_arch = "wasm32"))]
@@ -23,6 +22,7 @@ pub mod links;
 pub mod mock;
 pub mod open;
 pub mod panes;
+pub mod printout;
 pub mod recent;
 pub mod replay;
 pub mod search;

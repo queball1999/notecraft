@@ -52,7 +52,13 @@ pub fn base64(bytes: &[u8]) -> String {
             chunk.get(2).copied().unwrap_or(0),
         ];
         let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-        let at = |shift: u32| char::from(ABC.get(((n >> shift) & 63) as usize).copied().unwrap_or(b'A'));
+        let at = |shift: u32| {
+            char::from(
+                ABC.get(((n >> shift) & 63) as usize)
+                    .copied()
+                    .unwrap_or(b'A'),
+            )
+        };
         out.push(at(18));
         out.push(at(12));
         out.push(if chunk.len() > 1 { at(6) } else { '=' });
@@ -179,7 +185,12 @@ fn item(item: &Item, out: &mut String) {
 /// A note tag icon of `color` (0xRRGGBB) as an inline `<svg>` element, 16 units square.
 pub fn tag_icon(icon: TagIcon, color: u32) -> String {
     let mut items = Vec::new();
-    tags::icon_items(Rect::from_size(0.0, 0.0, 16.0, 16.0), icon, color, &mut items);
+    tags::icon_items(
+        Rect::from_size(0.0, 0.0, 16.0, 16.0),
+        icon,
+        color,
+        &mut items,
+    );
     let mut out = String::from(
         "<svg class=\"tag\" xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" aria-hidden=\"true\">",
     );
@@ -195,7 +206,13 @@ fn shape_group(shape: &ShapeDraw, out: &mut String) {
     for part in &shape.parts {
         let mut d = String::new();
         for (i, p) in part.points.iter().enumerate() {
-            let _ = write!(d, "{}{} {}", if i == 0 { "M" } else { "L" }, num(p.0), num(p.1));
+            let _ = write!(
+                d,
+                "{}{} {}",
+                if i == 0 { "M" } else { "L" },
+                num(p.0),
+                num(p.1)
+            );
         }
         if part.closed {
             d.push('Z');
@@ -291,9 +308,19 @@ fn stroke_group(stroke: &Stroke, out: &mut String) {
     let path = |slice: &[(f32, f32, f32)], width: f32, out: &mut String| {
         let mut d = String::new();
         for (i, p) in slice.iter().enumerate() {
-            let _ = write!(d, "{}{} {}", if i == 0 { "M" } else { "L" }, num(p.0), num(p.1));
+            let _ = write!(
+                d,
+                "{}{} {}",
+                if i == 0 { "M" } else { "L" },
+                num(p.0),
+                num(p.1)
+            );
         }
-        let _ = write!(out, "<path d=\"{d}\" stroke-width=\"{}\"/>", num(width.max(0.1)));
+        let _ = write!(
+            out,
+            "<path d=\"{d}\" stroke-width=\"{}\"/>",
+            num(width.max(0.1))
+        );
     };
     if max - min <= mean * 0.15 {
         path(&points, mean, out);

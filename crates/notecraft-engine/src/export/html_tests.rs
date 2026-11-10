@@ -136,15 +136,28 @@ fn the_file_loads_nothing_from_outside() {
     let mut rest = html.as_str();
     while let Some(at) = rest.find(" src=\"") {
         rest = &rest[at + 6..];
-        assert!(rest.starts_with("data:"), "external src near {:?}", &rest[..40.min(rest.len())]);
+        assert!(
+            rest.starts_with("data:"),
+            "external src near {:?}",
+            &rest[..40.min(rest.len())]
+        );
     }
-    for banned in ["<link", "<script", "<iframe", "<object", "<embed", "@import", "url(http", "<base"] {
+    for banned in [
+        "<link", "<script", "<iframe", "<object", "<embed", "@import", "url(http", "<base",
+    ] {
         assert!(!html.contains(banned), "{banned} found");
     }
     // The only address in the file is the link the user wrote.
-    let hrefs: Vec<&str> = html.match_indices("href=\"").map(|(i, _)| &html[i + 6..]).collect();
+    let hrefs: Vec<&str> = html
+        .match_indices("href=\"")
+        .map(|(i, _)| &html[i + 6..])
+        .collect();
     for h in hrefs {
-        assert!(h.starts_with("https://example.com/x") || h.starts_with('#'), "{}", &h[..30.min(h.len())]);
+        assert!(
+            h.starts_with("https://example.com/x") || h.starts_with('#'),
+            "{}",
+            &h[..30.min(h.len())]
+        );
     }
     // The web picture is not fetched: a labeled placeholder.
     assert!(html.contains("Picture not shown: web (pictures from the web are not loaded)"));
@@ -189,11 +202,15 @@ fn placed_pictures_files_and_containers_sit_at_their_place() {
     let out = export(&[p]);
     let html = &out.html;
     assert!(
-        html.contains("class=\"container placed\" data-id=\"c1\" style=\"left:300px;top:400px;width:250px\">"),
+        html.contains(
+            "class=\"container placed\" data-id=\"c1\" style=\"left:300px;top:400px;width:250px\">"
+        ),
         "{html}"
     );
     assert!(html.contains("<figure class=\"placed\" style=\"left:500px;top:100px\"><img"));
-    assert!(html.contains("<div class=\"placed\" style=\"left:60px;top:700px\"><div class=\"file\""));
+    assert!(
+        html.contains("<div class=\"placed\" style=\"left:60px;top:700px\"><div class=\"file\"")
+    );
     assert!(html.contains("budget.xlsx</span>"));
     // The placed ones are not also in the flow.
     assert_eq!(html.matches("<img class=\"picture\"").count(), 1);
@@ -202,9 +219,16 @@ fn placed_pictures_files_and_containers_sit_at_their_place() {
 
 #[test]
 fn equations_are_inline_images_with_their_source_as_alt_text() {
-    let out = export(&[page("nb/m.md", "M", "Inline $x^2 + y^2$ here.\n\n$$\\frac{a}{b}$$\n")]);
+    let out = export(&[page(
+        "nb/m.md",
+        "M",
+        "Inline $x^2 + y^2$ here.\n\n$$\\frac{a}{b}$$\n",
+    )]);
     let html = &out.html;
-    assert!(html.contains("<img class=\"math\" src=\"data:image/png;base64,"), "{html}");
+    assert!(
+        html.contains("<img class=\"math\" src=\"data:image/png;base64,"),
+        "{html}"
+    );
     assert!(html.contains("alt=\"$x^2 + y^2$\""), "{html}");
     assert!(html.contains("<img class=\"math display\""));
     assert!(html.contains("alt=\"$$\\frac{a}{b}$$\""));
@@ -220,7 +244,10 @@ fn an_equation_that_does_not_parse_stays_as_source() {
 fn note_tags_become_inline_svg_icons() {
     let out = export(&[page("nb/t.md", "T", "#important buy milk\n\nplain line\n")]);
     let html = &out.html;
-    assert!(html.contains("<span class=\"tags\"><svg class=\"tag\""), "{html}");
+    assert!(
+        html.contains("<span class=\"tags\"><svg class=\"tag\""),
+        "{html}"
+    );
     assert!(html.contains("viewBox=\"0 0 16 16\""));
     // The tag text is replaced by the icon.
     assert!(html.contains("buy milk"));
@@ -255,14 +282,23 @@ fn ink_and_shapes_are_one_inline_svg_in_paint_order() {
     };
     p.strokes = vec![
         stroke("s1", InkTool::Pen, [255, 0, 255, 255], [0.5, 0.5, 0.5]),
-        stroke("s2", InkTool::Highlighter, [255, 235, 59, 255], [0.5, 0.5, 0.5]),
+        stroke(
+            "s2",
+            InkTool::Highlighter,
+            [255, 235, 59, 255],
+            [0.5, 0.5, 0.5],
+        ),
         stroke("s3", InkTool::Pen, [0, 128, 0, 255], [0.1, 1.0, 0.1]),
     ];
     let out = export(&[p]);
     let html = &out.html;
     assert_eq!(html.matches("<svg class=\"ink\"").count(), 1, "{html}");
-    let shape = html.find("fill=\"#0000ff\" fill-opacity=\"0.5\"").expect("blue fill");
-    let outline = html.find("stroke=\"#c80000\" stroke-width=\"4\"").expect("red outline");
+    let shape = html
+        .find("fill=\"#0000ff\" fill-opacity=\"0.5\"")
+        .expect("blue fill");
+    let outline = html
+        .find("stroke=\"#c80000\" stroke-width=\"4\"")
+        .expect("red outline");
     let highlighter = html.find("mix-blend-mode:multiply").expect("highlighter");
     let magenta = html.find("stroke=\"#ff00ff\"").expect("pen");
     let green = html.find("stroke=\"#008000\"").expect("pressure pen");
@@ -293,7 +329,11 @@ fn page_style_color_and_rules_follow_the_page() {
         ..PageStyle::default()
     };
     let out = export(&[p.clone()]);
-    assert!(out.html.contains("background-color:#202030;"), "{}", out.html);
+    assert!(
+        out.html.contains("background-color:#202030;"),
+        "{}",
+        out.html
+    );
     assert!(out.html.contains("linear-gradient(to bottom"));
     assert!(out.html.contains("class=\"page dark\""));
     assert!(out.html.contains("class=\"margin\""));
@@ -323,10 +363,15 @@ fn page_links_are_anchors_inside_a_section_export() {
     let html = &out.html;
     assert!(html.contains("<section class=\"page\" id=\"page-1\""));
     assert!(html.contains("<section class=\"page\" id=\"page-2\""));
-    assert!(html.contains("<a class=\"plink\" href=\"#page-2\">b</a>"), "{html}");
+    assert!(
+        html.contains("<a class=\"plink\" href=\"#page-2\">b</a>"),
+        "{html}"
+    );
     assert!(html.contains("<a class=\"plink\" href=\"#page-1\">the first</a>"));
     // c exists but is not in this export; Nowhere does not exist: both stay plain text.
-    assert!(html.contains("<span class=\"plink\" title=\"A page that is not in this file\">c</span>"));
+    assert!(
+        html.contains("<span class=\"plink\" title=\"A page that is not in this file\">c</span>")
+    );
     assert!(html.contains("<span class=\"plink missing\""));
     // A contents list links to every page.
     assert!(html.contains("<nav class=\"toc\">"));
@@ -352,7 +397,9 @@ fn the_size_cap_leaves_out_pictures_and_says_so() {
     assert_eq!(out.pictures_left_out, 2, "{}", out.pictures_left_out);
     assert!(out.html.len() < options.max_bytes);
     assert!(out.html.contains("2 picture(s) were left out"));
-    assert!(out.html.contains("Picture not shown: two (left out: the file would pass its size limit)"));
+    assert!(out
+        .html
+        .contains("Picture not shown: two (left out: the file would pass its size limit)"));
     assert!(!out.truncated);
 }
 
@@ -397,9 +444,15 @@ fn an_empty_page_still_exports() {
 #[test]
 fn mime_types_are_found_from_the_first_bytes() {
     assert_eq!(sniff_mime(PNG), Some("image/png"));
-    assert_eq!(sniff_mime(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 0]), Some("image/jpeg"));
+    assert_eq!(
+        sniff_mime(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 0]),
+        Some("image/jpeg")
+    );
     assert_eq!(sniff_mime(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
-    assert_eq!(sniff_mime(b"<?xml version=\"1.0\"?><svg width=\"4\"></svg>"), Some("image/svg+xml"));
+    assert_eq!(
+        sniff_mime(b"<?xml version=\"1.0\"?><svg width=\"4\"></svg>"),
+        Some("image/svg+xml")
+    );
     assert_eq!(sniff_mime(b"MZ\x90\0"), None);
     assert_eq!(sniff_mime(b""), None);
 }

@@ -470,12 +470,7 @@ impl Gen<'_> {
             .max(self.cur.extent.0 + LEFT)
             .max(overlay.as_ref().map_or(0.0, |o| o.1))
             .max(if flow_width > 0.0 { 0.0 } else { 600.0 });
-        let min_height = self
-            .cur
-            .extent
-            .1
-            .max(overlay.as_ref().map_or(0.0, |o| o.2))
-            + LEFT;
+        let min_height = self.cur.extent.1.max(overlay.as_ref().map_or(0.0, |o| o.2)) + LEFT;
         let (look, dark) = if self.input.options.page_style {
             page_look(style)
         } else {
@@ -834,14 +829,20 @@ impl Gen<'_> {
                     escape(link)
                 );
             } else {
-                inner = format!("<span class=\"link\" title=\"{}\">{inner}</span>", escape(link));
+                inner = format!(
+                    "<span class=\"link\" title=\"{}\">{inner}</span>",
+                    escape(link)
+                );
             }
         }
         out.push_str(&inner);
     }
 
     fn page_link(&self, target: &str, inner: &str) -> String {
-        let resolved = self.input.links.map(|index| index.resolve(target, &self.cur.path));
+        let resolved = self
+            .input
+            .links
+            .map(|index| index.resolve(target, &self.cur.path));
         match resolved {
             Some(Resolved::Page(p) | Resolved::Ambiguous { chosen: p, .. }) => {
                 match self.ids.get(p.id.as_str()) {
@@ -851,7 +852,9 @@ impl Gen<'_> {
                     ),
                 }
             }
-            _ => format!("<span class=\"plink missing\" title=\"No page with this name\">{inner}</span>"),
+            _ => format!(
+                "<span class=\"plink missing\" title=\"No page with this name\">{inner}</span>"
+            ),
         }
     }
 
@@ -859,11 +862,7 @@ impl Gen<'_> {
     /// be typeset is written as its source in code.
     fn formula(&mut self, run: &Run, out: &mut String) {
         let display = run.math == Math::Display;
-        let em = if display {
-            BODY_SIZE * 1.2
-        } else {
-            BODY_SIZE
-        };
+        let em = if display { BODY_SIZE * 1.2 } else { BODY_SIZE };
         let drawn = math_draw::draw(&run.text, display, em, 0x1F1F1F, FORMULA_SCALE)
             .ok()
             .and_then(|m| {
@@ -885,10 +884,18 @@ impl Gen<'_> {
             }
             Some(_) => {
                 self.left_out += 1;
-                let _ = write!(out, "<code class=\"math-source\">{}</code>", escape(&source));
+                let _ = write!(
+                    out,
+                    "<code class=\"math-source\">{}</code>",
+                    escape(&source)
+                );
             }
             None => {
-                let _ = write!(out, "<code class=\"math-source\">{}</code>", escape(&source));
+                let _ = write!(
+                    out,
+                    "<code class=\"math-source\">{}</code>",
+                    escape(&source)
+                );
             }
         }
     }
