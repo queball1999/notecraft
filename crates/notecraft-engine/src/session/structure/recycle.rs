@@ -78,13 +78,13 @@ impl Session {
     /// The notebook the Recycle Bin acts on: the one shown, from a folder, not a loose page.
     fn recycle_notebook(&self) -> Result<(String, std::path::PathBuf), EditError> {
         let Some(id) = self.selection.notebook.clone() else {
-            return fail(&tr("edit-no-notebook-is-shown"));
+            return fail(tr("edit-no-notebook-is-shown"));
         };
         if self.loose.contains_key(&id) {
-            return fail(&tr("edit-a-page-opened-on-its-own"));
+            return fail(tr("edit-a-page-opened-on-its-own"));
         }
         let Some(root) = self.notebook_root(&id) else {
-            return fail(&tr("edit-this-is-a-sample-notebook-it"));
+            return fail(tr("edit-this-is-a-sample-notebook-it"));
         };
         Ok((id, root.to_path_buf()))
     }
@@ -101,7 +101,7 @@ impl Session {
     pub fn restore_trash_item(&mut self, slot: &str) -> Result<Restored, EditError> {
         let (notebook, root) = self.recycle_notebook()?;
         let Some(item) = list_trash(&root).into_iter().find(|item| item.slot == slot) else {
-            return fail(&tr("edit-that-item-is-not-in-the"));
+            return fail(tr("edit-that-item-is-not-in-the"));
         };
         let mut plan = Plan::new(self, &notebook)?;
         let note_path = format!("{TRASH_DIR}/{}/origin.toml", item.slot);
@@ -124,7 +124,7 @@ impl Session {
             .into_iter()
             .fold(Transaction::new(Scope::Notebook, label), Transaction::with);
         if !self.commit(tx) {
-            return fail(&tr("edit-the-item-could-not-be-restored"));
+            return fail(tr("edit-the-item-could-not-be-restored"));
         }
         self.recycle.stale = true;
         self.refresh_recycle();
@@ -151,7 +151,7 @@ impl Session {
                     .or_else(|| nb.first_section());
                 match shown {
                     Some(section) => (section.clone(), false),
-                    None => return fail(&tr("edit-create-a-section-first-then-restore")),
+                    None => return fail(tr("edit-create-a-section-first-then-restore")),
                 }
             }
         };
@@ -237,7 +237,7 @@ impl Session {
     pub fn purge_trash_item(&mut self, slot: &str) -> Result<(), EditError> {
         let (_, root) = self.recycle_notebook()?;
         if !list_trash(&root).iter().any(|item| item.slot == slot) {
-            return fail(&tr("edit-that-item-is-not-in-the"));
+            return fail(tr("edit-that-item-is-not-in-the"));
         }
         purge_slot(&root, slot)
             .map_err(|err| EditError(format!("cannot delete that item: {err}")))?;

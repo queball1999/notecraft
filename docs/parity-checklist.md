@@ -19,7 +19,7 @@ Row format, which the xtask parses: `| ID | Area | Feature | Phase | Score | Evi
 | Area | D | P | M | Total | Done % |
 |---|---:|---:|---:|---:|---:|
 | Scaffolding | 10 | 0 | 0 | 10 | 100% |
-| Shell | 15 | 1 | 5 | 21 | 71% |
+| Shell | 15 | 2 | 4 | 21 | 71% |
 | Themes | 6 | 0 | 0 | 6 | 100% |
 | Canvas | 5 | 6 | 1 | 12 | 41% |
 | Ink | 2 | 9 | 2 | 13 | 15% |
@@ -29,7 +29,7 @@ Row format, which the xtask parses: `| ID | Area | Feature | Phase | Score | Evi
 | Format | 7 | 1 | 3 | 11 | 63% |
 | Links | 4 | 4 | 0 | 8 | 50% |
 | Export | 1 | 3 | 0 | 4 | 25% |
-| Total | 67 | 36 | 14 | 117 | 57% |
+| Total | 67 | 37 | 13 | 117 | 57% |
 <!-- parity:summary:end -->
 
 ## Scaffolding (Phase -1)

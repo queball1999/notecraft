@@ -440,13 +440,13 @@ struct Plan {
 impl Plan {
     fn new(session: &Session, notebook: &str) -> Result<Self, EditError> {
         let Some(nb) = session.notebooks.iter().find(|nb| nb.id == notebook) else {
-            return fail(&tr("edit-that-notebook-is-not-open"));
+            return fail(tr("edit-that-notebook-is-not-open"));
         };
         if session.loose.contains_key(notebook) {
-            return fail(&tr("edit-a-single-page-opened-on-its"));
+            return fail(tr("edit-a-single-page-opened-on-its"));
         }
         let Some(root) = session.notebook_roots.get(notebook) else {
-            return fail(&tr("edit-this-is-a-sample-notebook-open"));
+            return fail(tr("edit-this-is-a-sample-notebook-open"));
         };
         Ok(Self {
             notebook: nb.clone(),
@@ -472,7 +472,7 @@ impl Plan {
         });
         match owner {
             Some(nb) => Self::new(session, &nb.id),
-            None => fail(&tr("edit-nothing-with-that-id-is-open")),
+            None => fail(tr("edit-nothing-with-that-id-is-open")),
         }
     }
 
@@ -609,7 +609,7 @@ impl Session {
         if self.commit(tx) {
             Ok(())
         } else {
-            fail(&tr("edit-the-change-could-not-be-made"))
+            fail(tr("edit-the-change-could-not-be-made"))
         }
     }
 
@@ -648,10 +648,10 @@ impl Session {
     fn page_parts(&self, page: &str) -> Result<(Plan, Section, usize), EditError> {
         let plan = Plan::owning(self, page)?;
         let Some(section) = plan.notebook.section_of_page(page) else {
-            return fail(&tr("edit-no-page-with-that-id"));
+            return fail(tr("edit-no-page-with-that-id"));
         };
         let Some(index) = section.pages.iter().position(|p| p.id == page) else {
-            return fail(&tr("edit-no-page-with-that-id"));
+            return fail(tr("edit-no-page-with-that-id"));
         };
         let section = section.clone();
         Ok((plan, section, index))
@@ -681,7 +681,7 @@ impl Session {
     ) -> Result<String, EditError> {
         let mut plan = Plan::owning(self, section)?;
         let Some(target) = plan.notebook.section(section).cloned() else {
-            return fail(&tr("edit-no-section-with-that-id"));
+            return fail(tr("edit-no-section-with-that-id"));
         };
         let dir = plan.rel(section).to_owned();
         let title = title.map(str::trim).filter(|t| !t.is_empty());
@@ -814,15 +814,15 @@ impl Session {
             return if self.move_page(page, section, index) {
                 Ok(page.to_owned())
             } else {
-                fail(&tr("edit-the-page-could-not-be-moved"))
+                fail(tr("edit-the-page-could-not-be-moved"))
             };
         }
         let (mut plan, from, from_index) = self.page_parts(page)?;
         let Some(target) = plan.notebook.section(section).cloned() else {
-            return fail(&tr("edit-no-section-with-that-id"));
+            return fail(tr("edit-no-section-with-that-id"));
         };
         if !target.id.starts_with(plan.id()) {
-            return fail(&tr("edit-a-page-cannot-move-to-another"));
+            return fail(tr("edit-a-page-cannot-move-to-another"));
         }
         let from_dir = plan.rel(&from.id).to_owned();
         let to_dir = plan.rel(&target.id).to_owned();
@@ -904,7 +904,7 @@ impl Session {
         let mut pages = listings(&section);
         let count = block_len(&pages, index);
         if collapsed && count < 2 {
-            return fail(&tr("edit-the-page-has-no-subpages"));
+            return fail(tr("edit-the-page-has-no-subpages"));
         }
         if pages.get(index).map(|p| p.collapsed) == Some(collapsed) {
             return Ok(());
@@ -1001,15 +1001,15 @@ impl Session {
                 match found.map(|f| f.node) {
                     Some(SectionNode::Group(g)) => (&g.children, Some(plan.rel(id).to_owned())),
                     Some(SectionNode::Section(_)) => {
-                        return fail(&tr("edit-a-section-cannot-hold-sections"))
+                        return fail(tr("edit-a-section-cannot-hold-sections"))
                     }
-                    None => return fail(&tr("edit-no-section-group-with-that-id")),
+                    None => return fail(tr("edit-no-section-group-with-that-id")),
                 }
             }
         };
         let depth = parent_dir.as_deref().map_or(0, |d| d.split('/').count());
         if depth + 1 > MAX_NESTING {
-            return fail(&tr("edit-section-groups-can-be-nested-8"));
+            return fail(tr("edit-section-groups-can-be-nested-8"));
         }
         let default_name = if group {
             "New Section Group"
@@ -1077,7 +1077,7 @@ impl Session {
         let mut plan = Plan::owning(self, id)?;
         let nb = plan.notebook.clone();
         let Some(found) = find_node(&nb.sections, None, id, 0) else {
-            return fail(&tr("edit-no-section-with-that-id"));
+            return fail(tr("edit-no-section-with-that-id"));
         };
         let old = base(id).to_owned();
         let parent_rel = found.parent.map(|g| plan.rel(&g.id).to_owned());
@@ -1111,7 +1111,7 @@ impl Session {
         let mut plan = Plan::owning(self, id)?;
         let nb = plan.notebook.clone();
         let Some(found) = find_node(&nb.sections, None, id, 0) else {
-            return fail(&tr("edit-no-section-with-that-id"));
+            return fail(tr("edit-no-section-with-that-id"));
         };
         let group = matches!(found.node, SectionNode::Group(_));
         let current = match found.node {
@@ -1138,7 +1138,7 @@ impl Session {
         let mut plan = Plan::owning(self, id)?;
         let nb = plan.notebook.clone();
         let Some(found) = find_node(&nb.sections, None, id, 0) else {
-            return fail(&tr("edit-no-section-with-that-id"));
+            return fail(tr("edit-no-section-with-that-id"));
         };
         let parent_rel = found.parent.map(|g| plan.rel(&g.id).to_owned());
         let mut names = names_of(found.siblings);
@@ -1195,7 +1195,7 @@ impl Session {
         let mut plan = Plan::owning(self, id)?;
         let nb = plan.notebook.clone();
         let Some(found) = find_node(&nb.sections, None, id, 0) else {
-            return fail(&tr("edit-no-section-with-that-id"));
+            return fail(tr("edit-no-section-with-that-id"));
         };
         let from_parent = found.parent.map(|g| plan.rel(&g.id).to_owned());
         let height = height(found.node, 0);
@@ -1203,20 +1203,20 @@ impl Session {
             None => (&nb.sections, None),
             Some(p) => {
                 if p == id || p.strip_prefix(id).is_some_and(|r| r.starts_with('/')) {
-                    return fail(&tr("edit-a-section-group-cannot-move-into"));
+                    return fail(tr("edit-a-section-group-cannot-move-into"));
                 }
                 match find_node(&nb.sections, None, p, 0).map(|f| f.node) {
                     Some(SectionNode::Group(g)) => (&g.children, Some(plan.rel(p).to_owned())),
                     Some(SectionNode::Section(_)) => {
-                        return fail(&tr("edit-a-section-cannot-hold-sections"))
+                        return fail(tr("edit-a-section-cannot-hold-sections"))
                     }
-                    None => return fail(&tr("edit-no-section-group-with-that-id")),
+                    None => return fail(tr("edit-no-section-group-with-that-id")),
                 }
             }
         };
         let depth = to_parent.as_deref().map_or(0, |d| d.split('/').count());
         if depth + height > MAX_NESTING {
-            return fail(&tr("edit-section-groups-can-be-nested-8"));
+            return fail(tr("edit-section-groups-can-be-nested-8"));
         }
         let old_name = base(id).to_owned();
         let mut from_names = names_of(found.siblings);
@@ -1253,7 +1253,7 @@ impl Session {
     pub fn rename_notebook(&mut self, notebook: &str, name: &str) -> Result<(), EditError> {
         let name = name.trim();
         if name.is_empty() || name.chars().any(char::is_control) || name.chars().count() > 256 {
-            return fail(&tr("edit-a-notebook-name-is-1-to"));
+            return fail(tr("edit-a-notebook-name-is-1-to"));
         }
         let mut plan = Plan::new(self, notebook)?;
         if plan.notebook.name == name {
@@ -1277,7 +1277,7 @@ impl Session {
     /// can be opened again (OneNote's Close This Notebook). One undo step.
     pub fn close_notebook(&mut self, notebook: &str) -> Result<(), EditError> {
         let Some(index) = self.notebooks.iter().position(|nb| nb.id == notebook) else {
-            return fail(&tr("edit-that-notebook-is-not-open"));
+            return fail(tr("edit-that-notebook-is-not-open"));
         };
         let Some(root) = self.notebook_roots.get(notebook).cloned() else {
             // A sample notebook has no folder to come back from.
@@ -1294,7 +1294,7 @@ impl Session {
         if self.commit(tx) {
             Ok(())
         } else {
-            fail(&tr("edit-the-notebook-could-not-be-closed"))
+            fail(tr("edit-the-notebook-could-not-be-closed"))
         }
     }
 
@@ -1303,7 +1303,7 @@ impl Session {
     /// opening, it adds something the user can close again.
     pub fn create_notebook(&mut self, folder: &Path) -> Result<String, EditError> {
         if folder.exists() && !folder.is_dir() {
-            return fail(&tr("edit-that-path-is-not-a-folder"));
+            return fail(tr("edit-that-path-is-not-a-folder"));
         }
         std::fs::create_dir_all(folder).map_err(|err| EditError(err.to_string()))?;
         let file = folder.join(".notecraft").join("notebook.toml");
