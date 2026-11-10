@@ -1439,6 +1439,11 @@ impl Layout<'_> {
 }
 
 impl Flow {
+    /// How many things the page draws (for the perf probes).
+    pub(super) fn items_len(&self) -> usize {
+        self.items.len()
+    }
+
     /// The zoom the page was laid out at (galley sizes are in screen points at this zoom).
     pub(super) fn zoom(&self) -> f32 {
         self.zoom

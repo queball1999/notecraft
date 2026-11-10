@@ -19,6 +19,8 @@ pub(crate) mod link_picker;
 mod links;
 mod multiply;
 pub(crate) mod paper;
+#[doc(hidden)]
+pub mod perf;
 mod picture_ui;
 pub(crate) mod pictures;
 mod rawtext;
