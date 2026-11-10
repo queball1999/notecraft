@@ -168,6 +168,12 @@ impl Session {
         stem_of(&title.unwrap_or_default())
     }
 
+    /// The file name (without extension) the save dialog starts with for a notebook zip: the
+    /// notebook name.
+    pub fn notebook_file_stem(&self) -> String {
+        stem_of(&self.current_notebook().map(|n| n.name.clone()).unwrap_or_default())
+    }
+
     /// The pages `scope` covers, ready for [`PdfJob::export`]. An error is a short plain
     /// reason, for example that no page is shown.
     pub fn pdf_job(&self, scope: PdfScope) -> Result<PdfJob, String> {

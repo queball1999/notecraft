@@ -71,6 +71,32 @@ impl FilePicker for OsPicker {
         Some(file.to_string_lossy().into_owned())
     }
 
+    fn save_html(&mut self, title: &str, file_name: &str) -> Option<String> {
+        let file = rfd::FileDialog::new()
+            .set_title(title)
+            .set_file_name(file_name)
+            .add_filter("HTML", &["html", "htm"])
+            .save_file()?;
+        Some(file.to_string_lossy().into_owned())
+    }
+
+    fn save_zip(&mut self, title: &str, file_name: &str) -> Option<String> {
+        let file = rfd::FileDialog::new()
+            .set_title(title)
+            .set_file_name(file_name)
+            .add_filter("Zip", &["zip"])
+            .save_file()?;
+        Some(file.to_string_lossy().into_owned())
+    }
+
+    fn pick_pdf(&mut self, title: &str) -> Option<String> {
+        let file = rfd::FileDialog::new()
+            .set_title(title)
+            .add_filter("PDF", &["pdf"])
+            .pick_file()?;
+        Some(file.to_string_lossy().into_owned())
+    }
+
     fn clipboard_picture(&mut self) -> Option<String> {
         clipboard_png()
     }

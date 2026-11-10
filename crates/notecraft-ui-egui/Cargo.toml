@@ -31,3 +31,4 @@ tempfile.workspace = true
 notecraft-storage.workspace = true
 image.workspace = true
 lopdf.workspace = true
+zip.workspace = true

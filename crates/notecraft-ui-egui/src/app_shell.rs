@@ -100,6 +100,59 @@ fn export_done_text(value: &Value) -> String {
     format!("Saved {what} as a PDF: {path}")
 }
 
+/// The toast after `file.export_html`: pages saved, where, and what the size limit cost.
+fn export_html_done_text(value: &Value) -> String {
+    let pages = value.get("pages").and_then(Value::as_u64).unwrap_or(1);
+    let path = value
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let what = if pages == 1 {
+        "1 page".to_owned()
+    } else {
+        format!("{pages} pages")
+    };
+    let mut text = format!("Saved {what} as an HTML file: {path}");
+    let limit_mb = value
+        .get("max_bytes")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        / (1024 * 1024);
+    if value.get("truncated").and_then(Value::as_bool) == Some(true) {
+        text.push_str(&format!(
+            ". The file reached its {limit_mb} MB limit, so the last pages are not in it."
+        ));
+    }
+    let left_out = value
+        .get("pictures_left_out")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    if left_out > 0 {
+        text.push_str(&format!(
+            ". {left_out} picture(s) were left out to stay under {limit_mb} MB."
+        ));
+    }
+    text
+}
+
+/// The toast after `file.export_zip`.
+fn export_zip_done_text(value: &Value) -> String {
+    let files = value.get("files").and_then(Value::as_u64).unwrap_or(0);
+    let path = value
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let skipped = value
+        .get("skipped")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    let mut text = format!("Saved the notebook ({files} files) as a zip: {path}");
+    if skipped > 0 {
+        text.push_str(&format!(". {skipped} item(s) could not be added."));
+    }
+    text
+}
+
 /// Most files taken from one drop.
 const MAX_DROPPED_FILES: usize = 50;
 /// How far the insert point moves down and right after each insert or dropped file, in page
@@ -576,6 +629,12 @@ impl AppShell {
             return None;
         }
         let args = self.fill_path(id, args)?;
+        if id == ids::FILE_EXPORT_ZIP.as_str() {
+            // The zip holds the files as they are on disk: save what is open first.
+            if let Some(io) = &mut self.io {
+                let _ = io.flush(&mut self.session);
+            }
+        }
         let result = self.registry.run(&mut self.session, id, args);
         if let Some(temp) = self.paste_temp.take() {
             // The clipboard picture was copied into the notebook; the temporary file goes.
@@ -597,6 +656,12 @@ impl AppShell {
             } else if id == ids::FILE_EXPORT_PDF.as_str() {
                 self.ribbon.close_backstage();
                 self.toasts.push(export_done_text(&output.value));
+            } else if id == ids::FILE_EXPORT_HTML.as_str() {
+                self.ribbon.close_backstage();
+                self.toasts.push(export_html_done_text(&output.value));
+            } else if id == ids::FILE_EXPORT_ZIP.as_str() {
+                self.ribbon.close_backstage();
+                self.toasts.push(export_zip_done_text(&output.value));
             } else if id == ids::FILE_ABOUT.as_str() {
                 self.ribbon.open_backstage_on(ids::FILE_ABOUT);
             } else if id == ids::HELP_WHATS_NEW.as_str() {
@@ -669,6 +734,7 @@ impl AppShell {
         let places = [
             ids::INSERT_PICTURE,
             ids::INSERT_FILE_ATTACHMENT,
+            ids::INSERT_FILE_PRINTOUT,
             ids::EDIT_PASTE_PICTURE,
         ];
         if !places.iter().any(|p| p.as_str() == id) || args.contains_key("x") {
@@ -716,6 +782,19 @@ impl AppShell {
                 .unwrap_or(notecraft_engine::session::PdfScope::Page);
             let name = format!("{}.pdf", self.session.pdf_file_stem(scope));
             self.picker.save_pdf("Export to PDF", &name)
+        } else if id == ids::FILE_EXPORT_HTML.as_str() {
+            let scope = map
+                .get("scope")
+                .and_then(Value::as_str)
+                .and_then(notecraft_engine::session::PdfScope::from_id)
+                .unwrap_or(notecraft_engine::session::PdfScope::Page);
+            let name = format!("{}.html", self.session.pdf_file_stem(scope));
+            self.picker.save_html("Export to HTML", &name)
+        } else if id == ids::FILE_EXPORT_ZIP.as_str() {
+            let name = format!("{}.zip", self.session.notebook_file_stem());
+            self.picker.save_zip("Export Notebook as Zip", &name)
+        } else if id == ids::INSERT_FILE_PRINTOUT.as_str() {
+            self.picker.pick_pdf("Insert File Printout")
         } else if id == ids::INSERT_PICTURE.as_str() {
             self.picker.pick_picture("Insert Picture")
         } else if id == ids::INSERT_FILE_ATTACHMENT.as_str() {
