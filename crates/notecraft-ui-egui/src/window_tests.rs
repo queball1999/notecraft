@@ -36,9 +36,15 @@ struct Setup {
 fn setup(a_text: &str) -> Setup {
     let dir = tempfile::TempDir::new().unwrap();
     for (rel, text) in [
-        (".notecraft/notebook.toml", "id = \"nb_one\"\nname = \"One\"\n"),
+        (
+            ".notecraft/notebook.toml",
+            "id = \"nb_one\"\nname = \"One\"\n",
+        ),
         ("Notes/A.md", a_text),
-        ("Notes/B.md", "---\nnotecraft:\n  id: pg_BEE\n---\nthe bee page\n"),
+        (
+            "Notes/B.md",
+            "---\nnotecraft:\n  id: pg_BEE\n---\nthe bee page\n",
+        ),
     ] {
         let path = dir.path().join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -60,10 +66,7 @@ fn setup(a_text: &str) -> Setup {
     harness.run();
     harness.get_by_label("Open Notebook").click();
     harness.run();
-    let mut s = Setup {
-        _dir: dir,
-        harness,
-    };
+    let mut s = Setup { _dir: dir, harness };
     select(&mut s, "Notes/A.md");
     s
 }
@@ -141,10 +144,10 @@ fn copy_link_to_page_puts_the_url_on_the_clipboard_and_says_so() {
 fn the_copied_text_is_the_link() {
     let mut s = setup("plain\n");
     // Before the next frame hands it to the clipboard.
-    assert!(s.harness.state_mut().dispatch(
-        "page.copy_link",
-        json!({ "id": "nb_one/Notes/B.md" })
-    ));
+    assert!(s
+        .harness
+        .state_mut()
+        .dispatch("page.copy_link", json!({ "id": "nb_one/Notes/B.md" })));
     assert_eq!(s.harness.state().pending_copy(), Some(URL_TO_B));
 }
 
@@ -196,7 +199,6 @@ fn new_window_opens_a_second_window_that_closes_without_quitting() {
     assert_eq!(current(&s), "nb_one/Notes/A.md");
 }
 
-
 #[test]
 fn the_new_window_shows_its_own_page_while_the_main_window_stays() {
     let mut s = setup("alpha\n");
@@ -207,7 +209,10 @@ fn the_new_window_shows_its_own_page_while_the_main_window_stays() {
     ));
     s.harness.run_steps(6);
     assert_eq!(current(&s), "nb_one/Notes/A.md");
-    let shown = s.harness.state().session().windows()[0].selection.page.clone();
+    let shown = s.harness.state().session().windows()[0]
+        .selection
+        .page
+        .clone();
     assert_eq!(shown.as_deref(), Some("nb_one/Notes/B.md"));
     // The window loaded its own page text from disk.
     assert!(s

@@ -83,7 +83,9 @@ fn tip(response: &Response, target: &str, status: &LinkStatus) {
     match status {
         LinkStatus::Found => {}
         LinkStatus::Url => {
-            response.clone().on_hover_text("Opens the linked NoteCraft page");
+            response
+                .clone()
+                .on_hover_text("Opens the linked NoteCraft page");
         }
         LinkStatus::Ambiguous(candidates) => {
             response.clone().on_hover_ui_at_pointer(|ui| {

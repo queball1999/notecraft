@@ -155,7 +155,9 @@ impl Session {
             SaveOutcome::Conflict => {
                 return Err("the page changed outside NoteCraft; settle that first".into())
             }
-            SaveOutcome::Failed(reason) => return Err(format!("the page cannot be saved: {reason}")),
+            SaveOutcome::Failed(reason) => {
+                return Err(format!("the page cannot be saved: {reason}"))
+            }
             _ => return Err("the page cannot be saved".into()),
         };
         let id = self

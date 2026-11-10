@@ -77,13 +77,13 @@ pub use edit::{apply_edits, Edit, EditError, Editor};
 pub use frontmatter::{parse as parse_frontmatter, Entry, Frontmatter, Value};
 pub use link_resolve::{fold as fold_link_text, LinkIndex, LinkPage, Resolved, MAX_CANDIDATES};
 pub use links::{find_page_links, page_links_of, PageLink, MAX_PAGE_LINKS};
-pub use url::{find_urls, NoteCraftUrl, UrlSpan};
 pub use parse::{parse_blocks, MAX_DEPTH, MAX_PARSE_BYTES};
 pub use style::{LineEnding, Style};
 pub use tag_defs::{
     default_tags, MoveDir, SavedOverride, SavedTag, SavedTags, TagDef, TagError, TagIcon, TagSet,
     TagStyle, DEFAULT_COUNT, MAX_CUSTOM_TAGS, MAX_TAG_NAME_CHARS,
 };
+pub use url::{find_urls, NoteCraftUrl, UrlSpan};
 
 /// Layer number, read by `cargo xtask layers`.
 pub const LAYER: u8 = 3;

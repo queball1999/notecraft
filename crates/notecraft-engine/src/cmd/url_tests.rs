@@ -150,7 +150,10 @@ fn copy_link_reaches_a_page_that_is_not_shown_or_read() {
     open_in(&mut session, &root);
     let b = page_id(&session, "Work/B.md");
     let out = run(&mut session, "page.copy_link", json!({ "id": b }));
-    assert_eq!(url_of(&out), "notecraft://open?notebook=nb_one&page=pg_FIXED");
+    assert_eq!(
+        url_of(&out),
+        "notecraft://open?notebook=nb_one&page=pg_FIXED"
+    );
     // A page without an id that is not shown gets one too.
     let a = page_id(&session, "Work/A.md");
     let out = run(&mut session, "page.copy_link", json!({ "id": a }));
@@ -188,7 +191,10 @@ fn two_notebooks() -> (tempfile::TempDir, Session, PathBuf) {
         "Two",
         "nb_two",
         &[
-            ("Camp/Gear.md", "---\nnotecraft:\n  id: pg_GEAR\n---\n# Gear\n"),
+            (
+                "Camp/Gear.md",
+                "---\nnotecraft:\n  id: pg_GEAR\n---\n# Gear\n",
+            ),
             ("Camp/Food.md", "# Food\n"),
         ],
     );
@@ -224,15 +230,14 @@ fn a_recent_page_counts_for_its_notebook() {
         dir.path(),
         "Two",
         "nb_two",
-        &[("Camp/Gear.md", "---\nnotecraft:\n  id: pg_GEAR\n---\n# Gear\n")],
+        &[(
+            "Camp/Gear.md",
+            "---\nnotecraft:\n  id: pg_GEAR\n---\n# Gear\n",
+        )],
     );
     let mut session = Session::new();
     session.recents_mut().push(
-        RecentItem::new(
-            RecentKind::Page,
-            two.join("Camp/Gear.md").to_str().unwrap(),
-        )
-        .unwrap(),
+        RecentItem::new(RecentKind::Page, two.join("Camp/Gear.md").to_str().unwrap()).unwrap(),
     );
     let out = run(
         &mut session,
@@ -240,7 +245,12 @@ fn a_recent_page_counts_for_its_notebook() {
         json!({ "url": "notecraft://open?notebook=nb_two&page=pg_GEAR" }),
     );
     assert_eq!(out["opened_notebook"], true);
-    assert!(session.selection().page.as_deref().unwrap().ends_with("Camp/Gear.md"));
+    assert!(session
+        .selection()
+        .page
+        .as_deref()
+        .unwrap()
+        .ends_with("Camp/Gear.md"));
 }
 
 #[test]
@@ -258,7 +268,12 @@ fn a_link_in_an_open_notebook_selects_the_page_without_the_index() {
         json!({ "url": "NoteCraft://open/?page=pg_GEAR&notebook=nb_two" }),
     );
     assert_eq!(out["opened_notebook"], false);
-    assert!(session.selection().page.as_deref().unwrap().ends_with("Camp/Gear.md"));
+    assert!(session
+        .selection()
+        .page
+        .as_deref()
+        .unwrap()
+        .ends_with("Camp/Gear.md"));
 }
 
 #[test]
@@ -285,7 +300,12 @@ fn a_link_finds_a_page_through_the_notebook_index() {
         json!({ "url": "notecraft://open?notebook=nb_two&page=pg_GEAR" }),
     );
     assert_eq!(out["opened_notebook"], true);
-    assert!(session.selection().page.as_deref().unwrap().ends_with("Camp/Gear.md"));
+    assert!(session
+        .selection()
+        .page
+        .as_deref()
+        .unwrap()
+        .ends_with("Camp/Gear.md"));
 }
 
 #[test]
@@ -305,8 +325,12 @@ fn a_link_without_a_page_shows_the_notebook() {
 fn links_that_cannot_be_placed_say_why() {
     let (_dir, mut session, _two) = two_notebooks();
     let before = session.selection().clone();
-    let bad = try_run(&mut session, "link.open_url", json!({ "url": "https://example.com" }))
-        .unwrap_err();
+    let bad = try_run(
+        &mut session,
+        "link.open_url",
+        json!({ "url": "https://example.com" }),
+    )
+    .unwrap_err();
     assert!(bad.contains("not a NoteCraft link"), "{bad}");
     let unknown = try_run(
         &mut session,
@@ -351,7 +375,11 @@ fn paste_session() -> (tempfile::TempDir, Session, String) {
     let mut session = Session::new();
     open_in(&mut session, &one);
     select(&mut session, "Work/A.md");
-    (dir, session, "notecraft://open?notebook=nb_one&page=pg_BEE".to_owned())
+    (
+        dir,
+        session,
+        "notecraft://open?notebook=nb_one&page=pg_BEE".to_owned(),
+    )
 }
 
 #[test]
@@ -423,7 +451,10 @@ fn keeping_the_link_or_editing_it_ends_the_offer() {
     run(&mut session, "text.set_caret", json!({ "at": 6 }));
     run(&mut session, "edit.paste", json!({ "text": url }));
     assert!(session.url_paste_offer().is_some());
-    assert_eq!(run(&mut session, "links.keep_pasted_url", json!({}))["applied"], true);
+    assert_eq!(
+        run(&mut session, "links.keep_pasted_url", json!({}))["applied"],
+        true
+    );
     assert!(session.url_paste_offer().is_none());
     assert_eq!(text(&session, "Work/A.md"), format!("Start\n{url}"));
     // Typing inside the pasted link ends the offer; converting then does nothing.

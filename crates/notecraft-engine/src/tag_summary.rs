@@ -331,7 +331,9 @@ pub const MAX_URL_LINKED_PAGES: usize = 200;
 
 /// A page title made safe to write as the text of a markdown link.
 fn escape_link_label(title: &str) -> String {
-    escape_item_text(title).replace('[', "\\[").replace(']', "\\]")
+    escape_item_text(title)
+        .replace('[', "\\[")
+        .replace(']', "\\]")
 }
 
 /// The markdown of a summary page: one heading per group and one list item per tagged item,
@@ -479,8 +481,7 @@ mod tests {
             ..TagSummary::default()
         };
         let url = "notecraft://open?notebook=nb_2&page=pg_9";
-        let text =
-            summary_page_text(&summary, &|_| Some(SummaryLink::Url(url.to_owned())));
+        let text = summary_page_text(&summary, &|_| Some(SummaryLink::Url(url.to_owned())));
         assert_eq!(
             text,
             format!("## Idea\n\n- #idea from afar [Odd \\[name\\] \\#x]({url})\n")

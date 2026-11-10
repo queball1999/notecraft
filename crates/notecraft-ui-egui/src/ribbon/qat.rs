@@ -30,14 +30,17 @@ pub(super) fn qat_click(command: CommandId, id: &str) -> Clicked {
 /// The icon of the first ribbon button that runs `command`, or one drawn for the commands the
 /// ribbon has no button for.
 fn icon_of(command: &str) -> Option<Icon> {
-    let found = TABS.iter().chain(CONTEXT_TABS).find_map(|tab| match tab.kind {
-        TabKind::Groups(groups) => groups
-            .iter()
-            .flat_map(|group| group.buttons())
-            .find(|button| button.command.as_str() == command)
-            .map(|button| button.icon),
-        TabKind::Backstage(_) => None,
-    });
+    let found = TABS
+        .iter()
+        .chain(CONTEXT_TABS)
+        .find_map(|tab| match tab.kind {
+            TabKind::Groups(groups) => groups
+                .iter()
+                .flat_map(|group| group.buttons())
+                .find(|button| button.command.as_str() == command)
+                .map(|button| button.icon),
+            TabKind::Backstage(_) => None,
+        });
     found.or(match command {
         "nav.back" => Some(Icon::Back),
         "nav.forward" => Some(Icon::Forward),
@@ -61,14 +64,15 @@ pub(super) fn show(ui: &mut Ui, strip: Rect, look: Look<'_>) -> Vec<Clicked> {
     let t = look.tokens;
     ui.painter().rect_filled(strip, 0.0, t.ribbon_tab_bg);
     let colored = contrast_ratio(t.ribbon_text, t.ribbon_tab_bg) < AA_NORMAL_TEXT;
-    let text = if colored { t.accent_text } else { t.ribbon_text };
+    let text = if colored {
+        t.accent_text
+    } else {
+        t.ribbon_text
+    };
     let mut out = Vec::new();
     let mut x = strip.min.x + 6.0;
     for command in look.quick_access {
-        let rect = Rect::from_min_size(
-            egui::pos2(x, strip.center().y - BUTTON.y / 2.0),
-            BUTTON,
-        );
+        let rect = Rect::from_min_size(egui::pos2(x, strip.center().y - BUTTON.y / 2.0), BUTTON);
         x += BUTTON.x;
         let Some(spec) = look.registry.get(command) else {
             continue;
@@ -76,9 +80,8 @@ pub(super) fn show(ui: &mut Ui, strip: Rect, look: Look<'_>) -> Vec<Clicked> {
         let on = enabled(command, look);
         let id = ui.id().with(("qat", command.as_str()));
         let response = ui.interact(rect, id, if on { Sense::click() } else { Sense::hover() });
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, on, spec.label)
-        });
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, on, spec.label));
         let color = if on { text } else { text.gamma_multiply(0.4) };
         if on && (response.hovered() || response.has_focus()) {
             ui.painter()
@@ -138,7 +141,11 @@ pub(super) fn show(ui: &mut Ui, strip: Rect, look: Look<'_>) -> Vec<Clicked> {
     );
     let response = ui.interact(rect, ui.id().with("qat_customize"), Sense::click());
     response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Customize Quick Access Toolbar")
+        egui::WidgetInfo::labeled(
+            egui::WidgetType::Button,
+            true,
+            "Customize Quick Access Toolbar",
+        )
     });
     if response.hovered() || response.has_focus() {
         ui.painter()

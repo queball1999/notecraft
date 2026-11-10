@@ -52,22 +52,25 @@ pub(crate) fn show(
     ui.painter().rect_filled(full, 0.0, tokens.canvas_bg);
     let header = Rect::from_min_size(full.min, egui::vec2(full.width(), HEADER_HEIGHT));
     ui.painter().rect_filled(header, 0.0, tokens.ribbon_bg);
-    ui.scope_builder(egui::UiBuilder::new().max_rect(header.shrink2(egui::vec2(8.0, 2.0))), |ui| {
-        ui.horizontal_centered(|ui| {
-            let name = session.current_page().map_or("", |p| p.title.as_str());
-            ui.label(RichText::new(name).strong().color(tokens.ribbon_text));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.button("Close Window").clicked() {
-                    let mut args = Map::new();
-                    args.insert("id".to_owned(), Value::from(id));
-                    clicked.push(Clicked {
-                        command: ids::WINDOW_CLOSE,
-                        args: Value::Object(args),
-                    });
-                }
+    ui.scope_builder(
+        egui::UiBuilder::new().max_rect(header.shrink2(egui::vec2(8.0, 2.0))),
+        |ui| {
+            ui.horizontal_centered(|ui| {
+                let name = session.current_page().map_or("", |p| p.title.as_str());
+                ui.label(RichText::new(name).strong().color(tokens.ribbon_text));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Close Window").clicked() {
+                        let mut args = Map::new();
+                        args.insert("id".to_owned(), Value::from(id));
+                        clicked.push(Clicked {
+                            command: ids::WINDOW_CLOSE,
+                            args: Value::Object(args),
+                        });
+                    }
+                });
             });
-        });
-    });
+        },
+    );
     let side = Rect::from_min_max(
         egui::pos2(full.min.x, header.max.y),
         egui::pos2((full.min.x + SIDE_WIDTH).min(full.max.x), full.max.y),

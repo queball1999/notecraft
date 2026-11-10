@@ -85,7 +85,10 @@ impl QuickAccessPrefs {
     pub fn observe(&mut self, commands: &[String]) {
         let default = notecraft_engine::quick_access::DEFAULTS;
         let is_default = commands.len() == default.len()
-            && commands.iter().zip(default).all(|(have, want)| have == want);
+            && commands
+                .iter()
+                .zip(default)
+                .all(|(have, want)| have == want);
         let wanted = (!is_default).then(|| commands.to_vec());
         if self.commands != wanted {
             self.commands = wanted;
@@ -714,11 +717,17 @@ mod tests {
             .map(|id| (*id).to_owned())
             .collect();
         prefs.quick_access.observe(&defaults);
-        assert_eq!(prefs.quick_access.commands, None, "the default is not saved");
+        assert_eq!(
+            prefs.quick_access.commands, None,
+            "the default is not saved"
+        );
         let edited = vec!["page.new".to_owned(), "edit.undo".to_owned()];
         prefs.quick_access.observe(&edited);
         let back: Prefs = toml::from_str(&toml::to_string(&prefs).unwrap()).unwrap();
-        assert_eq!(back.quick_access.commands.as_deref(), Some(edited.as_slice()));
+        assert_eq!(
+            back.quick_access.commands.as_deref(),
+            Some(edited.as_slice())
+        );
         // An emptied toolbar is kept as empty.
         prefs.quick_access.observe(&[]);
         let back: Prefs = toml::from_str(&toml::to_string(&prefs).unwrap()).unwrap();

@@ -132,8 +132,12 @@ fn a_window_cannot_be_entered_twice() {
 fn a_window_on_a_deleted_page_moves_to_the_main_page() {
     let mut session = session_with_pages();
     select(&mut session, "p2");
-    let id = u32::try_from(run(&mut session, "view.new_window", json!({}))["window"].as_u64().unwrap())
-        .unwrap();
+    let id = u32::try_from(
+        run(&mut session, "view.new_window", json!({}))["window"]
+            .as_u64()
+            .unwrap(),
+    )
+    .unwrap();
     // Replace the notebook with one that has no p2.
     let mut notebooks = session.notebooks().to_vec();
     if let Some(notecraft_model::SectionNode::Section(section)) =
@@ -164,11 +168,17 @@ fn back_and_forward_walk_the_pages_shown() {
     assert_eq!(run(&mut session, "nav.back", json!({}))["page"], "p2");
     assert_eq!(shown(&session), Some("p2"));
     assert_eq!(run(&mut session, "nav.back", json!({}))["page"], "p1");
-    assert_eq!(run(&mut session, "nav.back", json!({}))["page"], Value::Null);
+    assert_eq!(
+        run(&mut session, "nav.back", json!({}))["page"],
+        Value::Null
+    );
     assert!(session.can_go_forward());
     assert_eq!(run(&mut session, "nav.forward", json!({}))["page"], "p2");
     assert_eq!(run(&mut session, "nav.forward", json!({}))["page"], "p3");
-    assert_eq!(run(&mut session, "nav.forward", json!({}))["page"], Value::Null);
+    assert_eq!(
+        run(&mut session, "nav.forward", json!({}))["page"],
+        Value::Null
+    );
     // Going somewhere new drops what was ahead.
     run(&mut session, "nav.back", json!({}));
     select(&mut session, "p1");
@@ -225,14 +235,27 @@ fn qat_commands_add_remove_and_reset() {
         session.quick_access().commands().last().map(String::as_str),
         Some("page.new")
     );
-    assert!(try_run(&mut session, "qat.add", json!({ "command": "no.such_thing" })).is_err());
+    assert!(try_run(
+        &mut session,
+        "qat.add",
+        json!({ "command": "no.such_thing" })
+    )
+    .is_err());
     assert!(try_run(&mut session, "qat.add", json!({})).is_err());
     assert_eq!(
-        run(&mut session, "qat.remove", json!({ "command": "edit.undo" }))["removed"],
+        run(
+            &mut session,
+            "qat.remove",
+            json!({ "command": "edit.undo" })
+        )["removed"],
         true
     );
     assert_eq!(
-        run(&mut session, "qat.remove", json!({ "command": "edit.undo" }))["removed"],
+        run(
+            &mut session,
+            "qat.remove",
+            json!({ "command": "edit.undo" })
+        )["removed"],
         false
     );
     assert!(!session.quick_access().contains("edit.undo"));
@@ -253,14 +276,21 @@ fn the_toolbar_is_capped() {
             break;
         }
     }
-    assert_eq!(session.quick_access().commands().len(), crate::quick_access::MAX_ITEMS);
+    assert_eq!(
+        session.quick_access().commands().len(),
+        crate::quick_access::MAX_ITEMS
+    );
     assert!(added > 0);
 }
 
 #[test]
 fn the_toolbar_round_trips_through_saved_settings() {
     let mut session = Session::new();
-    run(&mut session, "qat.add", json!({ "command": "view.new_window" }));
+    run(
+        &mut session,
+        "qat.add",
+        json!({ "command": "view.new_window" }),
+    );
     run(&mut session, "qat.remove", json!({ "command": "nav.back" }));
     let saved: Vec<String> = session.quick_access().commands().to_vec();
     let mut restored = Session::new();

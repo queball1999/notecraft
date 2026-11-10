@@ -138,7 +138,10 @@ mod tests {
             .map(|id| id.as_str().to_owned())
             .collect();
         assert!(many.len() > MAX_ITEMS);
-        assert_eq!(QuickAccess::from_saved(Some(many)).commands().len(), MAX_ITEMS);
+        assert_eq!(
+            QuickAccess::from_saved(Some(many)).commands().len(),
+            MAX_ITEMS
+        );
     }
 
     #[test]

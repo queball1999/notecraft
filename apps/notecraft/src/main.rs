@@ -144,8 +144,7 @@ impl eframe::App for App {
         let spelling = self.shell.session().spelling_enabled();
         self.store.update(|p| p.spelling.observe(spelling));
         let quick_access = self.shell.quick_access().to_vec();
-        self.store
-            .update(|p| p.quick_access.observe(&quick_access));
+        self.store.update(|p| p.quick_access.observe(&quick_access));
         self.save_user_dictionary();
 
         // Remember the window geometry; update() only marks the store dirty on a real change.

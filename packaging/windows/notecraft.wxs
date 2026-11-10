@@ -188,6 +188,16 @@
         <RegistryValue Root="HKLM" Key="Software\Classes\.md\OpenWithProgids" Name="NoteCraft.Markdown" Value="NoteCraft.Markdown" Type="string" />
 
         <!-- Settings > Default apps: lets the user pick NoteCraft for these types. -->
+        <!-- The notecraft:// URL scheme (docs/markdown.md section 5.5): a link opens in NoteCraft
+             with the URL as the one argument. -->
+        <RegistryValue Root="HKLM" Key="Software\Classes\notecraft" Value="URL:NoteCraft Link" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\notecraft" Name="URL Protocol" Value="NoteCraft" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\notecraft\DefaultIcon" Value="&quot;[#NotecraftExe]&quot;,0" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\notecraft\shell\open\command" Value="&quot;[#NotecraftExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\NoteCraft\Capabilities\URLAssociations" Name="notecraft" Value="NoteCraft.Url" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\NoteCraft.Url" Value="URL:NoteCraft Link" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\NoteCraft.Url" Name="URL Protocol" Value="NoteCraft" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\NoteCraft.Url\shell\open\command" Value="&quot;[#NotecraftExe]&quot; &quot;%1&quot;" Type="string" />
         <RegistryValue Root="HKLM" Key="Software\NoteCraft\Capabilities" Name="ApplicationName" Value="NoteCraft" Type="string" />
         <RegistryValue Root="HKLM" Key="Software\NoteCraft\Capabilities" Name="ApplicationDescription" Value="Open-source notes with a freeform canvas and ink, stored as markdown" Type="string" />
         <RegistryValue Root="HKLM" Key="Software\NoteCraft\Capabilities\FileAssociations" Name=".notecraft" Value="NoteCraft.Page" Type="string" />

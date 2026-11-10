@@ -57,18 +57,18 @@ mod tags;
 #[cfg(test)]
 mod tags_tests;
 mod templates;
-mod url;
-#[cfg(test)]
-mod url_tests;
-mod window;
-#[cfg(test)]
-mod window_tests;
 #[cfg(test)]
 mod tests;
 mod text;
 #[cfg(test)]
 mod text_tests;
 mod theme;
+mod url;
+#[cfg(test)]
+mod url_tests;
+mod window;
+#[cfg(test)]
+mod window_tests;
 
 use std::fmt;
 

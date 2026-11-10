@@ -372,7 +372,9 @@ fn items_from_other_notebooks_link_by_url_and_the_link_opens_the_page() {
         .ends_with("Camp/Gear.md"));
     // The summary text reads back as the same tags (the link text is not a tag).
     let rows = crate::tags_index::rows_for_text(&text);
-    assert!(rows.iter().any(|r| r.tag == "todo" && r.text.contains("buy stove")));
+    assert!(rows
+        .iter()
+        .any(|r| r.tag == "todo" && r.text.contains("buy stove")));
 }
 
 #[test]

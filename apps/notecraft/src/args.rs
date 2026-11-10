@@ -201,13 +201,27 @@ mod tests {
         );
         assert!(matches!(
             p(&["NoteCraft://open?notebook=x"]),
-            Ok(Cli::Launch { url: Some(_), open: None, .. })
+            Ok(Cli::Launch {
+                url: Some(_),
+                open: None,
+                ..
+            })
         ));
         assert_eq!(p(&[link, "Notes"]), Err(ArgError::TooManyPaths));
         assert_eq!(p(&["Notes", link]), Err(ArgError::TooManyPaths));
         // Short or odd text is just a path.
-        assert!(matches!(p(&["notecraft:/x"]), Ok(Cli::Launch { open: Some(_), url: None, .. })));
-        assert!(matches!(p(&["\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}"]), Ok(Cli::Launch { url: None, .. })));
+        assert!(matches!(
+            p(&["notecraft:/x"]),
+            Ok(Cli::Launch {
+                open: Some(_),
+                url: None,
+                ..
+            })
+        ));
+        assert!(matches!(
+            p(&["\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}"]),
+            Ok(Cli::Launch { url: None, .. })
+        ));
     }
 
     #[test]
