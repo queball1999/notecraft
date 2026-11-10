@@ -28,8 +28,8 @@ Row format, which the xtask parses: `| ID | Area | Feature | Phase | Score | Evi
 | Attachments | 1 | 5 | 2 | 8 | 12% |
 | Format | 7 | 1 | 3 | 11 | 63% |
 | Links | 4 | 4 | 0 | 8 | 50% |
-| Export | 1 | 2 | 1 | 4 | 25% |
-| Total | 67 | 34 | 16 | 117 | 57% |
+| Export | 1 | 3 | 0 | 4 | 25% |
+| Total | 67 | 35 | 15 | 117 | 57% |
 <!-- parity:summary:end -->
 
 ## Scaffolding (Phase -1)
@@ -199,7 +199,7 @@ Row format, which the xtask parses: `| ID | Area | Feature | Phase | Score | Evi
 
 | ID | Area | Feature | Phase | Score | Evidence |
 |---|---|---|---|---|---|
-| EX-01 | Export | Print with preview (craft-print) | 3 | M | |
+| EX-01 | Export | Print with preview (craft-print) | 3 | P | PR 3.7: File > Print (Ctrl+P) opens the Print dialog: printer, copies, two-sided, black and white (craft-ui print settings), page, section, or page range, paper size, orientation, scale, title and rule lines and page color, a sheet-by-sheet preview, Print through craft-print, and print to a PDF file (`file.print`, `file.print_preview`). Engine, dialog, host, and print-to-file tests run on every OS. Missing: a hand check on a real printer on each OS (docs/printing.md section 8.1); the preview is drawn from the PDF's own layout and cuts, not read back from the PDF, with the window font; paper size lists the five page paper sizes, not the printer's own; the default paper is the page's own (Letter for an automatic page), not chosen by locale; collate and per-printer options are not offered |
 | EX-02 | Export | Export page or section to PDF | 3 | P | PR 3.6: File > Export > Export Page or Export Section writes a PDF (`file.export_pdf`): real text in font subsets, headings, lists, tables, code, quotes, tag icons, equations, pictures, placed containers, variable-width ink, the highlighter with a multiply blend, line-aware page cuts, URL and in-document page link annotations; engine golden tests (text extraction, page count, cut points, links) and a UI test. Missing: a hand check in a viewer on each OS (docs/printing.md section 7.1); file attachments are drawn as icon and name, not embedded; pictures print from the canvas's decoded copy (at most 2048 pixels a side); no kerning, ligatures, or complex script shaping; textured pens print as a plain stroke |
 | EX-03 | Export | Export to single-file HTML | 3 | P | PR 3.8: File > Export > Export Page as HTML or Export Section as HTML (`file.export_html`): one self-contained file with inline CSS following the page style, text and formatting, headings, lists, tables, tag icons and ink and shapes as inline SVG, equations and pictures as data URIs, in-file page link anchors, a 64 MB cap that is reported; golden tests check structure, embedded images, and that nothing is loaded from outside. Missing: a hand check in browsers; file attachments are icon and name only; ink pressure is drawn in coarse pieces |
 | EX-04 | Export | Export notebook as zip | 3 | D | PR 3.8: File > Export > Export Notebook as Zip (`file.export_zip`): the notebook folder as it is under one top-level folder, minus `.notecraft/index.sqlite` and its -wal and -shm files, written atomically with a pure-Rust zip crate; engine and UI tests (contents, exclusions, links not followed) |
