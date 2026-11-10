@@ -1,0 +1,283 @@
+//! `export <notebook> --format zip|html|pdf`: a whole notebook, or one section, to files.
+//!
+//! The zip is `file.export_zip` (the engine's `zip_notebook`); HTML and PDF run the same
+//! `file.export_html` and `file.export_pdf` commands as the File tab with the section scope,
+//! once per section, so no rendering code is repeated here.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use serde_json::{json, Value};
+
+use crate::notebook::{self, Failure, Notebook};
+use crate::pagejob::{
+    self, bad, field, file_stem, open_notebook_page, run_cmd, set, LayoutOptions,
+};
+use crate::{bad_args, code, fail, out, Globals};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Format {
+    Zip,
+    Html,
+    Pdf,
+}
+
+impl Format {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Zip => "zip",
+            Self::Html => "html",
+            Self::Pdf => "pdf",
+        }
+    }
+}
+
+/// `export [<notebook folder>] --format zip|html|pdf [--section <path>] [--out <path>]`.
+pub fn export(globals: &Globals, rest: &[String]) -> ExitCode {
+    let mut folder = None;
+    let mut format = None;
+    let mut section: Option<String> = None;
+    let mut target: Option<String> = None;
+    let mut layout = LayoutOptions::default();
+    let mut args = rest.iter();
+    while let Some(arg) = args.next() {
+        let step: Result<(), Failure> = (|| {
+            match arg.as_str() {
+                "--format" => {
+                    format = Some(match pagejob::value_of(arg, &mut args)? {
+                        "zip" => Format::Zip,
+                        "html" => Format::Html,
+                        "pdf" => Format::Pdf,
+                        other => {
+                            return Err(bad(format!(
+                                "--format must be zip, html, or pdf, not `{other}`"
+                            )))
+                        }
+                    });
+                }
+                "--section" => section = Some(pagejob::value_of(arg, &mut args)?.to_owned()),
+                "--out" => target = Some(pagejob::value_of(arg, &mut args)?.to_owned()),
+                other if layout.take(other, &mut args)? => {}
+                other if other.starts_with("--") => {
+                    return Err(bad(format!("unknown option `{other}` for export")));
+                }
+                other => {
+                    if folder.replace(other).is_some() {
+                        return Err(bad("export takes at most one notebook folder"));
+                    }
+                }
+            }
+            Ok(())
+        })();
+        if let Err(failure) = step {
+            return if failure.code == code::BAD_ARGS {
+                bad_args(&failure.message)
+            } else {
+                fail(globals, &failure)
+            };
+        }
+    }
+    let Some(format) = format else {
+        return bad_args("export needs --format zip, html, or pdf");
+    };
+    if format == Format::Zip && section.is_some() {
+        return bad_args("--section applies to html and pdf, not zip");
+    }
+    if format != Format::Pdf && (layout.paper.is_some() || layout.orientation.is_some()) {
+        return bad_args("--paper and --orientation apply to pdf only");
+    }
+    let explicit = match notebook::folder_arg(globals.notebook.as_deref(), folder) {
+        Ok(explicit) => explicit,
+        Err(failure) => return fail(globals, &failure),
+    };
+    let notebook = match notebook::open(explicit.as_deref()) {
+        Ok(notebook) => notebook,
+        Err(failure) => return fail(globals, &failure),
+    };
+    match run(
+        &notebook,
+        format,
+        section.as_deref(),
+        target.as_deref(),
+        &layout,
+    ) {
+        Ok(report) => {
+            print_report(globals, format, &notebook, &report);
+            ExitCode::SUCCESS
+        }
+        Err(failure) => fail(globals, &failure),
+    }
+}
+
+/// What one export wrote.
+struct Report {
+    /// The folder or file named by the user, or the default.
+    target: String,
+    files: Vec<Value>,
+    skipped: Vec<String>,
+}
+
+fn run(
+    notebook: &Notebook,
+    format: Format,
+    section: Option<&str>,
+    target: Option<&str>,
+    layout: &LayoutOptions,
+) -> Result<Report, Failure> {
+    let name = file_stem(&notebook.tree.name);
+    if format == Format::Zip {
+        let path = target.map_or_else(|| format!("{name}.zip"), str::to_owned);
+        let first = notebook.pages().first().map(|p| p.id.clone());
+        // A notebook with no pages still zips: any session on it will do.
+        let mut opened = match first {
+            Some(id) => open_notebook_page(notebook, &id)?,
+            None => pagejob::fresh(notebook),
+        };
+        let value = run_cmd(&mut opened, "file.export_zip", json!({ "path": path }))?;
+        return Ok(Report {
+            target: path,
+            files: vec![value],
+            skipped: Vec::new(),
+        });
+    }
+    let ext = format.name();
+    // Sections with pages, in notebook order; --section picks one.
+    let mut chosen: Vec<(String, String)> = Vec::new();
+    let mut skipped = Vec::new();
+    let wanted = section.map(|s| s.trim().trim_matches('/').replace('\\', "/"));
+    for sec in notebook.tree.sections() {
+        if let Some(wanted) = &wanted {
+            if sec.rel_path != *wanted {
+                continue;
+            }
+        }
+        match sec.pages.first() {
+            Some(page) => chosen.push((
+                sec.rel_path.clone(),
+                format!("{}/{}", notebook.tree.id, page.rel_path),
+            )),
+            None => skipped.push(format!("{} (no pages)", sec.rel_path)),
+        }
+    }
+    if let Some(wanted) = &wanted {
+        if chosen.is_empty() && skipped.is_empty() {
+            return Err(Failure::new(
+                code::NOT_FOUND,
+                format!("no section `{wanted}` in the notebook"),
+            ));
+        }
+        if chosen.is_empty() {
+            return Err(Failure::new(
+                code::ERROR,
+                format!("section `{wanted}` has no pages to export"),
+            ));
+        }
+    }
+    if chosen.is_empty() {
+        return Err(Failure::new(
+            code::ERROR,
+            "the notebook has no pages to export",
+        ));
+    }
+    let single = wanted.is_some();
+    let dir = if single {
+        None
+    } else {
+        let dir = PathBuf::from(target.map_or_else(|| format!("{name}-{ext}"), str::to_owned));
+        if dir.is_file() {
+            return Err(bad(
+                "--out is a file; a whole-notebook export needs a folder",
+            ));
+        }
+        std::fs::create_dir_all(&dir).map_err(|e| {
+            Failure::new(code::ERROR, format!("cannot create {}: {e}", dir.display()))
+        })?;
+        Some(dir)
+    };
+    let mut files = Vec::new();
+    for (rel_path, page_id) in &chosen {
+        let path: String = match &dir {
+            Some(dir) => dir
+                .join(format!(
+                    "{}.{ext}",
+                    file_stem(&rel_path.replace('/', " - "))
+                ))
+                .to_string_lossy()
+                .into_owned(),
+            None => target.map_or_else(
+                || format!("{}.{ext}", file_stem(&rel_path.replace('/', " - "))),
+                str::to_owned,
+            ),
+        };
+        let mut opened = open_notebook_page(notebook, page_id)?;
+        let value = if format == Format::Pdf {
+            let mut args = layout.args();
+            args.insert("scope".to_owned(), json!("section"));
+            args.insert("path".to_owned(), json!(path));
+            run_cmd(&mut opened, "file.export_pdf", args.into())?
+        } else {
+            run_cmd(
+                &mut opened,
+                "file.export_html",
+                json!({ "scope": "section", "path": path }),
+            )?
+        };
+        let mut entry = value;
+        set(&mut entry, "section", json!(rel_path));
+        files.push(entry);
+    }
+    Ok(Report {
+        target: dir.as_deref().map_or_else(
+            || {
+                files
+                    .first()
+                    .and_then(|f| field(f, "path").as_str())
+                    .unwrap_or_default()
+                    .to_owned()
+            },
+            |d| d.to_string_lossy().into_owned(),
+        ),
+        files,
+        skipped,
+    })
+}
+
+fn print_report(globals: &Globals, format: Format, notebook: &Notebook, report: &Report) {
+    if globals.json {
+        out(&json!({
+            "ok": true,
+            "format": format.name(),
+            "notebook": notebook.tree.name,
+            "target": report.target,
+            "count": report.files.len(),
+            "files": report.files,
+            "skipped": report.skipped,
+        })
+        .to_string());
+        return;
+    }
+    if globals.quiet {
+        return;
+    }
+    for skipped in &report.skipped {
+        crate::err(&format!("notecraft-cli: skipped section {skipped}"));
+    }
+    if format == Format::Zip {
+        let value = report.files.first().unwrap_or(&Value::Null);
+        out(&format!(
+            "Wrote {} ({} files, {} bytes).",
+            report.target,
+            field(value, "files").as_u64().unwrap_or(0),
+            field(value, "zip_bytes").as_u64().unwrap_or(0)
+        ));
+    } else if Path::new(&report.target).is_dir() {
+        out(&format!(
+            "Wrote {} {} files to {}.",
+            report.files.len(),
+            format.name(),
+            report.target
+        ));
+    } else {
+        out(&format!("Wrote {}.", report.target));
+    }
+}

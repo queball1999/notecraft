@@ -73,6 +73,7 @@ mod window_tests;
 
 use std::fmt;
 
+pub use export::pdf_options_from_args;
 pub use registry::{is_valid_id, RegisterError, Registry};
 
 /// Whether a built-in command has this id (Coming Soon ones included).
