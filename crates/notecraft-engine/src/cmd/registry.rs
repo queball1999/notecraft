@@ -152,8 +152,11 @@ impl Registry {
             }
         };
         let args = check_args(spec, args)?;
+        let before = session.selection().page.clone();
         guard::run_guarded(spec.id, session, |session| {
             let output = handler(session, &args)?;
+            // A page change the command made is a step Back can undo.
+            session.note_navigation(before);
             // Whatever the command changed (a page picked, a notebook opened), the page
             // shown now gets its text from disk if it has not been read yet.
             session.load_current_page();

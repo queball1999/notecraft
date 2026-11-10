@@ -10,8 +10,8 @@ use super::select;
 use super::shape;
 use super::{
     attach, canvas, draw, edit, equation, export, file, find, format, history, ids, layout, links,
-    nav, print, spell, stamp, structure, table, tag_summary, tags, templates, text, theme, ArgKind,
-    ArgSpec, CommandId, CommandSpec, Handler,
+    nav, print, spell, stamp, structure, table, tag_summary, tags, templates, text, theme, url,
+    window, ArgKind, ArgSpec, CommandId, CommandSpec, Handler,
 };
 
 const FIND_ARGS: &[ArgSpec] = &[ArgSpec::optional(
@@ -884,6 +884,31 @@ const LINK_PICKER_CHOOSE_ARGS: &[ArgSpec] = &[ArgSpec::optional(
     "page",
     ArgKind::String,
     "The id of the page to link to; omitted uses the highlighted one.",
+)];
+const PAGE_COPY_LINK_ARGS: &[ArgSpec] = &[ArgSpec::optional(
+    "id",
+    ArgKind::String,
+    "The id of the page to link to; omitted uses the page shown.",
+)];
+const LINK_OPEN_URL_ARGS: &[ArgSpec] = &[ArgSpec::required(
+    "url",
+    ArgKind::String,
+    "A notecraft://open?notebook=<id>&page=<id> link.",
+)];
+const NEW_WINDOW_ARGS: &[ArgSpec] = &[ArgSpec::optional(
+    "page",
+    ArgKind::String,
+    "The id of the page the new window shows; omitted uses the page shown.",
+)];
+const WINDOW_CLOSE_ARGS: &[ArgSpec] = &[ArgSpec::required(
+    "id",
+    ArgKind::Integer,
+    "The id of the window to close.",
+)];
+const QAT_COMMAND_ARGS: &[ArgSpec] = &[ArgSpec::required(
+    "command",
+    ArgKind::String,
+    "The id of the command.",
 )];
 const LINKS_UPDATE_ON_RENAME_ARGS: &[ArgSpec] = &[ArgSpec::optional(
     "enabled",
@@ -2422,9 +2447,14 @@ pub(super) static SPECS: &[CommandSpec] = &[
     CommandSpec::new(
         ids::VIEW_NEW_WINDOW,
         "New Window",
-        "Open another window on the same notebook.",
+        "Open another window on the same notebooks, showing the page you pick there.",
     )
-    .shortcut("Ctrl+M"),
+    .args(NEW_WINDOW_ARGS)
+    .shortcut("Ctrl+M")
+    .ready(),
+    CommandSpec::new(ids::WINDOW_CLOSE, "Close Window", "Close one of the extra windows.")
+        .args(WINDOW_CLOSE_ARGS)
+        .ready(),
     CommandSpec::new(
         ids::VIEW_NEW_DOCKED_WINDOW,
         "New Docked Window",
@@ -2654,6 +2684,67 @@ pub(super) static SPECS: &[CommandSpec] = &[
     )
     .args(LINK_FOLLOW_ARGS)
     .undoable()
+    .ready(),
+    CommandSpec::new(
+        ids::PAGE_COPY_LINK,
+        "Copy Link to Page",
+        "Copy a notecraft:// link to the page. The page gets an id first if it has none.",
+    )
+    .args(PAGE_COPY_LINK_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::LINK_OPEN_URL,
+        "Open Link",
+        "Open the page a notecraft:// link points to, in any notebook NoteCraft knows.",
+    )
+    .args(LINK_OPEN_URL_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::LINKS_CONVERT_PASTED_URL,
+        "Convert to Page Link",
+        "Turn the pasted notecraft:// link into a page link written with double brackets.",
+    )
+    .undoable()
+    .ready(),
+    CommandSpec::new(
+        ids::LINKS_KEEP_PASTED_URL,
+        "Keep as Link",
+        "Keep the pasted notecraft:// link as it is.",
+    )
+    .ready(),
+    CommandSpec::new(
+        ids::NAV_BACK,
+        "Back",
+        "Go back to the page shown before this one.",
+    )
+    .shortcut("Alt+Left")
+    .ready(),
+    CommandSpec::new(
+        ids::NAV_FORWARD,
+        "Forward",
+        "Go forward again after going back.",
+    )
+    .shortcut("Alt+Right")
+    .ready(),
+    CommandSpec::new(
+        ids::QAT_ADD,
+        "Add to Quick Access Toolbar",
+        "Put a command on the Quick Access Toolbar above the ribbon.",
+    )
+    .args(QAT_COMMAND_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::QAT_REMOVE,
+        "Remove from Quick Access Toolbar",
+        "Take a command off the Quick Access Toolbar.",
+    )
+    .args(QAT_COMMAND_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::QAT_RESET,
+        "Reset Quick Access Toolbar",
+        "Put the Quick Access Toolbar back to Undo, Redo, and Back.",
+    )
     .ready(),
     CommandSpec::new(
         ids::LINK_PICKER_OPEN,
@@ -2914,6 +3005,17 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (ids::NAV_SECTION_SELECT, nav::section_select),
     (ids::NAV_PAGE_SELECT, nav::page_select),
     (ids::LINK_FOLLOW, links::follow),
+    (ids::PAGE_COPY_LINK, url::copy_link),
+    (ids::LINK_OPEN_URL, url::open_url),
+    (ids::LINKS_CONVERT_PASTED_URL, url::convert_pasted_url),
+    (ids::LINKS_KEEP_PASTED_URL, url::keep_pasted_url),
+    (ids::NAV_BACK, window::back),
+    (ids::NAV_FORWARD, window::forward),
+    (ids::VIEW_NEW_WINDOW, window::new_window),
+    (ids::WINDOW_CLOSE, window::close_window),
+    (ids::QAT_ADD, window::qat_add),
+    (ids::QAT_REMOVE, window::qat_remove),
+    (ids::QAT_RESET, window::qat_reset),
     (ids::LINK_PICKER_OPEN, links::picker_open),
     (ids::LINK_PICKER_CHOOSE, links::picker_choose),
     (ids::LINK_PICKER_MOVE, links::picker_move),

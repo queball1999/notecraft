@@ -297,6 +297,52 @@ pub fn split_runs(runs: Vec<Run>) -> Vec<Run> {
     out
 }
 
+/// Turn the `notecraft://` URLs written in plain text runs into link runs (the text stays as
+/// it is, so source offsets are unchanged). A URL inside code, math, an image, a link, or a
+/// page link is left alone.
+pub fn split_urls(runs: Vec<Run>) -> Vec<Run> {
+    let mut out = Vec::with_capacity(runs.len());
+    for run in runs {
+        let eligible = !(run.code
+            || run.image
+            || run.link.is_some()
+            || run.page_link.is_some()
+            || run.math != crate::block::Math::None);
+        let found = if eligible {
+            crate::url::find_urls(&run.text)
+        } else {
+            Vec::new()
+        };
+        if found.is_empty() {
+            out.push(run);
+            continue;
+        }
+        let mut at = 0;
+        for url in found {
+            if url.span.start > at {
+                out.push(Run {
+                    text: run.text.get(at..url.span.start).unwrap_or("").to_owned(),
+                    ..run.clone()
+                });
+            }
+            let text = run.text.get(url.span.start..url.span.end).unwrap_or("");
+            out.push(Run {
+                text: text.to_owned(),
+                link: Some(text.to_owned()),
+                ..run.clone()
+            });
+            at = url.span.end;
+        }
+        if at < run.text.len() {
+            out.push(Run {
+                text: run.text.get(at..).unwrap_or("").to_owned(),
+                ..run.clone()
+            });
+        }
+    }
+    out
+}
+
 fn split_run(run: &Run, out: &mut Vec<Run>) {
     let text = run.text.as_str();
     let plain = |text: &str| Run {

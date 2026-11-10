@@ -41,6 +41,8 @@ pub mod picker;
 mod print_dialog;
 #[cfg(test)]
 mod print_tests;
+#[cfg(test)]
+mod qat_tests;
 pub mod replay_bar;
 #[cfg(test)]
 mod replay_tests;
@@ -62,6 +64,9 @@ mod templates_pane;
 pub mod themes;
 pub mod toast;
 mod whats_new;
+#[cfg(test)]
+mod window_tests;
+mod windows;
 
 pub use about::AppInfo;
 pub use app_shell::{AppShell, REGIONS};

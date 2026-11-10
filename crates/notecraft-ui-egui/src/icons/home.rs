@@ -10,6 +10,12 @@ pub(super) fn back(p: &Pen) {
     p.line(&[(7.5, 5.5), (5.0, 8.0), (7.5, 10.5)]);
 }
 
+pub(super) fn forward(p: &Pen) {
+    p.circle(8.0, 8.0, 6.5);
+    p.line(&[(5.0, 8.0), (11.0, 8.0)]);
+    p.line(&[(8.5, 5.5), (11.0, 8.0), (8.5, 10.5)]);
+}
+
 /// The curved arrow of Undo (`mirror` false) and Redo (`mirror` true).
 pub(super) fn history_arrow(p: &Pen, mirror: bool) {
     let flip = |points: &[(f32, f32)]| -> Vec<(f32, f32)> {

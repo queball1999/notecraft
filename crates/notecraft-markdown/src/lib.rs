@@ -61,6 +61,7 @@ mod tag_defs;
 pub mod tags;
 #[cfg(test)]
 mod tags_tests;
+pub mod url;
 
 pub use block::{
     Align, Block, BlockKind, Cell, ListItem, ListKind, Math, Run, Script, Span, Table,
@@ -82,6 +83,7 @@ pub use tag_defs::{
     default_tags, MoveDir, SavedOverride, SavedTag, SavedTags, TagDef, TagError, TagIcon, TagSet,
     TagStyle, DEFAULT_COUNT, MAX_CUSTOM_TAGS, MAX_TAG_NAME_CHARS,
 };
+pub use url::{find_urls, NoteCraftUrl, UrlSpan};
 
 /// Layer number, read by `cargo xtask layers`.
 pub const LAYER: u8 = 3;

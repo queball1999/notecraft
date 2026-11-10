@@ -207,3 +207,30 @@ fn double_brackets_inside_math_stay_math() {
     assert_eq!(math[0].text, "[[0,1]]");
     assert!(runs.iter().all(|r| r.page_link.is_none()));
 }
+
+#[test]
+fn a_written_notecraft_url_becomes_a_link_run_with_the_same_text() {
+    let url = "notecraft://open?notebook=nb_1&page=pg_2";
+    let source = format!("See {url}, then go on.");
+    let runs = runs_of(&source);
+    let texts: Vec<&str> = runs.iter().map(|r| r.text.as_str()).collect();
+    assert_eq!(texts, ["See ", url, ", then go on."]);
+    assert_eq!(runs[1].link.as_deref(), Some(url));
+    assert!(runs[0].link.is_none() && runs[2].link.is_none());
+    // The runs add up to the source text.
+    let joined: String = runs.iter().map(|r| r.text.as_str()).collect();
+    assert_eq!(joined, source);
+}
+
+#[test]
+fn notecraft_urls_in_code_or_links_are_left_alone() {
+    let url = "notecraft://open?notebook=nb_1&page=pg_2";
+    let runs = runs_of(&format!("`{url}` and [{url}]({url})"));
+    assert_eq!(runs.iter().filter(|r| r.code).count(), 1);
+    let linked: Vec<&Run> = runs.iter().filter(|r| r.link.is_some()).collect();
+    assert_eq!(linked.len(), 1);
+    assert_eq!(linked[0].text, url);
+    // An angle bracket autolink keeps its one link run too.
+    let runs = runs_of(&format!("<{url}>"));
+    assert_eq!(runs.iter().filter(|r| r.link.is_some()).count(), 1);
+}

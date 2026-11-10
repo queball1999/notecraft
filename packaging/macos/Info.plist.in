@@ -79,6 +79,22 @@
     </dict>
   </array>
 
+  <!-- The notecraft:// URL scheme (docs/markdown.md section 5.5). macOS hands the URL to the
+       app as an Apple event, not as an argument; the app side is in the report of PR 3.9. -->
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>io.github.queball1999.notecraft.link</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>notecraft</string>
+      </array>
+    </dict>
+  </array>
+
   <!-- NoteCraft's own page type: markdown with a canvas block (docs/markdown.md). -->
   <key>UTExportedTypeDeclarations</key>
   <array>

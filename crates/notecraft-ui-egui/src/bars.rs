@@ -3,7 +3,9 @@
 //! while it had unsaved changes (keep mine or use the outside version). The buttons run
 //! commands (`file.restore_unsaved`, `file.discard_unsaved`, `file.keep_my_version`,
 //! `file.use_outside_version`), and links that can be updated after a rename made outside
-//! NoteCraft (`links.fix_after_rename`, `links.fix_dismiss`); nothing here changes the session itself.
+//! NoteCraft (`links.fix_after_rename`, `links.fix_dismiss`), and a pasted `notecraft://` link
+//! that can become a page link (`links.convert_pasted_url`, `links.keep_pasted_url`); nothing here
+//! changes the session itself.
 
 use egui::{Align, Layout, Rect, RichText, Ui};
 use notecraft_engine::cmd::{ids, CommandId, Value};
@@ -30,6 +32,9 @@ pub enum Bar {
     /// A page was renamed outside NoteCraft and this many links to it can be updated
     /// (`links.fix_after_rename`).
     LinkRename(usize),
+    /// A link to a page of this notebook was pasted as a `notecraft://` URL; it can become a
+    /// page link (`links.convert_pasted_url`).
+    PastedUrl,
 }
 
 /// The bars to show now, top to bottom: the global recovery question first, then the shown
@@ -51,6 +56,9 @@ pub fn all(session: &Session) -> Vec<Bar> {
     }
     if let Some(offer) = session.link_fix_offer() {
         bars.push(Bar::LinkRename(offer.links));
+    }
+    if session.url_paste_offer().is_some() {
+        bars.push(Bar::PastedUrl);
     }
     bars
 }
@@ -79,6 +87,9 @@ pub fn message(bar: Bar) -> String {
         Bar::CanvasUnreadable => {
             "The ink and layout of this page could not be read, so it is read-only.".to_owned()
         }
+        Bar::PastedUrl => {
+            "This is a link to a page in this notebook. Make it a page link?".to_owned()
+        }
         Bar::LinkRename(1) => {
             "This page was renamed outside NoteCraft. Update 1 link to it?".to_owned()
         }
@@ -94,6 +105,10 @@ fn buttons(bar: Bar) -> Vec<(&'static str, CommandId)> {
         Bar::LinkRename(_) => vec![
             ("Update links", ids::LINKS_FIX_AFTER_RENAME),
             ("Not now", ids::LINKS_FIX_DISMISS),
+        ],
+        Bar::PastedUrl => vec![
+            ("Make page link", ids::LINKS_CONVERT_PASTED_URL),
+            ("Keep as link", ids::LINKS_KEEP_PASTED_URL),
         ],
         Bar::NotUtf8(_) => vec![("Convert to UTF-8", ids::PAGE_CONVERT_ENCODING)],
         Bar::Recovery(_) => vec![
@@ -171,6 +186,7 @@ pub(crate) mod tests {
             Bar::CanvasUnreadable,
             Bar::LinkRename(1),
             Bar::LinkRename(4),
+            Bar::PastedUrl,
             Bar::NotUtf8(PageEncoding::Windows1252),
             Bar::NotUtf8(PageEncoding::Utf16Le),
         ] {

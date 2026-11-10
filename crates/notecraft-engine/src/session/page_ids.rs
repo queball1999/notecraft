@@ -17,7 +17,7 @@ use notecraft_storage::PageKind;
 
 use super::Session;
 
-fn has_id(fm: Option<&Frontmatter>) -> bool {
+pub(super) fn has_id(fm: Option<&Frontmatter>) -> bool {
     fm.and_then(|fm| fm.notecraft("id"))
         .is_some_and(|id| !id.trim().is_empty())
 }
@@ -26,7 +26,12 @@ fn has_id(fm: Option<&Frontmatter>) -> bool {
 /// RFC 3339 time), and `notecraft.id` from `id`. With `bump`, an existing `modified` that
 /// differs from `when` is rewritten too. When the frontmatter cannot be edited (over the size
 /// cap, or `notecraft:` is a flow map), `text` comes back unchanged.
-fn text_with_stamps(text: &str, when: Option<&str>, id: Option<&str>, bump: bool) -> String {
+pub(super) fn text_with_stamps(
+    text: &str,
+    when: Option<&str>,
+    id: Option<&str>,
+    bump: bool,
+) -> String {
     let fm = parse_frontmatter(text);
     if fm.as_ref().is_some_and(|fm| fm.oversize) {
         return text.to_owned();

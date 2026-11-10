@@ -9,7 +9,7 @@ use super::theme::{invalid, string_arg};
 use super::{ids, CommandError, CommandId, CommandOutput, Map, Value};
 use crate::search::SearchScope;
 use crate::session::{Session, TextCursor};
-use crate::tag_summary::SummaryGroup;
+use crate::tag_summary::{SummaryGroup, SummaryLink};
 
 /// The title of a summary page, as in OneNote.
 const PAGE_TITLE: &str = "Tags Summary";
@@ -314,16 +314,31 @@ pub(super) fn create_page(
         });
     };
     let current = session.selection().notebook.clone();
+    // Items from other notebooks link by URL. A page without an id gets one first, through
+    // the normal save (docs/markdown.md section 3.1).
+    let mut urls: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+    for item in summary.groups.iter().flat_map(|group| group.items.iter()) {
+        let foreign = current.as_deref() != Some(item.notebook_id.as_str());
+        if !foreign
+            || urls.contains_key(&item.page_id)
+            || urls.len() >= crate::tag_summary::MAX_URL_LINKED_PAGES
+        {
+            continue;
+        }
+        if let Ok((url, _)) = session.page_link_url(&item.page_id) {
+            urls.insert(item.page_id.clone(), url);
+        }
+    }
     let pages = session.link_pages();
     let index = session.link_index();
     let page = session
         .create_page_with(&section, Some(PAGE_TITLE), &|path| {
-            let link = |item: &crate::tag_summary::SummaryItem| -> Option<String> {
+            let link = |item: &crate::tag_summary::SummaryItem| -> Option<SummaryLink> {
                 if current.as_deref() != Some(item.notebook_id.as_str()) {
-                    return None;
+                    return urls.get(&item.page_id).cloned().map(SummaryLink::Url);
                 }
                 let page = pages.iter().find(|p| p.id == item.page_id)?;
-                Some(index.shortest_form(page, path))
+                Some(SummaryLink::Page(index.shortest_form(page, path)))
             };
             crate::tag_summary::summary_page_text(&summary, &link)
         })

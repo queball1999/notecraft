@@ -270,7 +270,7 @@ struct Style {
 fn runs_of<'a>(node: &'a AstNode<'a>) -> Vec<Run> {
     let mut runs = Vec::new();
     inline_children(node, &Style::default(), 0, &mut runs);
-    crate::links::split_runs(merge(runs))
+    crate::links::split_urls(crate::links::split_runs(merge(runs)))
 }
 
 fn push(runs: &mut Vec<Run>, text: &str, style: &Style, code: bool) {

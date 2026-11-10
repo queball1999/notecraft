@@ -19,11 +19,16 @@ mod rename_links;
 mod save;
 mod saving;
 mod spell;
+mod url_links;
+mod windows;
 pub use encoding::Utf8Outcome;
 pub use rename_links::{LinkFixOffer, LinkUpdateReport};
 pub use save::{ConvertOutcome, CONVERT_WARNING};
 pub use saving::{ReadPurpose, ReadRequest, RecoveryItem, SaveOutcome, SaveState};
 pub use spell::SpellHit;
+pub(crate) use url_links::body_start;
+pub use url_links::UrlPasteOffer;
+pub use windows::{ExtraWindow, MAX_EXTRA_WINDOWS, MAX_HISTORY};
 
 mod attach;
 mod export;
@@ -175,11 +180,31 @@ pub struct Session {
     pub(crate) history: History,
     /// Saving, recovery, and outside-edit state (`saving.rs`).
     saving: saving::SavingState,
+    /// The windows besides the main one, and the Back and Forward history (`windows.rs`).
+    window_state: windows::WindowState,
+    /// A pasted `notecraft://` link offered as a page link (`url_links.rs`).
+    url_paste: Option<UrlPasteOffer>,
+    /// The Quick Access Toolbar commands (`quick_access.rs`).
+    quick_access: crate::quick_access::QuickAccess,
 }
 
 impl Session {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The Quick Access Toolbar commands.
+    pub fn quick_access(&self) -> &crate::quick_access::QuickAccess {
+        &self.quick_access
+    }
+
+    pub(crate) fn quick_access_mut(&mut self) -> &mut crate::quick_access::QuickAccess {
+        &mut self.quick_access
+    }
+
+    /// Restore the toolbar from the app settings; `None` (nothing saved) gives the defaults.
+    pub fn set_quick_access(&mut self, saved: Option<Vec<String>>) {
+        self.quick_access = crate::quick_access::QuickAccess::from_saved(saved);
     }
 
     /// Use `clock` for the time Insert > Date and Time read. The default is UTC; the desktop

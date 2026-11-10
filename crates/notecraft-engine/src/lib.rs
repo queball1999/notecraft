@@ -22,6 +22,7 @@ pub mod links;
 pub mod mock;
 pub mod open;
 pub mod panes;
+pub mod quick_access;
 pub mod recent;
 pub mod replay;
 pub mod search;
@@ -44,16 +45,19 @@ pub use ink::{
 pub use notecraft_core::InkTexture;
 pub use notecraft_storage::{PageEncoding, RecoveryEntry, NOT_UTF8_NOTICE};
 pub use panes::{Pane, RecycleState, TemplatesState, VersionsState};
+pub use quick_access::QuickAccess;
 pub use search::{
     AttachmentInfo, HitKind, SearchContext, SearchHit, SearchResults, SearchRoot, SearchScope,
     SearchSort, SearchState,
 };
 pub use session::{
-    AttachKind, Attached, ConvertOutcome, InsertError, LinkFixOffer, LinkUpdateReport, PageNotice,
-    PageSource, ReadPurpose, ReadRequest, RecoveryItem, Restored, SaveOutcome, SaveState,
-    Selection, Session, SpellHit, TextCursor, Utf8Outcome,
+    AttachKind, Attached, ConvertOutcome, ExtraWindow, InsertError, LinkFixOffer, LinkUpdateReport,
+    PageNotice, PageSource, ReadPurpose, ReadRequest, RecoveryItem, Restored, SaveOutcome,
+    SaveState, Selection, Session, SpellHit, TextCursor, UrlPasteOffer, Utf8Outcome,
 };
-pub use tag_summary::{ItemGroup, SummaryGroup, SummaryItem, TagSummary, TagSummaryState};
+pub use tag_summary::{
+    ItemGroup, SummaryGroup, SummaryItem, SummaryLink, TagSummary, TagSummaryState,
+};
 pub use view::PageStyle;
 
 /// Layer number, read by `cargo xtask layers`.

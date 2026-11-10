@@ -665,7 +665,13 @@ fn paste_with(
     let Some(edit) = text::insert(ctx.cursor.anchor, ctx.cursor.head, &inserted) else {
         return Ok(applied(false));
     };
-    Ok(applied(ctx.apply(session, edit, false)))
+    let (page, at) = (ctx.page.clone(), edit.at);
+    let done = ctx.apply(session, edit, false);
+    if done {
+        // A pasted link to a page of this notebook can become a page link.
+        super::url::after_paste(session, &page, at, &inserted);
+    }
+    Ok(applied(done))
 }
 
 /// `edit.paste { text? }`: paste markdown or plain text at the caret.

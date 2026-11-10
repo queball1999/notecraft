@@ -326,6 +326,58 @@ fn the_summary_page_lists_the_items_and_is_one_undo_step() {
 }
 
 #[test]
+fn items_from_other_notebooks_link_by_url_and_the_link_opens_the_page() {
+    let (dir, mut session) = session();
+    select(&mut session, "Grp/Alpha/Tasks.md");
+    run(&mut session, "tag.find", json!({ "scope": "all" }));
+    let two_id = session
+        .notebooks()
+        .iter()
+        .find(|nb| nb.name == "Two")
+        .map(|nb| nb.id.clone())
+        .expect("notebook Two");
+    let gear_file = dir.path().join("Two/Camp/Gear.md");
+    assert!(!std::fs::read_to_string(&gear_file)
+        .expect("gear")
+        .contains("notecraft:"));
+    let made = run(&mut session, "tag.summary.create_page", json!({}));
+    assert_eq!(made["created"], true);
+    let text = std::fs::read_to_string(dir.path().join("One/Grp/Alpha/Tags Summary.md"))
+        .expect("summary file");
+    // The same notebook keeps page links; the other notebook gets a URL link.
+    assert!(text.contains("- #idea new logo [[Tasks]]\n"), "{text}");
+    let line = text
+        .lines()
+        .find(|l| l.contains("buy stove"))
+        .expect("stove line");
+    let start = line.find("](notecraft://").expect("a url link");
+    assert!(line.contains("[Gear]("), "{line}");
+    assert!(line.ends_with(')'), "{line}");
+    let url_text = &line[start + 2..line.len() - 1];
+    let url = notecraft_markdown::NoteCraftUrl::parse(url_text).expect("a valid url");
+    assert_eq!(url.notebook, two_id);
+    // The page got the id the link names, through the normal save.
+    let gear = std::fs::read_to_string(&gear_file).expect("gear");
+    let page_id = url.page.clone().expect("page id");
+    assert!(gear.contains(&format!("id: {page_id}")), "{gear}");
+    assert!(gear.ends_with("- [ ] buy stove\n"), "{gear}");
+    // The URL opens that page.
+    let out = run(&mut session, "link.open_url", json!({ "url": url_text }));
+    assert_eq!(out["opened_notebook"], false);
+    assert!(session
+        .selection()
+        .page
+        .as_deref()
+        .expect("page")
+        .ends_with("Camp/Gear.md"));
+    // The summary text reads back as the same tags (the link text is not a tag).
+    let rows = crate::tags_index::rows_for_text(&text);
+    assert!(rows
+        .iter()
+        .any(|r| r.tag == "todo" && r.text.contains("buy stove")));
+}
+
+#[test]
 fn nothing_shown_makes_no_page_and_search_closes_the_pane() {
     let (_dir, mut session) = session();
     select(&mut session, "Grp/Alpha/Tasks.md");

@@ -64,10 +64,21 @@ mod text;
 #[cfg(test)]
 mod text_tests;
 mod theme;
+mod url;
+#[cfg(test)]
+mod url_tests;
+mod window;
+#[cfg(test)]
+mod window_tests;
 
 use std::fmt;
 
 pub use registry::{is_valid_id, RegisterError, Registry};
+
+/// Whether a built-in command has this id (Coming Soon ones included).
+pub fn is_known_command(id: &str) -> bool {
+    builtin::SPECS.iter().any(|spec| spec.id.as_str() == id)
+}
 pub use serde_json::{Map, Value};
 pub use table::{DEFAULT_SIZE as DEFAULT_TABLE_SIZE, MAX_INSERT_ROWS as MAX_INSERT_TABLE_ROWS};
 

@@ -1,6 +1,6 @@
 //! NoteCraft desktop app: opens the main window on wgpu and hosts the egui front end.
 //!
-//! Usage: `notecraft [--version] [--help] [--control <port>] [<notebook folder or page file>]`
+//! Usage: `notecraft [--version] [--help] [--control <port>] [<notebook folder, page file, or notecraft:// link>]`
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -144,6 +144,8 @@ impl eframe::App for App {
         self.store.update(|p| p.links.observe(update_links));
         let spelling = self.shell.session().spelling_enabled();
         self.store.update(|p| p.spelling.observe(spelling));
+        let quick_access = self.shell.quick_access().to_vec();
+        self.store.update(|p| p.quick_access.observe(&quick_access));
         self.save_user_dictionary();
 
         // Remember the window geometry; update() only marks the store dirty on a real change.
@@ -227,7 +229,7 @@ fn open_settings() -> SettingsStore<Prefs> {
 }
 
 fn main() -> eframe::Result<()> {
-    let (open, control_port) = match args::parse(std::env::args_os().skip(1)) {
+    let (open, url, control_port) = match args::parse(std::env::args_os().skip(1)) {
         Ok(args::Cli::Version) => {
             // A closed stdout is not an error worth crashing over.
             let _ = writeln!(std::io::stdout(), "{}", version_line());
@@ -237,7 +239,7 @@ fn main() -> eframe::Result<()> {
             let _ = write!(std::io::stdout(), "{}", args::USAGE);
             return Ok(());
         }
-        Ok(args::Cli::Launch { open, control }) => (open, control),
+        Ok(args::Cli::Launch { open, url, control }) => (open, url, control),
         Err(e) => {
             let _ = writeln!(std::io::stderr(), "notecraft: {e}\n");
             let _ = write!(std::io::stderr(), "{}", args::USAGE);
@@ -286,6 +288,7 @@ fn main() -> eframe::Result<()> {
     let ink_to_shape = store.get().draw.ink_to_shape;
     let snap = store.get().snap.clone();
     let spelling = store.get().spelling.enabled;
+    let quick_access = store.get().quick_access.commands.clone();
     let user_dictionary = store.dir().map(|dir| dir.join(USER_DICTIONARY));
     let user_words = user_dictionary
         .as_deref()
@@ -341,6 +344,7 @@ fn main() -> eframe::Result<()> {
                     cc.egui_ctx.clone(),
                 )))
                 .with_about(about)
+                .with_window_app_id(APP_ID)
                 .with_io(io);
             shell.set_theme(theme.preset(), theme.mode());
             shell.set_ribbon(ribbon.0, ribbon.1);
@@ -356,6 +360,7 @@ fn main() -> eframe::Result<()> {
             shell.set_ink_to_shape(ink_to_shape);
             shell.set_snap(snap.grid, snap.guides);
             shell.set_spelling(spelling, &user_words);
+            shell.set_quick_access(quick_access);
             shell.set_clock(clock::local());
             // A path on the command line wins; if it cannot open (the shell toasts why), or
             // none was given, reopen what was open last. With nothing recent, the start page
@@ -363,6 +368,11 @@ fn main() -> eframe::Result<()> {
             let opened = open.as_deref().is_some_and(|path| shell.open_path(path));
             if !opened {
                 shell.reopen_last();
+            }
+            // A notecraft:// link from the command line (the operating system passes one when
+            // a link is clicked) opens its page over whatever opened.
+            if let Some(url) = &url {
+                shell.open_url(url);
             }
             // What's New opens on the first launch of each version, over whatever opened
             // (a path on the command line included, as in Office). Never with the test
