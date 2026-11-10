@@ -63,6 +63,8 @@ mod tag_summary_tests;
 mod templates_pane;
 pub mod themes;
 pub mod toast;
+#[cfg(test)]
+mod touch_tests;
 mod whats_new;
 #[cfg(test)]
 mod window_tests;
