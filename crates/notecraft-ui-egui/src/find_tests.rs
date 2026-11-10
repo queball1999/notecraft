@@ -6,7 +6,7 @@
 use egui_kittest::kittest::Queryable;
 use notecraft_engine::mock::WELCOME_ID;
 
-use crate::find_bar::LABEL;
+use crate::find_bar::label;
 use crate::AppShell;
 
 const WINDOW: egui::Vec2 = egui::vec2(1280.0, 800.0);
@@ -46,7 +46,7 @@ const PAGE: &str = "Apple pie\n\nan APPLE a day\n\nApples again\n";
 #[test]
 fn ctrl_f_opens_the_bar_and_takes_the_keyboard() {
     let mut harness = harness(PAGE);
-    assert!(harness.query_by_label(LABEL).is_none());
+    assert!(harness.query_by_label(&label()).is_none());
     open_find(&mut harness);
     assert!(harness.state().session().find().open);
     // Typing goes straight into the box.
@@ -117,7 +117,7 @@ fn escape_and_close_hide_the_bar() {
     harness.key_press(egui::Key::Escape);
     harness.run();
     assert!(!harness.state().session().find().open);
-    assert!(harness.query_by_label(LABEL).is_none());
+    assert!(harness.query_by_label(&label()).is_none());
 
     open_find(&mut harness);
     // The last query is still there, selected.

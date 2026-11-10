@@ -1,6 +1,7 @@
 //! The page title area at the top left of the page: the title, the line under it, and the
 //! date and time the page was created. Sizes are in page units and scale with the zoom.
 
+use crate::i18n::tr;
 use egui::{Align2, FontId, Painter, Stroke};
 use notecraft_core::Vec2;
 
@@ -50,7 +51,9 @@ pub(super) struct TitleEdit {
 }
 
 /// The accessible name of the title, which UI tests look up.
-pub const TITLE_LABEL: &str = "Title of this page";
+pub fn title_label() -> String {
+    tr("canvas-page-title")
+}
 
 /// The title row on screen, as wide as the line under it (at least [`MIN_LINE`]).
 fn title_rect(painter: &Painter, map: PageToScreen, title: &str) -> egui::Rect {
@@ -86,8 +89,9 @@ pub(super) fn show(
         let rect = title_rect(ui.painter(), map, title);
         let response = ui.interact(rect, ui.id().with("page-title"), egui::Sense::click());
         // Not a text field until clicked: a button that starts the edit.
-        response
-            .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, TITLE_LABEL));
+        response.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, title_label())
+        });
         if response.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
         }
@@ -112,7 +116,7 @@ pub(super) fn show(
         .desired_width(rect.width());
     let response = ui.put(rect, field);
     response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, TITLE_LABEL));
+        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, title_label()));
     if !editing.focused {
         response.request_focus();
         editing.focused = true;

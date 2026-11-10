@@ -7,6 +7,7 @@
 //! to the previous one, Ctrl+F selects the query again, and Esc closes the bar. (With the
 //! focus elsewhere, F3 and Shift+F3 are ordinary shortcuts.)
 
+use crate::i18n::{tr, tr_args};
 use egui::{Align, Key, Layout, Modifiers, Rect, RichText, Ui};
 use notecraft_engine::cmd::{ids, CommandId, Map, Value};
 use notecraft_engine::Session;
@@ -18,7 +19,10 @@ use crate::themes::ThemeTokens;
 pub const HEIGHT: f32 = 36.0;
 
 /// The accessible name of the query box, which UI tests look up.
-pub const LABEL: &str = "Find on page";
+/// The accessible name of the find box.
+pub fn label() -> String {
+    tr("find-label")
+}
 
 fn field_id() -> egui::Id {
     egui::Id::new("notecraft.find.query")
@@ -64,8 +68,11 @@ fn match_count(ui: &Ui, session: &Session) -> usize {
 pub fn count_text(query_empty: bool, count: usize, current: Option<usize>) -> String {
     match (query_empty, current) {
         (true, _) => String::new(),
-        (false, Some(i)) => format!("{} of {count}", i + 1),
-        (false, None) => "No matches".to_owned(),
+        (false, Some(i)) => tr_args(
+            "find-match-of",
+            &[("index", (i + 1).into()), ("count", count.into())],
+        ),
+        (false, None) => tr("find-no-matches"),
     }
 }
 
@@ -98,7 +105,7 @@ pub fn show(
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
             ui.add_space(10.0);
-            ui.label(RichText::new("Find").size(13.0).color(tokens.text));
+            ui.label(RichText::new(tr("find-find")).size(13.0).color(tokens.text));
             // Keys are taken before the box sees them: it would give up the keyboard on Enter,
             // and egui drops the focus on Esc before this runs, so the box counts as focused
             // if it was in the last frame.
@@ -108,11 +115,12 @@ pub fn show(
             }
             let field = egui::TextEdit::singleline(&mut text)
                 .id(id)
-                .hint_text("Search this page")
+                .hint_text(tr("find-search-this-page"))
                 .desired_width(260.0);
             let response = ui.add(field);
-            response
-                .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, LABEL));
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, label())
+            });
             // The command came with a request for the keyboard: take it and select the query.
             let wanted = ui.data(|d| d.get_temp::<u64>(id.with("focus")));
             if wanted != Some(state.focus) {
@@ -135,17 +143,17 @@ pub fn show(
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(10.0);
                 // Right to left, so the last entry draws leftmost.
-                if ui.button("Close").clicked() {
+                if ui.button(tr("dialog-close")).clicked() {
                     push(out, ids::EDIT_FIND_CLOSE, Value::Null);
                 }
                 if ui
-                    .add_enabled(count > 0, egui::Button::new("Next"))
+                    .add_enabled(count > 0, egui::Button::new(tr("find-next")))
                     .clicked()
                 {
                     push(out, ids::EDIT_FIND_NEXT, Value::Null);
                 }
                 if ui
-                    .add_enabled(count > 0, egui::Button::new("Previous"))
+                    .add_enabled(count > 0, egui::Button::new(tr("find-previous")))
                     .clicked()
                 {
                     push(out, ids::EDIT_FIND_PREVIOUS, Value::Null);

@@ -2,6 +2,7 @@
 //! says so and offers to remove the entry from the Recent list (`file.recent.remove`); the
 //! app never shows sample notebooks in its place. Esc or Keep closes it.
 
+use crate::i18n::{tr, tr_args};
 use egui::{Context, Id, RichText};
 use notecraft_engine::cmd::{ids, Map, Value};
 use notecraft_engine::recent::{RecentItem, RecentKind};
@@ -10,7 +11,10 @@ use crate::ribbon::Clicked;
 use crate::themes::ThemeTokens;
 
 /// Title of the dialog window, which is also what a screen reader announces.
-pub const TITLE: &str = "Not Found";
+/// The window title.
+pub fn title() -> String {
+    tr("missing-item-title")
+}
 
 const WIDTH: f32 = 440.0;
 
@@ -31,14 +35,11 @@ impl MissingItem {
 
     /// The sentence the dialog shows for `item`.
     pub(crate) fn message(item: &RecentItem) -> String {
-        let what = match item.kind {
-            RecentKind::Notebook => "notebook folder",
-            RecentKind::Page => "page file",
+        let id = match item.kind {
+            RecentKind::Notebook => "missing-item-notebook",
+            RecentKind::Page => "missing-item-page",
         };
-        format!(
-            "The {what} \"{}\" was not found. It may have been moved, renamed, or deleted.",
-            item.name()
-        )
+        tr_args(id, &[("name", item.name().into())])
     }
 
     /// Draw the dialog if it is open. Remove from Recent pushes `file.recent.remove` onto `out`.
@@ -49,7 +50,7 @@ impl MissingItem {
         let mut open = true;
         let mut close = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         let focus = std::mem::take(&mut self.focus_pending);
-        egui::Window::new(TITLE)
+        egui::Window::new(title())
             .id(Id::new("missing_item_dialog"))
             .collapsible(false)
             .resizable(false)
@@ -65,14 +66,19 @@ impl MissingItem {
                 );
                 ui.add_space(10.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let keep = ui.add(egui::Button::new("Keep").min_size(egui::vec2(88.0, 28.0)));
+                    let keep = ui.add(
+                        egui::Button::new(tr("missing-item-keep")).min_size(egui::vec2(88.0, 28.0)),
+                    );
                     if keep.clicked() {
                         close = true;
                     }
                     let remove = ui.add(
-                        egui::Button::new(RichText::new("Remove from Recent").color(t.accent_text))
-                            .fill(t.accent)
-                            .min_size(egui::vec2(88.0, 28.0)),
+                        egui::Button::new(
+                            RichText::new(tr("missing-item-remove-from-recent"))
+                                .color(t.accent_text),
+                        )
+                        .fill(t.accent)
+                        .min_size(egui::vec2(88.0, 28.0)),
                     );
                     if focus {
                         remove.request_focus();

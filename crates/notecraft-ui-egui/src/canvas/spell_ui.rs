@@ -6,6 +6,7 @@
 //! left out through each piece's skip ranges); the raw markdown under the caret is checked from
 //! its source with the markdown scanner. The word being typed at the caret is not flagged.
 
+use crate::i18n::tr;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -272,18 +273,21 @@ pub(super) fn interact(
                         }
                     }
                     _ => {
-                        ui.add_enabled(false, egui::Label::new("(No spelling suggestions)"));
+                        ui.add_enabled(
+                            false,
+                            egui::Label::new(tr("canvas-no-spelling-suggestions")),
+                        );
                     }
                 }
                 ui.separator();
-                if ui.button("Ignore All").clicked() {
+                if ui.button(tr("canvas-ignore-all")).clicked() {
                     clicked.push(command(
                         ids::SPELL_IGNORE,
                         &[("word", Value::from(menu.word.as_str()))],
                     ));
                     close = true;
                 }
-                if ui.button("Add to Dictionary").clicked() {
+                if ui.button(tr("canvas-add-to-dictionary")).clicked() {
                     clicked.push(command(
                         ids::SPELL_ADD,
                         &[("word", Value::from(menu.word.as_str()))],

@@ -13,6 +13,7 @@
 //! the same layout and cut points as the PDF (`notecraft_engine::export::preview_sheets`),
 //! because there is no practical pure-Rust PDF rasterizer to draw the PDF itself.
 
+use crate::i18n::{tr, tr_args};
 use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver};
 
@@ -26,7 +27,10 @@ use notecraft_engine::session::{parse_page_range, PdfScope, PrintDuplex, PrintJo
 use crate::themes::ThemeTokens;
 
 /// Title of the dialog window, which is also what a screen reader announces.
-pub const TITLE: &str = "Print";
+/// The window title.
+pub fn title() -> String {
+    tr("print-title")
+}
 
 /// Most sheets the preview holds.
 const PREVIEW_SHEETS: usize = 32;
@@ -59,7 +63,7 @@ impl PrintHost for NoPrintHost {
 
     fn submit(&self, _job: PrintJob) -> Submission {
         let (send, receive) = channel();
-        let _ = send.send(Err("Printing is not available in this window.".to_owned()));
+        let _ = send.send(Err(tr("print-unavailable")));
         receive
     }
 }
@@ -337,7 +341,7 @@ impl PrintDialog {
         let mut close = !self.state.busy()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         let mut open = true;
-        egui::Window::new(TITLE)
+        egui::Window::new(title())
             .id(Id::new("print_dialog"))
             .collapsible(false)
             .resizable(false)
@@ -369,40 +373,72 @@ impl PrintDialog {
         let busy = self.state.busy();
         ui.add_enabled_ui(!busy, |ui| {
             // Where it goes.
-            ui.label(RichText::new("Print to").strong());
+            ui.label(RichText::new(tr("print-print-to")).strong());
             ui.horizontal(|ui| {
-                ui.radio_value(&mut self.form.destination, Destination::Printer, "Printer");
-                ui.radio_value(&mut self.form.destination, Destination::File, "PDF file");
+                ui.radio_value(
+                    &mut self.form.destination,
+                    Destination::Printer,
+                    tr("print-printer"),
+                );
+                ui.radio_value(
+                    &mut self.form.destination,
+                    Destination::File,
+                    tr("print-pdf-file"),
+                );
             });
         });
         if self.form.destination == Destination::Printer {
+            let (printer, select_printer, refresh, copies) = (
+                tr("print-printer"),
+                tr("print-choose-a-printer"),
+                tr("print-refresh"),
+                tr("print-copies"),
+            );
+            let (printer_default, duplex, one_sided) = (
+                tr("print-printer-default"),
+                tr("print-two-sided"),
+                tr("print-one-sided"),
+            );
+            let (long_edge, short_edge, grayscale) = (
+                tr("print-flip-long-edge"),
+                tr("print-flip-short-edge"),
+                tr("print-black-and-white"),
+            );
             let labels = Labels {
-                printer: "Printer",
-                select_printer: "Choose a printer",
-                refresh: "Refresh",
-                copies: "Copies",
-                printer_default: "Printer default",
-                duplex: "Two-sided",
-                one_sided: "One-sided",
-                long_edge: "Flip on long edge",
-                short_edge: "Flip on short edge",
-                grayscale: "Black and white",
+                printer: &printer,
+                select_printer: &select_printer,
+                refresh: &refresh,
+                copies: &copies,
+                printer_default: &printer_default,
+                duplex: &duplex,
+                one_sided: &one_sided,
+                long_edge: &long_edge,
+                short_edge: &short_edge,
+                grayscale: &grayscale,
             };
             self.state
                 .show(ui, Id::new("print_settings"), &self.discover, &labels);
         }
         ui.add_enabled_ui(!busy, |ui| {
             ui.add_space(6.0);
-            ui.label(RichText::new("Pages").strong());
+            ui.label(RichText::new(tr("print-pages")).strong());
             let has_page = session.current_page().is_some();
             let has_section = session.section_page_count() > 0;
             ui.add_enabled_ui(has_page, |ui| {
-                ui.radio_value(&mut self.form.pages, Pages::Current, "Current page");
+                ui.radio_value(
+                    &mut self.form.pages,
+                    Pages::Current,
+                    tr("print-current-page"),
+                );
             });
             ui.add_enabled_ui(has_section, |ui| {
-                ui.radio_value(&mut self.form.pages, Pages::Section, "Current section");
+                ui.radio_value(
+                    &mut self.form.pages,
+                    Pages::Section,
+                    tr("print-current-section"),
+                );
                 ui.horizontal(|ui| {
-                    ui.radio_value(&mut self.form.pages, Pages::Some, "Pages");
+                    ui.radio_value(&mut self.form.pages, Pages::Some, tr("print-pages"));
                     let edit = ui.add_enabled(
                         self.form.pages == Pages::Some,
                         egui::TextEdit::singleline(&mut self.form.range)
@@ -410,14 +446,18 @@ impl PrintDialog {
                             .desired_width(110.0),
                     );
                     edit.widget_info(|| {
-                        egui::WidgetInfo::labeled(egui::WidgetType::TextEdit, true, "Page range")
+                        egui::WidgetInfo::labeled(
+                            egui::WidgetType::TextEdit,
+                            true,
+                            tr("print-page-range"),
+                        )
                     });
                 });
             });
             ui.add_space(6.0);
-            ui.label(RichText::new("Paper").strong());
+            ui.label(RichText::new(tr("print-paper")).strong());
             ui.horizontal(|ui| {
-                let label = ui.label("Size");
+                let label = ui.label(tr("print-size"));
                 egui::ComboBox::from_id_salt("print_paper")
                     .selected_text(paper_label(self.form.paper))
                     .show_ui(ui, |ui| {
@@ -429,11 +469,11 @@ impl PrintDialog {
                     .labelled_by(label.id);
             });
             ui.horizontal(|ui| {
-                ui.radio_value(&mut self.form.landscape, false, "Portrait");
-                ui.radio_value(&mut self.form.landscape, true, "Landscape");
+                ui.radio_value(&mut self.form.landscape, false, tr("print-portrait"));
+                ui.radio_value(&mut self.form.landscape, true, tr("print-landscape"));
             });
             ui.horizontal(|ui| {
-                let label = ui.label("Scale");
+                let label = ui.label(tr("print-scale"));
                 egui::ComboBox::from_id_salt("print_scale")
                     .selected_text(scale_label(self.form.scale))
                     .show_ui(ui, |ui| {
@@ -453,16 +493,16 @@ impl PrintDialog {
                         egui::WidgetInfo::labeled(
                             egui::WidgetType::DragValue,
                             true,
-                            "Scale percent",
+                            tr("print-scale-percent"),
                         )
                     });
                 }
             });
             ui.add_space(6.0);
-            ui.label(RichText::new("Include").strong());
-            ui.checkbox(&mut self.form.title, "Page title and date");
-            ui.checkbox(&mut self.form.paper_lines, "Rule lines");
-            ui.checkbox(&mut self.form.page_color, "Page color");
+            ui.label(RichText::new(tr("print-include")).strong());
+            ui.checkbox(&mut self.form.title, tr("print-page-title-and-date"));
+            ui.checkbox(&mut self.form.paper_lines, tr("print-rule-lines"));
+            ui.checkbox(&mut self.form.page_color, tr("print-page-color"));
         });
     }
 
@@ -490,13 +530,17 @@ impl PrintDialog {
             if ui
                 .add_enabled(
                     !self.state.busy(),
-                    egui::Button::new("Cancel").min_size(egui::vec2(72.0, 28.0)),
+                    egui::Button::new(tr("dialog-cancel")).min_size(egui::vec2(72.0, 28.0)),
                 )
                 .clicked()
             {
                 *close = true;
             }
-            let label = if to_file { "Save as PDF..." } else { "Print" };
+            let label = if to_file {
+                tr("print-save-as-pdf")
+            } else {
+                tr("print-button")
+            };
             let go = ui.add_enabled(
                 can_send,
                 egui::Button::new(RichText::new(label).color(t.accent_text))
@@ -528,15 +572,18 @@ impl PrintDialog {
             return None;
         }
         Some(match self.state.message.as_ref()? {
-            Feedback::FindingPrinters => "Looking for printers...".to_owned(),
-            Feedback::NoPrinters => {
-                "No printers were found. You can still save a PDF file.".to_owned()
+            Feedback::FindingPrinters => tr("print-finding-printers"),
+            Feedback::NoPrinters => tr("print-no-printers"),
+            Feedback::DiscoveryFailed => tr("print-discovery-failed"),
+            Feedback::Submitting => tr_args(
+                "print-sending-to",
+                &[("printer", self.sending_to.as_str().into())],
+            ),
+            Feedback::Submitted(receipt) => {
+                tr_args("print-sent", &[("receipt", receipt.as_str().into())])
             }
-            Feedback::DiscoveryFailed => "The printer list could not be read.".to_owned(),
-            Feedback::Submitting => format!("Sending to {}...", self.sending_to),
-            Feedback::Submitted(receipt) => format!("Sent: {receipt}"),
-            Feedback::Failed(why) => format!("The job was not sent: {why}"),
-            Feedback::WorkerStopped => "The print job stopped unexpectedly.".to_owned(),
+            Feedback::Failed(why) => tr_args("print-failed", &[("why", why.as_str().into())]),
+            Feedback::WorkerStopped => tr("print-worker-stopped"),
         })
     }
 
@@ -599,14 +646,14 @@ impl PrintDialog {
     }
 
     fn preview_pane(&mut self, ui: &mut egui::Ui, t: &ThemeTokens) {
-        ui.label(RichText::new("Preview").strong());
+        ui.label(RichText::new(tr("print-preview")).strong());
         if let Some(problem) = &self.preview.problem {
             ui.label(RichText::new(problem).color(t.text_muted));
             return;
         }
         let count = self.preview.sheets.len();
         let Some(sheet) = self.preview.sheets.get(self.preview.index) else {
-            ui.label(RichText::new("Nothing to preview.").color(t.text_muted));
+            ui.label(RichText::new(tr("print-nothing-to-preview")).color(t.text_muted));
             return;
         };
         let scale = PREVIEW_WIDTH / sheet.width_pt.max(1.0);
@@ -616,21 +663,33 @@ impl PrintDialog {
             egui::WidgetInfo::labeled(
                 egui::WidgetType::Image,
                 true,
-                format!("Preview of sheet {} of {}", sheet.number, sheet.total),
+                tr_args(
+                    "print-preview-of-sheet",
+                    &[
+                        ("number", sheet.number.into()),
+                        ("total", sheet.total.into()),
+                    ],
+                ),
             )
         });
         draw_sheet(&ui.painter_at(rect), rect, sheet, scale, t);
         ui.horizontal(|ui| {
             let index = &mut self.preview.index;
             if ui
-                .add_enabled(*index > 0, egui::Button::new("Previous"))
+                .add_enabled(*index > 0, egui::Button::new(tr("print-previous")))
                 .clicked()
             {
                 *index = index.saturating_sub(1);
             }
-            ui.label(format!("Sheet {} of {}", *index + 1, sheet.total));
+            ui.label(tr_args(
+                "print-sheet-of",
+                &[
+                    ("number", (*index + 1).into()),
+                    ("total", sheet.total.into()),
+                ],
+            ));
             if ui
-                .add_enabled(*index + 1 < count, egui::Button::new("Next"))
+                .add_enabled(*index + 1 < count, egui::Button::new(tr("print-next")))
                 .clicked()
             {
                 *index += 1;
@@ -638,46 +697,47 @@ impl PrintDialog {
         });
         let pages = self.preview.pages;
         ui.label(
-            RichText::new(format!(
-                "{pages} {} to print",
-                if pages == 1 { "page" } else { "pages" }
-            ))
-            .color(t.text_muted)
-            .size(12.0),
+            RichText::new(tr_args("print-pages-to-print", &[("pages", pages.into())]))
+                .color(t.text_muted)
+                .size(12.0),
         );
         if self.preview.partial {
             ui.label(
-                RichText::new(format!(
-                    "The preview shows the first {PREVIEW_PAGES} pages. All of them print."
+                RichText::new(tr_args(
+                    "print-preview-first-pages",
+                    &[("count", PREVIEW_PAGES.into())],
                 ))
                 .color(t.text_muted)
                 .size(12.0),
             );
         } else if count >= PREVIEW_SHEETS && sheet.total > count {
             ui.label(
-                RichText::new(format!("The preview shows the first {count} sheets."))
-                    .color(t.text_muted)
-                    .size(12.0),
+                RichText::new(tr_args(
+                    "print-preview-first-sheets",
+                    &[("count", count.into())],
+                ))
+                .color(t.text_muted)
+                .size(12.0),
             );
         }
     }
 }
 
-fn paper_label(size: PaperSize) -> &'static str {
+fn paper_label(size: PaperSize) -> String {
     match size {
-        PaperSize::Auto => "Same as the page",
-        PaperSize::Letter => "Letter",
-        PaperSize::Legal => "Legal",
-        PaperSize::A4 => "A4",
-        PaperSize::A5 => "A5",
+        PaperSize::Auto => tr("print-paper-same-as-page"),
+        PaperSize::Letter => "Letter".to_owned(),
+        PaperSize::Legal => "Legal".to_owned(),
+        PaperSize::A4 => "A4".to_owned(),
+        PaperSize::A5 => "A5".to_owned(),
     }
 }
 
-fn scale_label(scale: Scale) -> &'static str {
+fn scale_label(scale: Scale) -> String {
     match scale {
-        Scale::Fit => "Fit to page width",
-        Scale::Actual => "Actual size (100%)",
-        Scale::Percent => "Custom",
+        Scale::Fit => tr("print-scale-fit"),
+        Scale::Actual => tr("print-scale-actual"),
+        Scale::Percent => tr("print-scale-custom"),
     }
 }
 

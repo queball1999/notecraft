@@ -54,11 +54,20 @@ fn named(response: egui::Response, name: String) -> egui::Response {
 /// `1.2 KB`, `340 bytes`: a size for a list.
 fn size_text(bytes: u64) -> String {
     if bytes < 1024 {
-        format!("{bytes} bytes")
+        tr_args("history-size-bytes", &[("bytes", bytes.into())])
     } else if bytes < 1024 * 1024 {
-        format!("{:.1} KB", bytes as f64 / 1024.0)
+        tr_args(
+            "history-size-kb",
+            &[("size", format!("{:.1}", bytes as f64 / 1024.0).into())],
+        )
     } else {
-        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+        tr_args(
+            "history-size-mb",
+            &[(
+                "size",
+                format!("{:.1}", bytes as f64 / (1024.0 * 1024.0)).into(),
+            )],
+        )
     }
 }
 

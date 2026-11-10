@@ -3,6 +3,7 @@
 //! command dispatch and toasts; PR 0.3 installs the theme; PR 0.5 adds the ribbon; PR 0.6 adds
 //! the notebook pane, section tabs, and page list on mock notebooks; PR 0.7 adds the canvas.
 
+use crate::i18n::{tr, tr_args};
 use notecraft_engine::cmd::{ids, CommandError, CommandId, CommandOutput, Map, Registry, Value};
 use notecraft_engine::recent::{RecentItem, RecentKind};
 use notecraft_engine::view::{RibbonLayout, RibbonShow};
@@ -28,18 +29,25 @@ pub const SIDE_WIDTH: f32 = 220.0;
 
 /// Labels of the main regions with mock notebooks open, in drawing order. UI tests look them
 /// up by name.
-pub const REGIONS: [&str; 4] = ["Zoom 100%", "Notebooks", "Add Page", "Canvas"];
+pub fn regions() -> [String; 4] {
+    [
+        tr("region-zoom"),
+        tr("region-notebooks"),
+        tr("region-add-page"),
+        tr("region-canvas"),
+    ]
+}
 
 /// The panel resize handles: their egui ids and accessible names.
 const SPLITTERS: [(&str, &str); 2] = [
-    ("notebooks", "Notebook pane width"),
-    ("pages", "Page list width"),
+    ("notebooks", "splitter-notebooks"),
+    ("pages", "splitter-pages"),
 ];
 
 /// The toast for a page that could not be saved. The status bar shows it again for as long as
 /// the page stays unsaved.
 fn save_failed_text(reason: &str) -> String {
-    format!("Cannot save this page: {reason}. Your changes are kept, and NoteCraft will try again.")
+    tr_args("toast-save-failed", &[("reason", reason.into())])
 }
 
 /// What to tell the user at quit when `kept` pages could not be saved (they are in the
@@ -47,13 +55,7 @@ fn save_failed_text(reason: &str) -> String {
 fn quit_notice(kept: usize) -> Option<String> {
     match kept {
         0 => None,
-        1 => Some(
-            "1 page could not be saved. It is kept for recovery the next time NoteCraft starts."
-                .to_owned(),
-        ),
-        n => Some(format!(
-            "{n} pages could not be saved. They are kept for recovery the next time NoteCraft starts."
-        )),
+        n => Some(tr_args("toast-quit-kept", &[("count", n.into())])),
     }
 }
 
@@ -66,7 +68,7 @@ fn finish_splitters(ui: &egui::Ui, tokens: &ThemeTokens) {
         let id = egui::Id::new(panel).with("__resize");
         ctx.accesskit_node_builder(id, |node| {
             node.set_role(egui::accesskit::Role::Splitter);
-            node.set_label(name);
+            node.set_label(tr(name));
         });
         if ctx.memory(|memory| memory.has_focus(id)) {
             if let Some(handle) = ctx.read_response(id) {
@@ -92,12 +94,10 @@ fn export_done_text(value: &Value) -> String {
         .get("path")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let what = if pages == 1 {
-        "1 page".to_owned()
-    } else {
-        format!("{pages} pages")
-    };
-    format!("Saved {what} as a PDF: {path}")
+    tr_args(
+        "toast-export-pdf-done",
+        &[("pages", pages.into()), ("path", path.into())],
+    )
 }
 
 /// The toast after `file.export_html`: pages saved, where, and what the size limit cost.
@@ -107,28 +107,22 @@ fn export_html_done_text(value: &Value) -> String {
         .get("path")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let what = if pages == 1 {
-        "1 page".to_owned()
-    } else {
-        format!("{pages} pages")
-    };
-    let mut text = format!("Saved {what} as an HTML file: {path}");
     let limit_mb = value.get("max_bytes").and_then(Value::as_u64).unwrap_or(0) / (1024 * 1024);
-    if value.get("truncated").and_then(Value::as_bool) == Some(true) {
-        text.push_str(&format!(
-            ". The file reached its {limit_mb} MB limit, so the last pages are not in it."
-        ));
-    }
+    let truncated = value.get("truncated").and_then(Value::as_bool) == Some(true);
     let left_out = value
         .get("pictures_left_out")
         .and_then(Value::as_u64)
         .unwrap_or(0);
-    if left_out > 0 {
-        text.push_str(&format!(
-            ". {left_out} picture(s) were left out to stay under {limit_mb} MB."
-        ));
-    }
-    text
+    tr_args(
+        "toast-export-html-done",
+        &[
+            ("pages", pages.into()),
+            ("path", path.into()),
+            ("limit_mb", limit_mb.into()),
+            ("truncated", (if truncated { "yes" } else { "no" }).into()),
+            ("left_out", left_out.into()),
+        ],
+    )
 }
 
 /// The toast after `file.export_zip`.
@@ -142,11 +136,14 @@ fn export_zip_done_text(value: &Value) -> String {
         .get("skipped")
         .and_then(Value::as_array)
         .map_or(0, Vec::len);
-    let mut text = format!("Saved the notebook ({files} files) as a zip: {path}");
-    if skipped > 0 {
-        text.push_str(&format!(". {skipped} item(s) could not be added."));
-    }
-    text
+    tr_args(
+        "toast-export-zip-done",
+        &[
+            ("files", files.into()),
+            ("path", path.into()),
+            ("skipped", skipped.into()),
+        ],
+    )
 }
 
 /// Most files taken from one drop.
@@ -505,9 +502,9 @@ impl AppShell {
         let full = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
         let Some(text) = full.to_str() else {
             tracing::warn!(path = %full.display(), "launch path is not valid UTF-8");
-            self.toasts.push(format!(
-                "Cannot open {}: the path is not valid text.",
-                full.display()
+            self.toasts.push(tr_args(
+                "toast-open-path-invalid",
+                &[("path", full.display().to_string().into())],
             ));
             return false;
         };
@@ -517,9 +514,9 @@ impl AppShell {
             ids::FILE_OPEN
         } else {
             tracing::warn!(path = %full.display(), "launch path does not exist");
-            self.toasts.push(format!(
-                "Cannot open {}: it does not exist.",
-                full.display()
+            self.toasts.push(tr_args(
+                "toast-open-path-missing",
+                &[("path", full.display().to_string().into())],
             ));
             return false;
         };
@@ -710,7 +707,7 @@ impl AppShell {
             if let Ok(output) = &result {
                 let path = output.value.get("path").and_then(Value::as_str);
                 if !path.is_some_and(|p| self.picker.open_in_default_app(p)) {
-                    self.toasts.push("The file could not be opened.");
+                    self.toasts.push(tr("toast-file-not-opened"));
                 }
             }
         }
@@ -739,11 +736,11 @@ impl AppShell {
             } else if id == ids::PAGE_COPY_LINK.as_str() {
                 if let Some(url) = output.value.get("url").and_then(Value::as_str) {
                     self.pending_copy = Some(url.to_owned());
-                    self.toasts.push("Copied a link to the page.");
+                    self.toasts.push(tr("toast-copied-link"));
                 }
             } else if id == ids::FILE_COPY_ABOUT_INFO.as_str() {
                 self.pending_copy = Some(self.about.plain_text());
-                self.toasts.push("Copied the version and build details.");
+                self.toasts.push(tr("toast-copied-about"));
             }
         }
         Some(result)
@@ -763,13 +760,10 @@ impl AppShell {
                 .get("path")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            let what = if sheets == 1 {
-                "1 sheet".to_owned()
-            } else {
-                format!("{sheets} sheets")
-            };
-            self.toasts
-                .push(format!("Printed {what} to a PDF file: {path}"));
+            self.toasts.push(tr_args(
+                "toast-printed-to-pdf",
+                &[("sheets", sheets.into()), ("path", path.into())],
+            ));
         }
     }
 
@@ -815,13 +809,10 @@ impl AppShell {
             return;
         };
         let first = warnings.first().and_then(Value::as_str).unwrap_or_default();
-        let more = warnings.len().saturating_sub(1);
-        let text = if more == 0 {
-            format!("Opened with a warning: {first}")
-        } else {
-            format!("Opened with {} warnings. First: {first}", warnings.len())
-        };
-        self.toasts.push(text);
+        self.toasts.push(tr_args(
+            "toast-open-warnings",
+            &[("count", warnings.len().into()), ("first", first.into())],
+        ));
     }
 
     /// A picture or file inserted without a point goes where the user last clicked on empty
@@ -865,12 +856,11 @@ impl AppShell {
             return Some(Value::Object(map));
         }
         let path = if id == ids::FILE_NEW_NOTEBOOK.as_str() {
-            self.picker
-                .pick_folder("Choose a Folder for the New Notebook")
+            self.picker.pick_folder(&tr("picker-title-new-notebook"))
         } else if id == ids::FILE_OPEN_NOTEBOOK.as_str() {
-            self.picker.pick_folder("Open Notebook")
+            self.picker.pick_folder(&tr("picker-title-open-notebook"))
         } else if id == ids::FILE_OPEN.as_str() {
-            self.picker.pick_file("Open File")
+            self.picker.pick_file(&tr("picker-title-open-file"))
         } else if id == ids::FILE_EXPORT_PDF.as_str() {
             let scope = map
                 .get("scope")
@@ -878,7 +868,7 @@ impl AppShell {
                 .and_then(notecraft_engine::session::PdfScope::from_id)
                 .unwrap_or(notecraft_engine::session::PdfScope::Page);
             let name = format!("{}.pdf", self.session.pdf_file_stem(scope));
-            self.picker.save_pdf("Export to PDF", &name)
+            self.picker.save_pdf(&tr("picker-title-export-pdf"), &name)
         } else if id == ids::FILE_EXPORT_HTML.as_str() {
             let scope = map
                 .get("scope")
@@ -886,20 +876,21 @@ impl AppShell {
                 .and_then(notecraft_engine::session::PdfScope::from_id)
                 .unwrap_or(notecraft_engine::session::PdfScope::Page);
             let name = format!("{}.html", self.session.pdf_file_stem(scope));
-            self.picker.save_html("Export to HTML", &name)
+            self.picker
+                .save_html(&tr("picker-title-export-html"), &name)
         } else if id == ids::FILE_EXPORT_ZIP.as_str() {
             let name = format!("{}.zip", self.session.notebook_file_stem());
-            self.picker.save_zip("Export Notebook as Zip", &name)
+            self.picker.save_zip(&tr("picker-title-export-zip"), &name)
         } else if id == ids::INSERT_FILE_PRINTOUT.as_str() {
-            self.picker.pick_pdf("Insert File Printout")
+            self.picker.pick_pdf(&tr("picker-title-file-printout"))
         } else if id == ids::INSERT_PICTURE.as_str() {
-            self.picker.pick_picture("Insert Picture")
+            self.picker.pick_picture(&tr("picker-title-insert-picture"))
         } else if id == ids::INSERT_FILE_ATTACHMENT.as_str() {
-            self.picker.pick_attachment("Attach File")
+            self.picker.pick_attachment(&tr("picker-title-attach-file"))
         } else if id == ids::EDIT_PASTE_PICTURE.as_str() {
             let path = self.picker.clipboard_picture();
             if path.is_none() {
-                self.toasts.push("There is no picture on the clipboard.");
+                self.toasts.push(tr("toast-no-clipboard-picture"));
             }
             self.paste_temp = path.clone();
             path
@@ -1016,7 +1007,7 @@ impl AppShell {
                         .unwrap_or(notecraft_engine::session::PdfScope::Page);
                     let name = format!("{}.pdf", self.session.pdf_file_stem(scope));
                     // Canceling the save dialog leaves the Print dialog open.
-                    if let Some(path) = self.picker.save_pdf("Print to PDF File", &name) {
+                    if let Some(path) = self.picker.save_pdf(&tr("picker-title-print-pdf"), &name) {
                         args.insert("path".to_owned(), Value::from(path));
                         self.dispatch(ids::FILE_PRINT.as_str(), Value::Object(args));
                     }
@@ -1024,11 +1015,16 @@ impl AppShell {
             }
         }
         if let Some(receipt) = outcome.sent {
-            self.toasts.push(format!("Sent to the printer. {receipt}"));
+            self.toasts.push(tr_args(
+                "toast-print-sent",
+                &[("receipt", receipt.as_str().into())],
+            ));
         }
         if let Some(why) = outcome.failed {
-            self.toasts
-                .push(format!("The print job was not sent: {why}"));
+            self.toasts.push(tr_args(
+                "toast-print-failed",
+                &[("why", why.as_str().into())],
+            ));
         }
     }
 
@@ -1353,17 +1349,25 @@ impl AppShell {
                 let style = ribbon::button_style(tokens);
                 let exit = ui
                     .scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
-                        IconButton::new("Normal View", size, &style).show(ui, |ui, rect, color| {
-                            let colors = IconColors {
-                                fg: color,
-                                accent: tokens.accent,
-                            };
-                            icons::paint(ui.painter(), rect.shrink(6.0), Icon::NormalView, colors);
-                        })
+                        IconButton::new(&tr("app-normal-view"), size, &style).show(
+                            ui,
+                            |ui, rect, color| {
+                                let colors = IconColors {
+                                    fg: color,
+                                    accent: tokens.accent,
+                                };
+                                icons::paint(
+                                    ui.painter(),
+                                    rect.shrink(6.0),
+                                    Icon::NormalView,
+                                    colors,
+                                );
+                            },
+                        )
                     })
                     .inner;
                 if crate::a11y::plain_button(exit)
-                    .on_hover_text("Exit Full Page View (F11 or Esc)")
+                    .on_hover_text(tr("app-exit-full-page-view-f11-or"))
                     .clicked()
                     || leave
                 {
@@ -1433,8 +1437,8 @@ mod tests {
         let mut harness = harness(AppShell::new(), WINDOW);
 
         harness.run();
-        for region in REGIONS {
-            let _ = harness.get_by_label(region);
+        for region in regions() {
+            let _ = harness.get_by_label(&region);
         }
     }
 

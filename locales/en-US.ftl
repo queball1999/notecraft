@@ -1051,7 +1051,6 @@ nav-delete-section = Delete Section
 nav-expand-subpages = Expand Subpages
 nav-collapse-subpages = Collapse Subpages
 nav-add-page = Add Page
-nav-new-section = New Section
 nav-more-sections = More Sections
 history-page-versions = Page Versions
 history-versions-count = { $count ->
@@ -1128,3 +1127,263 @@ dialog-delete = Delete
 dialog-restore = Restore
 dialog-none = None
 dialog-search = Search
+
+## Dialogs, bars, status bar, toasts, canvas, and the app shell
+about-about-notecraft = About NoteCraft
+about-copy = Copy
+about-whats-new = What's New
+whats-new-no-release-notes-are-available = No release notes are available.
+start-open-a-notebook-to-get-started = Open a notebook to get started.
+start-recent = Recent
+start-notebooks-and-pages-you-open-show = Notebooks and pages you open show up here.
+find-search-this-page = Search this page
+find-find = Find
+find-next = Next
+find-previous = Previous
+missing-item-remove-from-recent = Remove from Recent
+missing-item-keep = Keep
+window-close-window = Close Window
+
+## Canvas
+canvas-move-container = Move container
+canvas-resize-container = Resize container
+canvas-no-pages-match = No pages match.
+canvas-opens-the-linked-notecraft-page = Opens the linked NoteCraft page
+canvas-more-than-one-page-matches-opens = More than one page matches. Opens the closest:
+canvas-ignore-all = Ignore All
+canvas-add-to-dictionary = Add to Dictionary
+
+## About page
+about-description = A clean-room, open-source note-taking app compatible with the OneNote workflow.
+about-license-line = Dual-licensed under the MIT License or the Apache License, Version 2.0, at your option.
+about-trademark-notice = Microsoft, OneNote, Office, and Microsoft 365 are trademarks of the Microsoft group of companies. NoteCraft is an independent open-source project. It is not affiliated with, sponsored by, or endorsed by Microsoft Corporation. These names are used only to describe the workflow NoteCraft is compatible with. NoteCraft contains no Microsoft code, artwork, icons, fonts, or templates.
+about-third-party-sentence = NoteCraft is built with open-source Rust crates, each under its own license. They are listed in the source repository (Cargo.lock).
+about-version = Version
+about-commit = Commit
+about-build-date = Build date
+about-build-profile = Build profile
+about-target = Target
+about-system = System
+about-app-id = App ID
+about-copyright = Copyright
+about-folders = Folders
+about-settings-folder = Settings folder
+about-no-settings-folder = none (settings are kept in memory)
+about-log-folder = Log folder
+about-no-log-folder = none (file logging is off)
+about-license = License
+about-mit-license = MIT License
+about-apache-license = Apache License, Version 2.0
+about-third-party-notices = Third-party notices
+about-bundled-assets = Bundled assets and adapted code
+about-links = Links
+about-source-code = Source code
+about-report-an-issue = Report an issue
+about-releases = Releases
+
+## Question bars
+bar-recovery = { $count ->
+    [one] NoteCraft found unsaved changes to { $count } page from the last session.
+   *[other] NoteCraft found unsaved changes to { $count } pages from the last session.
+}
+bar-conflict = This page was changed outside NoteCraft. Your version is still open.
+bar-not-utf8 = This page is not saved as UTF-8 text. NoteCraft read it as { $encoding } and opened it read-only.
+bar-canvas-unreadable = The ink and layout of this page could not be read, so it is read-only.
+bar-pasted-url = This is a link to a page in this notebook. Make it a page link?
+bar-link-rename = { $count ->
+    [one] This page was renamed outside NoteCraft. Update { $count } link to it?
+   *[other] This page was renamed outside NoteCraft. Update { $count } links to it?
+}
+bar-repair = Repair
+bar-update-links = Update links
+bar-not-now = Not now
+bar-make-page-link = Make page link
+bar-keep-as-link = Keep as link
+bar-convert-to-utf8 = Convert to UTF-8
+bar-discard = Discard
+bar-keep-my-version = Keep my version
+bar-use-outside-version = Use outside version
+
+## Status bar, toasts, find, replay, start page, dialogs
+status-zoom-in = Zoom In
+status-zoom-out = Zoom Out
+status-zoom-100 = 100%
+status-zoom-page-width = Page Width
+status-page-position = Page { $page } of { $total }
+status-cannot-save = Cannot save: { $reason }
+status-not-saved-conflict = Not saved: changed outside NoteCraft
+status-unsaved-changes = Unsaved changes
+status-saved = Saved
+status-zoom = Zoom { $percent }%
+toast-coming-soon = Coming Soon: { $label }
+toast-unknown-command = Unknown command: { $id }
+toast-invalid-args = { $label }: { $reason }
+toast-internal-error = { $label } ran into a problem. Your notes were not changed.
+find-label = Find on page
+find-match-of = { $index } of { $count }
+find-no-matches = No matches
+replay-rewind = Rewind
+replay-skip-back = Skip back
+replay-play = Play
+replay-pause = Pause
+replay-skip-forward = Skip forward
+replay-position = Replay position
+replay-close = Close replay
+start-new-notebook = New Notebook
+start-open-notebook = Open Notebook
+start-open-file = Open File
+start-clear-recent = Clear Recent
+start-kind-notebook = Notebook
+start-kind-page = Page
+start-recent-detail = { $kind }  { $path }
+whats-new-title = What's New
+whats-new-heading = NoteCraft { $version }
+whats-new-version-current = Version { $version } (this version)
+whats-new-version = Version { $version }
+missing-item-title = Not Found
+missing-item-notebook = The notebook folder "{ $name }" was not found. It may have been moved, renamed, or deleted.
+missing-item-page = The page file "{ $name }" was not found. It may have been moved, renamed, or deleted.
+insert-table-title = Insert Table
+window-title-page-notebook = { $page } - { $notebook } - NoteCraft
+window-title-page = { $page } - NoteCraft
+window-title = NoteCraft
+picker-filter-pictures = Pictures
+picker-filter-pages = NoteCraft pages
+picker-filter-markdown = Markdown
+picker-filter-page = NoteCraft page
+a11y-scroll-horizontal = Horizontal
+a11y-scroll-vertical = Vertical
+
+## Print dialog and app shell
+print-print-to = Print to
+print-pages = Pages
+print-paper = Paper
+print-include = Include
+print-preview = Preview
+print-nothing-to-preview = Nothing to preview.
+print-previous = Previous
+print-next = Next
+print-size = Size
+print-scale = Scale
+print-page-title-and-date = Page title and date
+print-rule-lines = Rule lines
+print-page-color = Page color
+print-page-range = Page range
+print-scale-percent = Scale percent
+print-printer = Printer
+print-pdf-file = PDF file
+print-current-page = Current page
+print-current-section = Current section
+print-portrait = Portrait
+print-landscape = Landscape
+app-exit-full-page-view-f11-or = Exit Full Page View (F11 or Esc)
+app-normal-view = Normal View
+
+## App shell: toasts, region names, dialog titles
+region-zoom = Zoom 100%
+region-notebooks = Notebooks
+region-add-page = Add Page
+region-canvas = Canvas
+splitter-notebooks = Notebook pane width
+splitter-pages = Page list width
+toast-save-failed = Cannot save this page: { $reason }. Your changes are kept, and NoteCraft will try again.
+toast-quit-kept = { $count ->
+    [one] { $count } page could not be saved. It is kept for recovery the next time NoteCraft starts.
+   *[other] { $count } pages could not be saved. They are kept for recovery the next time NoteCraft starts.
+}
+toast-export-pdf-done = { $pages ->
+    [one] Saved { $pages } page as a PDF: { $path }
+   *[other] Saved { $pages } pages as a PDF: { $path }
+}
+toast-export-html-done = { $pages ->
+    [one] Saved { $pages } page as an HTML file: { $path }
+   *[other] Saved { $pages } pages as an HTML file: { $path }
+}{ $truncated ->
+    [yes] . The file reached its { $limit_mb } MB limit, so the last pages are not in it.
+   *[no] { "" }
+}{ $left_out ->
+    [0] { "" }
+   *[other] . { $left_out } picture(s) were left out to stay under { $limit_mb } MB.
+}
+toast-export-zip-done = Saved the notebook ({ $files } files) as a zip: { $path }{ $skipped ->
+    [0] { "" }
+   *[other] . { $skipped } item(s) could not be added.
+}
+toast-open-path-invalid = Cannot open { $path }: the path is not valid text.
+toast-open-path-missing = Cannot open { $path }: it does not exist.
+toast-file-not-opened = The file could not be opened.
+toast-copied-link = Copied a link to the page.
+toast-copied-about = Copied the version and build details.
+toast-printed-to-pdf = { $sheets ->
+    [one] Printed { $sheets } sheet to a PDF file: { $path }
+   *[other] Printed { $sheets } sheets to a PDF file: { $path }
+}
+toast-open-warnings = { $count ->
+    [one] Opened with a warning: { $first }
+   *[other] Opened with { $count } warnings. First: { $first }
+}
+toast-no-clipboard-picture = There is no picture on the clipboard.
+toast-print-sent = Sent to the printer. { $receipt }
+toast-print-failed = The print job was not sent: { $why }
+picker-title-new-notebook = Choose a Folder for the New Notebook
+picker-title-open-notebook = Open Notebook
+picker-title-open-file = Open File
+picker-title-export-pdf = Export to PDF
+picker-title-export-html = Export to HTML
+picker-title-export-zip = Export Notebook as Zip
+picker-title-file-printout = Insert File Printout
+picker-title-insert-picture = Insert Picture
+picker-title-attach-file = Attach File
+picker-title-print-pdf = Print to PDF File
+
+## Print dialog
+print-title = Print
+print-unavailable = Printing is not available in this window.
+print-choose-a-printer = Choose a printer
+print-refresh = Refresh
+print-copies = Copies
+print-printer-default = Printer default
+print-two-sided = Two-sided
+print-one-sided = One-sided
+print-flip-long-edge = Flip on long edge
+print-flip-short-edge = Flip on short edge
+print-black-and-white = Black and white
+print-save-as-pdf = Save as PDF...
+print-button = Print
+print-finding-printers = Looking for printers...
+print-no-printers = No printers were found. You can still save a PDF file.
+print-discovery-failed = The printer list could not be read.
+print-sending-to = Sending to { $printer }...
+print-sent = Sent: { $receipt }
+print-failed = The job was not sent: { $why }
+print-worker-stopped = The print job stopped unexpectedly.
+print-preview-of-sheet = Preview of sheet { $number } of { $total }
+print-sheet-of = Sheet { $number } of { $total }
+print-pages-to-print = { $pages ->
+    [one] { $pages } page to print
+   *[other] { $pages } pages to print
+}
+print-preview-first-pages = The preview shows the first { $count } pages. All of them print.
+print-preview-first-sheets = The preview shows the first { $count } sheets.
+print-paper-same-as-page = Same as the page
+print-scale-fit = Fit to page width
+print-scale-actual = Actual size (100%)
+print-scale-custom = Custom
+
+## Canvas and small dialogs
+canvas-formula-error = Cannot show this formula: { $why }
+canvas-page-list = Page list
+canvas-page-title = Title of this page
+canvas-link-missing = No page named "{ $target }". Click to create it.
+canvas-picture-name = Picture { $alt }
+canvas-attachment-open = Open { $name }
+canvas-pictures-too-many = too many pictures on this page
+canvas-picture-not-found = not a picture file in this notebook
+canvas-picture-missing = the file is missing
+canvas-no-spelling-suggestions = (No spelling suggestions)
+history-size-bytes = { $bytes } bytes
+history-size-kb = { $size } KB
+history-size-mb = { $size } MB
+insert-table-range = 1 to { $max }
+insert-table-columns = Number of columns:
+insert-table-rows = Number of rows:

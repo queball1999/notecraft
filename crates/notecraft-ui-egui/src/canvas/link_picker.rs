@@ -4,6 +4,7 @@
 //! `Session::link_picker_view` says and turns a click on a row into `link.picker.choose`.
 //! The keys (Up, Down, Enter, Tab, Esc) are mapped in `keymap.rs`.
 
+use crate::i18n::tr;
 use egui::{Area, CornerRadius, Id, Order, Rect, Sense};
 use notecraft_core::Vec2;
 use notecraft_engine::cmd::{ids, Value};
@@ -22,7 +23,9 @@ const VISIBLE_ROWS: f32 = 7.0;
 const WIDTH: f32 = 320.0;
 
 /// The accessible name of the list, which UI tests look up.
-pub const LABEL: &str = "Page list";
+pub fn label() -> String {
+    tr("canvas-page-list")
+}
 
 /// Draw the picker under the caret while it is open.
 pub(super) fn show(
@@ -54,7 +57,7 @@ pub(super) fn show(
             })
         });
     area.response
-        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, LABEL));
+        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, label()));
     if let Some(page) = area.inner.inner {
         let mut args = notecraft_engine::cmd::Map::new();
         args.insert("page".to_owned(), Value::from(page));
@@ -74,7 +77,7 @@ fn list(
 ) -> Option<String> {
     if view.entries.is_empty() {
         ui.label(
-            egui::RichText::new("No pages match.")
+            egui::RichText::new(tr("canvas-no-pages-match"))
                 .color(tokens.text_muted)
                 .italics(),
         );

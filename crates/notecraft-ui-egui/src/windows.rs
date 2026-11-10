@@ -5,6 +5,7 @@
 //! and undo history, and the main window sees it at once. Where the integration cannot open
 //! native windows (tests, the browser build) egui draws the window inside the main one.
 
+use crate::i18n::{tr, tr_args};
 use egui::{Rect, RichText, Ui};
 use notecraft_engine::cmd::{ids, Map, Value};
 use notecraft_engine::Session;
@@ -32,9 +33,12 @@ pub(crate) fn title(session: &Session) -> String {
     let page = session.current_page().map_or("", |p| p.title.as_str());
     let notebook = session.current_notebook().map_or("", |nb| nb.name.as_str());
     match (page.is_empty(), notebook.is_empty()) {
-        (false, false) => format!("{page} - {notebook} - NoteCraft"),
-        (false, true) => format!("{page} - NoteCraft"),
-        _ => "NoteCraft".to_owned(),
+        (false, false) => tr_args(
+            "window-title-page-notebook",
+            &[("page", page.into()), ("notebook", notebook.into())],
+        ),
+        (false, true) => tr_args("window-title-page", &[("page", page.into())]),
+        _ => tr("window-title"),
     }
 }
 
@@ -59,7 +63,7 @@ pub(crate) fn show(
                 let name = session.current_page().map_or("", |p| p.title.as_str());
                 ui.label(RichText::new(name).strong().color(tokens.ribbon_text));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Close Window").clicked() {
+                    if ui.button(tr("window-close-window")).clicked() {
                         let mut args = Map::new();
                         args.insert("id".to_owned(), Value::from(id));
                         clicked.push(Clicked {

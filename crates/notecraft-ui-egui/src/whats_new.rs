@@ -5,13 +5,17 @@
 //! Like the other dialogs it is a centered window: Esc or Close closes it, and keyboard
 //! focus starts on Close so Enter or Space dismisses it.
 
+use crate::i18n::{tr, tr_args};
 use egui::{CollapsingHeader, Context, Id, RichText, ScrollArea};
 use notecraft_engine::whats_new::{Entry, Item, ReleaseNotes};
 
 use crate::themes::ThemeTokens;
 
 /// Title of the dialog window, which is also what a screen reader announces.
-pub const TITLE: &str = "What's New";
+/// The window title.
+pub fn title() -> String {
+    tr("whats-new-title")
+}
 
 /// Widest the dialog text gets, in points.
 const WIDTH: f32 = 520.0;
@@ -60,7 +64,7 @@ impl WhatsNew {
         let mut close = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
         let focus = std::mem::take(&mut self.focus_pending);
         let has_current = self.notes.entry(version).is_some();
-        egui::Window::new(TITLE)
+        egui::Window::new(title())
             .id(Id::new("whats_new_dialog"))
             .collapsible(false)
             .resizable(false)
@@ -69,9 +73,12 @@ impl WhatsNew {
             .show(ctx, |ui| {
                 ui.set_width(WIDTH);
                 ui.label(
-                    RichText::new(format!("NoteCraft {}", version.trim()))
-                        .size(20.0)
-                        .color(t.text),
+                    RichText::new(tr_args(
+                        "whats-new-heading",
+                        &[("version", version.trim().into())],
+                    ))
+                    .size(20.0)
+                    .color(t.text),
                 );
                 ui.add_space(6.0);
                 let output = ScrollArea::vertical()
@@ -81,7 +88,8 @@ impl WhatsNew {
                     .show(ui, |ui| {
                         if self.notes.is_empty() {
                             ui.label(
-                                RichText::new("No release notes are available.").color(t.text),
+                                RichText::new(tr("whats-new-no-release-notes-are-available"))
+                                    .color(t.text),
                             );
                         }
                         for (index, entry) in self.notes.entries().iter().enumerate() {
@@ -94,9 +102,11 @@ impl WhatsNew {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let button = egui::Button::new(RichText::new("Close").color(t.accent_text))
-                            .fill(t.accent)
-                            .min_size(egui::vec2(88.0, 28.0));
+                        let button = egui::Button::new(
+                            RichText::new(tr("dialog-close")).color(t.accent_text),
+                        )
+                        .fill(t.accent)
+                        .min_size(egui::vec2(88.0, 28.0));
                         let response = ui.add(button);
                         if focus {
                             response.request_focus();
@@ -115,9 +125,15 @@ impl WhatsNew {
 
 fn entry_ui(ui: &mut egui::Ui, entry: &Entry, open: bool, current: bool, t: &ThemeTokens) {
     let title = if current {
-        format!("Version {} (this version)", entry.version)
+        tr_args(
+            "whats-new-version-current",
+            &[("version", entry.version.as_str().into())],
+        )
     } else {
-        format!("Version {}", entry.version)
+        tr_args(
+            "whats-new-version",
+            &[("version", entry.version.as_str().into())],
+        )
     };
     CollapsingHeader::new(RichText::new(title).size(16.0).color(t.text))
         .id_salt(("whats_new_entry", entry.version.as_str()))
@@ -179,7 +195,7 @@ mod tests {
         assert!(harness
             .query_by_label("No release notes are available.")
             .is_none());
-        assert!(harness.query_by_label(TITLE).is_none());
+        assert!(harness.query_by_label(&title()).is_none());
     }
 
     #[test]

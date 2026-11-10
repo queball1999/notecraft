@@ -74,4 +74,46 @@ mod tests {
             notecraft_i18n::with_locale(notecraft_i18n::Locale::Pseudo, || command_label(spec));
         assert_ne!(plain, pseudo);
     }
+
+    /// The engine enums shown through [`label_text`] each have a table entry, so none falls
+    /// back to English silently.
+    #[test]
+    fn engine_enum_labels_are_in_the_table() {
+        use notecraft_engine::search::{SearchScope, SearchSort};
+        use notecraft_engine::tag_summary::SummaryGroup;
+        let pseudo = |prefix: &str, english: &str| {
+            notecraft_i18n::with_locale(notecraft_i18n::Locale::Pseudo, || {
+                label_text(prefix, english)
+            })
+        };
+        let mut all: Vec<(&str, &str)> = Vec::new();
+        all.extend(
+            SearchScope::LIST
+                .iter()
+                .map(|v| ("search-scope", v.label())),
+        );
+        all.extend(SearchSort::LIST.iter().map(|v| ("search-sort", v.label())));
+        all.extend(
+            SummaryGroup::LIST
+                .iter()
+                .map(|v| ("tags-summary-group", v.label())),
+        );
+        all.extend(
+            [
+                notecraft_storage::trash::TrashKind::Page,
+                notecraft_storage::trash::TrashKind::Section,
+                notecraft_storage::trash::TrashKind::Group,
+            ]
+            .iter()
+            .map(|v| ("trash-kind", v.label())),
+        );
+        for (prefix, english) in all {
+            assert_eq!(label_text(prefix, english), english, "{prefix} {english}");
+            assert_ne!(
+                pseudo(prefix, english),
+                english,
+                "{prefix} {english} missing"
+            );
+        }
+    }
 }

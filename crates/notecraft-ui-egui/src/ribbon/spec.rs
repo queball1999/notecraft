@@ -2,9 +2,8 @@
 //! widget only renders this table. Tab and group names and order follow OneNote 2016 to 2021;
 //! there are no tabs OneNote does not have (build_plan/02 PR 0.5).
 
-use notecraft_engine::cmd::{ids, CommandId, Map, Value};
-
 use crate::i18n::tr;
+use notecraft_engine::cmd::{ids, CommandId, Map, Value};
 
 use crate::icons::Icon;
 
@@ -1892,6 +1891,41 @@ mod tests {
             let spec = registry.get(command.as_str()).unwrap();
             check_args(label, spec, &args);
         }
+    }
+
+    /// Every tab, group, button, and menu item names a message in the string table (a typo in
+    /// an id would show the id on screen).
+    #[test]
+    fn every_ribbon_label_is_in_the_string_table() {
+        let mut missing = Vec::new();
+        let mut check = |id: &str| {
+            if !notecraft_i18n::has(id) {
+                missing.push(id.to_owned());
+            }
+        };
+        for tab in TABS.iter().chain(CONTEXT_TABS) {
+            check(tab.name);
+            match tab.kind {
+                TabKind::Backstage(items) => items.iter().for_each(|i| check(i.label)),
+                TabKind::Groups(groups) => {
+                    for group in groups {
+                        check(group.name);
+                        for button in group.buttons() {
+                            check(button.label);
+                            for item in button.menu.items().iter().filter(|i| !i.literal) {
+                                check(item.label);
+                            }
+                            if let Menu::Colors(colors) = button.menu {
+                                if let Some((none, _)) = colors.none {
+                                    check(none);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(missing, Vec::<String>::new());
     }
 
     #[test]

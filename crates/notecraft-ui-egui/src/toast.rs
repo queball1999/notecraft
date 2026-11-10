@@ -1,6 +1,7 @@
 //! Toasts: short messages near the bottom of the window that fade out on their own. The
 //! main use is "Coming Soon: <label>" when a command is not implemented yet.
 
+use crate::i18n::tr_args;
 use std::time::Duration;
 
 use notecraft_engine::cmd::{CommandError, Registry};
@@ -91,22 +92,35 @@ impl Toasts {
     }
 }
 
+/// The label of a command in the current locale, or its id when it is not registered.
+fn command_name(registry: &Registry, id: &str) -> String {
+    registry
+        .get(id)
+        .map_or_else(|| id.to_owned(), crate::i18n::command_label)
+}
+
 /// The toast text for a command that did not run.
 pub fn error_text(registry: &Registry, err: &CommandError) -> String {
     match err {
-        CommandError::ComingSoon { label, .. } => format!("Coming Soon: {label}"),
-        CommandError::NotFound { id } => format!("Unknown command: {id}"),
-        CommandError::InvalidArgs { id, reason } => {
+        CommandError::ComingSoon { id, label } => {
             let label = registry
                 .get(id.as_str())
-                .map_or(id.as_str(), |spec| spec.label);
-            format!("{label}: {reason}")
+                .map_or_else(|| (*label).to_owned(), crate::i18n::command_label);
+            tr_args("toast-coming-soon", &[("label", label.into())])
+        }
+        CommandError::NotFound { id } => {
+            tr_args("toast-unknown-command", &[("id", id.as_str().into())])
+        }
+        CommandError::InvalidArgs { id, reason } => {
+            let label = command_name(registry, id.as_str());
+            tr_args(
+                "toast-invalid-args",
+                &[("label", label.into()), ("reason", reason.as_str().into())],
+            )
         }
         CommandError::Internal { id, .. } => {
-            let label = registry
-                .get(id.as_str())
-                .map_or(id.as_str(), |spec| spec.label);
-            format!("{label} ran into a problem. Your notes were not changed.")
+            let label = command_name(registry, id.as_str());
+            tr_args("toast-internal-error", &[("label", label.into())])
         }
     }
 }

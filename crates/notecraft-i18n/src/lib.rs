@@ -112,6 +112,18 @@ impl From<u32> for Arg {
     }
 }
 
+impl From<u16> for Arg {
+    fn from(v: u16) -> Self {
+        Self::Int(i64::from(v))
+    }
+}
+
+impl From<u64> for Arg {
+    fn from(v: u64) -> Self {
+        Self::Int(i64::try_from(v).unwrap_or(i64::MAX))
+    }
+}
+
 impl From<usize> for Arg {
     fn from(v: usize) -> Self {
         Self::Int(i64::try_from(v).unwrap_or(i64::MAX))
@@ -247,6 +259,25 @@ pub fn has(id: &str) -> bool {
     bundle().has_message(id)
 }
 
+/// Problems with the en-US table: syntax errors and duplicate ids. Empty when it is sound
+/// (a test requires that).
+pub fn table_problems() -> Vec<String> {
+    let mut problems = Vec::new();
+    let resource = match FluentResource::try_new(EN_US.to_owned()) {
+        Ok(r) => r,
+        Err((r, errors)) => {
+            problems.extend(errors.iter().map(|e| format!("syntax: {e:?}")));
+            r
+        }
+    };
+    let lang: LanguageIdentifier = "en-US".parse().unwrap_or_default();
+    let mut bundle: Bundle = FluentBundle::new_concurrent(vec![lang]);
+    if let Err(errors) = bundle.add_resource(resource) {
+        problems.extend(errors.iter().map(|e| format!("resource: {e:?}")));
+    }
+    problems
+}
+
 /// Every message id in the en-US table (for tests and tools).
 pub fn message_ids() -> Vec<String> {
     let mut ids = Vec::new();
@@ -264,5 +295,7 @@ pub fn message_ids() -> Vec<String> {
     ids
 }
 
+#[cfg(test)]
+mod scan_tests;
 #[cfg(test)]
 mod tests;

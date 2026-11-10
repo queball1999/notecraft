@@ -72,7 +72,7 @@ mod window_tests;
 mod windows;
 
 pub use about::AppInfo;
-pub use app_shell::{AppShell, REGIONS};
+pub use app_shell::{regions, AppShell};
 pub use picker::{FilePicker, NoPicker};
 pub use print_dialog::{NoPrintHost, PrintHost};
 pub use toast::Toasts;

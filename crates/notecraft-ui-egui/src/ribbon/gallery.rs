@@ -4,6 +4,7 @@
 //! with its arguments. In the simplified ribbon a gallery is its dropdown button instead
 //! (`Gallery::button`).
 
+use crate::i18n::{tr, tr_args};
 use craft_ui::buttons::IconButton;
 use egui::{
     Align2, Color32, CornerRadius, FontId, Id, Popup, PopupCloseBehavior, Rect, Response, Sense,
@@ -13,7 +14,6 @@ use notecraft_engine::cmd::Status;
 
 use super::spec::{ArgValue, Gallery, GalleryKind, Item};
 use super::{button, keytips, menus, Clicked, KeyFrame, Look};
-use crate::i18n::{tr, tr_args};
 use crate::icons;
 use notecraft_markdown::TagDef;
 
