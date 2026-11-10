@@ -1,10 +1,10 @@
 # Printing and PDF
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-07. Change: PDF export engine landed, writer choice recorded (PR 3.6, section 7); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: project renamed to NoteCraft; earlier changes are in the revision history.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-10. Change: section 8 (new): File > Print through craft-print, the dialog, and hand-check steps (PR 3.7); earlier: PDF export engine landed, writer choice recorded (PR 3.6, section 7); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: project renamed to NoteCraft; earlier changes are in the revision history.
 
 NoteCraft prints the same way the other craft apps do: render to PDF, then hand the PDF to `craft-print`, which talks to the operating system. One renderer serves Print, Export to PDF, and `notecraft-cli render --format pdf`.
 
-Status: Export to PDF is implemented (PR 3.6, section 7); File > Print and Print Preview show "Coming Soon" until PR 3.7.
+Status: Export to PDF (PR 3.6, section 7) and File > Print with a preview (PR 3.7, section 8) are implemented; the hand check on real printers is still to do.
 
 ## 1. Pipeline
 
@@ -73,7 +73,7 @@ Full detail in build_plan/05-phase-3-polish-parity.md, PRs 3.6 to 3.8.
 
 ## 7. What the PDF engine does today (PR 3.6)
 
-Written: `notecraft-engine::export` and `file.export_pdf` (File > Export > Export Page or Export Section). Print and Print Preview are still Coming Soon (PR 3.7); they will call the same `export_pdf` function. Writer: `krilla` (docs/architecture.md section 13).
+Written: `notecraft-engine::export` and `file.export_pdf` (File > Export > Export Page or Export Section). Print and Print Preview (PR 3.7, section 8) call the same `export_pdf` function. Writer: `krilla` (docs/architecture.md section 13).
 
 How sections 3 and 4 are met:
 
@@ -95,6 +95,29 @@ On each of Windows, macOS, and Linux:
 6. Make a long page (30 or more paragraphs): the PDF has several pages, no line of text is cut in half at the bottom of a page, and the footer reads Page n of m.
 7. Try an empty page, a page with only ink, and a section with 20 pages: each exports without an error toast.
 
+## 8. What printing does today (PR 3.7)
+
+File > Print (Ctrl+P) and File > Print Preview open one dialog. Print sends the PDF that `export_pdf` writes through `craft-print`; "PDF file" saves the same PDF without a printer.
+
+- Commands: `file.print` (with `printer` or `path` it prints, with neither the app opens the dialog), `file.print_preview` (with arguments it reports pages and sheets). Arguments: `scope` (page or section), `pages` (`1-3, 5`, section scope), `paper`, `orientation`, `scale` (fit, actual, percent with `percent`), `include_title`, `paper_lines`, `page_color`, `printer`, `copies`, `duplex`, `grayscale`, `path`.
+- The engine queues the job (`Session::take_print_job`); the app's `PrintHost` (`apps/notecraft/src/printing.rs`) gives it to `craft_print::submit` on a worker thread. craft-print uses `lp` on macOS and Linux and the Windows print API on Windows.
+- The preview is drawn from the same layout and cut points as the PDF, not read back from it (no practical pure-Rust PDF rasterizer), so it uses the window font and shows pictures as boxes.
+- Not offered: collate, printer driver options, the printer's own paper list, per-locale default paper.
+
+### 8.1 Trying it by hand
+
+Do steps 1 to 8 on each of Windows, macOS, and Linux. Use a real printer, and also a "print to PDF" or virtual printer where the system has one.
+
+1. Open a notebook whose section has at least three pages, one of them long (over a page of text) with a picture and ink.
+2. Press Ctrl+P (or File > Print). The dialog opens with a preview on the right and the default printer chosen. No "Coming Soon" toast.
+3. Check the preview: title and date, text, picture box, ink, "Page 1 of n". Use Next and Previous. Switch to Landscape, Legal, 50% custom scale, Rule lines: the preview changes each time.
+4. Choose Current section: the sheet count grows. Choose Pages and type `2-3`: only those pages. Type `9`: a message says the page is not in the section and Print is disabled.
+5. Pick the printer, set Copies to 2, Two-sided to long edge, Black and white, and click Print. A toast says it was sent. Check the print queue (Windows: Settings > Printers; macOS: the printer's queue window; Linux: `lpstat -o`) and the paper: two copies, two-sided, gray.
+6. Click Print with a printer that is offline or removed (or unplug the network printer): the dialog stays open and says why. Nothing crashes.
+7. Choose "PDF file", click Save as PDF..., save it. A toast gives the path. Open the PDF: text selectable, same pages as the preview. Cancel the save dialog once: the Print dialog stays open.
+8. Press Esc: the dialog closes. Ctrl+P again remembers nothing from before except the printer list (it is looked up again).
+9. Linux only: with no CUPS (`lp` missing) the dialog says no printers were found and Save as PDF still works.
+
 ## Revision history
 
 | Date | Phase | Change |
@@ -104,3 +127,4 @@ On each of Windows, macOS, and Linux:
 | 2026-10-18 | 1 | Stage line: Phase 1 merged into main (#55); the v0.0.2 alpha is next. |
 | 2026-11-05 | 2 | Phase 2 close: reviewed (Last reviewed bumped), stage line set to Phase 2 closed. |
 | 2026-11-07 | 3 | Section 7 (new): what the PDF engine does today and how to try it by hand; writer choice recorded (PR 3.6). |
+| 2026-11-10 | 3 | Section 8 (new): what printing does today and how to try it by hand (PR 3.7). |

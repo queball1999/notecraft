@@ -1,6 +1,6 @@
 # Shared craft libraries
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-05. Change: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: craft-atomic also writes the recovery journal (PR 1.7); craft-atomic adopted by notecraft-storage (PR 1.4).
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-10. Change: craft-print adopted by the notecraft app (PR 3.7); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: craft-atomic also writes the recovery journal (PR 1.7); craft-atomic adopted by notecraft-storage (PR 1.4).
 
 NoteCraft uses the shared crates in [storytold/craft-libs](https://github.com/storytold/craft-libs) instead of writing its own versions. This doc says which ones, where, and how to update them. For each crate's API, read its docs at the pinned commit; this doc does not repeat them.
 
@@ -20,7 +20,7 @@ craft-cms      = { git = "https://github.com/storytold/craft-libs", rev = "<comm
 
 Member crates then use `craft-atomic = { workspace = true }`. All craft crates share one `rev`, so they always come from the same commit.
 
-Currently pinned: `457a078809690994b22debdffb703ff36d3129df` (2026-10-14). In use: `craft-ui` (notecraft-ui-egui; `theme::WidgetPalette` sets widget fills from the theme tokens), `craft-quit` with the `egui` and `menu` features and `craft-settings` (the notecraft app). craft-libs uses egui 0.36, so NoteCraft does too.
+Currently pinned: `457a078809690994b22debdffb703ff36d3129df` (2026-10-14). In use: `craft-print` (the notecraft app: printer list and print jobs; also `craft-ui` for its printer types), `craft-ui` (notecraft-ui-egui; `theme::WidgetPalette` sets widget fills from the theme tokens), `craft-quit` with the `egui` and `menu` features and `craft-settings` (the notecraft app). craft-libs uses egui 0.36, so NoteCraft does too.
 
 ## 2. Which crate goes where
 
@@ -29,7 +29,7 @@ Currently pinned: `457a078809690994b22debdffb703ff36d3129df` (2026-10-14). In us
 | `craft-atomic` | Crash-safe file writes (temp file, flush, rename) | `notecraft-storage` for every page, `.toml`, and attachment write; `notecraft-engine` export | L1, L5 | Phase 1 |
 | `craft-settings` | `config.toml` settings store in the platform settings folder | `notecraft-storage` (load and save), surfaced by `notecraft-engine` | L1 | Phase 0 |
 | `craft-ui` | egui components: tabs, buttons, docking, print settings dialog, theme helpers | `notecraft-ui-egui` | L6 | Phase 0 |
-| `craft-print` | Sends a PDF to the OS printer: winprint on Windows, CUPS on macOS and Linux | `notecraft` (File > Print) | L7 | Phase 3 |
+| `craft-print` | Sends a PDF to the OS printer: winprint on Windows, CUPS on macOS and Linux | `notecraft` (File > Print; `apps/notecraft/src/printing.rs`) | L7 | Phase 3 (PR 3.7) |
 | `craft-quit` | macOS quit handling and app menu | `notecraft` (macOS only, `cfg(target_os = "macos")`) | L7 | Phase 0 |
 | `craft-cms` | ICC color management | `notecraft-canvas` image decode, `notecraft-engine` PDF export (optional feature `color-managed`) | L4, L5 | Phase 3 (optional) |
 
@@ -82,3 +82,4 @@ Do not fork the code into NoteCraft. Open an issue or PR on craft-libs, and if N
 | 2026-10-16 | 1 | craft-atomic also writes the recovery journal entries (PR 1.7); the journal lives in the folder craft-settings uses (`recovery/`). |
 | 2026-10-18 | 1 | Stage line: Phase 1 merged into main (#55); the v0.0.2 alpha is next. |
 | 2026-11-05 | 2 | Phase 2 close: reviewed (Last reviewed bumped), stage line set to Phase 2 closed. |
+| 2026-11-10 | 3 | craft-print adopted: the app sends File > Print jobs through it (PR 3.7). Its Windows build script pulls reqwest and aws-lc-sys. |

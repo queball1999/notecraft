@@ -30,6 +30,7 @@ mod links;
 mod links_tests;
 mod nav;
 mod page;
+mod print;
 mod registry;
 mod replay;
 #[cfg(test)]
