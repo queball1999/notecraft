@@ -1,8 +1,8 @@
 //! `notecraft-cli`: NoteCraft from the command line, as the related craft apps have one. It
 //! runs the same engine and command registry as the desktop app, without a window, for
 //! scripts, CI, and agents (docs/cli.md). The notebook subcommands (info, text, check, and run
-//! with --page, search, index) read notebooks through the storage layer and the engine; the
-//! others (render, export) arrive with the engine work they use.
+//! with --page, search, index) read notebooks through the storage layer and the engine; render,
+//! export, and print call the engine's export commands and `craft-print`.
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -17,9 +17,13 @@ use std::io::Write;
 use std::process::ExitCode;
 
 mod check;
+mod export;
 mod index;
 mod info;
 mod notebook;
+mod pagejob;
+mod print;
+mod render;
 mod run_page;
 mod search;
 mod text;
@@ -51,6 +55,17 @@ COMMANDS:
                                             --tag and an empty query lists tagged items
   notecraft-cli index [--rebuild] [<folder>]
                                             update (or delete and rebuild) the search index
+  notecraft-cli render <page> --format pdf|html|png [--out <file>] [--paper <p>] [--orientation <o>]
+                                            one page to a file (html prints to stdout without
+                                            --out; pdf and png need --out; png is page one)
+  notecraft-cli export [<folder>] --format zip|html|pdf [--section <path>] [--out <path>]
+                                            the notebook as a zip, or html/pdf per section
+                                            (a folder of files, or one file with --section)
+  notecraft-cli print <page> --printer <name> [--copies <n>] [--scope page|section]
+                    [--duplex default|off|long|short] [--grayscale] [--out <file.pdf>]
+                                            print through craft-print (never the default
+                                            printer); --out prints to a PDF file instead
+  notecraft-cli print --list-printers       list the printers craft-print finds
   notecraft-cli commands                    list every command: id, label, status, arguments
   notecraft-cli run --page <page> --cmd 'id={json}' [--cmd ...]
                                             run commands against a page of the notebook, then
@@ -69,7 +84,7 @@ EXIT CODES:
 
 /// The subcommands, in `USAGE` order.
 const SUBCOMMANDS: &[&str] = &[
-    "info", "text", "check", "search", "index", "commands", "run",
+    "info", "text", "check", "search", "index", "render", "export", "print", "commands", "run",
 ];
 
 /// Longest `--cmd` value accepted, in bytes (Windows caps a whole command line near 32 KB).
@@ -228,6 +243,9 @@ fn main() -> ExitCode {
         "check" => check::check(&globals, rest),
         "search" => search::search_command(&globals, rest),
         "index" => index::index(&globals, rest),
+        "render" => render::render(&globals, rest),
+        "export" => export::export(&globals, rest),
+        "print" => print::print(&globals, rest),
         "commands" => commands(&globals, rest),
         "run" => run(&globals, rest),
         other => bad_args(&format!("unknown command `{other}`")),

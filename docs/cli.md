@@ -1,6 +1,6 @@
 # notecraft-cli reference
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-05. Change: Phase 2 close review (stage line, review date); earlier: `search` and `index` landed (PR 2.11) and `check` resolves page links with the app's LinkIndex; earlier: opening a page file shows it (fix/open-page-file): the notebook it belongs to, else a loose page view; a missing path is an error with an offer to drop the recent entry; earlier: PR 1.16 landed (info, text, check, run --page); the CLI follows the related craft apps; `commands` and `run` landed (PR 0.13); the other subcommands are scheduled in Phases 1 to 3; the desktop app's arguments are documented.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-10. Change: `render`, `export`, and `print` landed (PR 3.14); earlier: Phase 2 close review (stage line, review date); earlier: `search` and `index` landed (PR 2.11) and `check` resolves page links with the app's LinkIndex; earlier: opening a page file shows it (fix/open-page-file): the notebook it belongs to, else a loose page view; a missing path is an error with an offer to drop the recent entry; earlier: PR 1.16 landed (info, text, check, run --page); the CLI follows the related craft apps; `commands` and `run` landed (PR 0.13); the other subcommands are scheduled in Phases 1 to 3; the desktop app's arguments are documented.
 
 `notecraft-cli` is the command-line companion to the desktop app. It runs the same engine without a window, so it is good for scripts, CI, and agents.
 
@@ -41,9 +41,9 @@ notecraft [--help] [--version] [<notebook folder or page file>]
 | `notecraft-cli run --page <page> --cmd <id> ...` | Run commands against a page of a notebook and save it | Phase 1, PR 1.16 (landed) |
 | `notecraft-cli search <query> [--tag <t>]... [--limit <n>] [--scope <s> --in <path>] [<folder>]` | Ranked full-text search, or tagged items | Phase 2, PR 2.11 (landed) |
 | `notecraft-cli index [--rebuild] [<folder>]` | Update or rebuild `index.sqlite` | Phase 2, PR 2.11 (landed) |
-| `notecraft-cli render <page> --format pdf\|html\|png [--out <file>]` | Render a page | Phase 3, PR 3.14 |
-| `notecraft-cli export <notebook> --format zip\|html\|pdf [--out <path>]` | Export a whole notebook | Phase 3, PR 3.14 |
-| `notecraft-cli print <page> [--printer <name>] [--copies <n>]` | Print through craft-print | Phase 3, PR 3.14 |
+| `notecraft-cli render <page> --format pdf\|html\|png [--out <file>] [--paper <p>] [--orientation <o>]` | Render a page | Phase 3, PR 3.14 (landed) |
+| `notecraft-cli export [<notebook>] --format zip\|html\|pdf [--section <path>] [--out <path>]` | Export a whole notebook | Phase 3, PR 3.14 (landed) |
+| `notecraft-cli print <page> --printer <name> [--copies <n>]`, `print --list-printers` | Print through craft-print | Phase 3, PR 3.14 (landed) |
 | `notecraft-cli mcp [--notebook <path>] [--allow-destructive]` | MCP server over stdio, headless | Phase 3, PR 3.15 |
 | `notecraft-cli mcp --connect <port>` | MCP bridge to a running app (needs the full control channel) | post-parity |
 
@@ -73,6 +73,31 @@ notecraft-cli run --sample --cmd 'view.zoom={"percent":150}' --cmd view.zoom_in
 ### `index`
 
 `notecraft-cli index [--rebuild] [<notebook folder>]` runs the full index refresh plus the text, link, and tag passes the app runs. With `--rebuild` the index file is deleted first and everything is read again. It prints one line (`Updated|Rebuilt the index of <name>: N pages, N links (N unresolved), N tagged items in N tags.`); with `--json`: `{"ok", "rebuilt", "pages", "indexed_text", "links", "unresolved_links", "tagged_items", "tags"}`. The index is only a cache: deleting it loses nothing.
+
+### `render`
+
+`notecraft-cli render <page> --format pdf|html|png [--out <file>] [--paper auto|letter|legal|a4|a5] [--orientation portrait|landscape]` writes one page. `<page>` is a page id, a notebook-relative path, a link target, or the path of a page file (it opens in its own notebook, or on its own as a loose page). It runs the engine's `file.export_pdf` and `file.export_html`, the same code as File > Export.
+
+- `pdf` and `png` need `--out`. `html` without `--out` prints the document to stdout (also with `--quiet`); with `--json` it is in the `html` field.
+- `png` is the first page of the page's PDF, drawn by the `hayro` rasterizer the engine uses for File Printout (the desktop app paints with wgpu and has no headless painter). A page that spans several PDF sheets prints a note and only the first sheet is written. `--out` must end in `.png`.
+- `--paper` and `--orientation` apply to `pdf` and `png`. A bad value is exit 2; a missing page is exit 3.
+- Text output is `Wrote <file> (<n> bytes) from <page>.`; `--json` prints `{"ok", "format", "page", "path", "bytes", "pdf_pages", "html", "note"}`.
+
+### `export`
+
+`notecraft-cli export [<notebook folder>] --format zip|html|pdf [--section <path>] [--out <path>]` exports the notebook (the folder is the trailing argument or `--notebook`, not both).
+
+- `zip` runs `file.export_zip`: the notebook folder minus the search index, nested under one folder named after the notebook. `--out` is the file (default `<notebook name>.zip` in the current folder).
+- `html` and `pdf` write one file per section that has pages, into the folder `--out` (default `<notebook name>-html` or `<notebook name>-pdf`, created if needed). Files are named after the section path (`Projects/Alpha` becomes `Projects - Alpha.pdf`). With `--section <path>` (a section folder path relative to the notebook), one section is written to the file `--out` (default `<section>.html` or `.pdf` in the current folder). An unknown section is exit 3. Empty sections are skipped and named on stderr. `--paper` and `--orientation` apply to `pdf`.
+- `--json` prints `{"ok", "format", "notebook", "target", "count", "files": [...], "skipped": [...]}`; each file entry is the engine command's result plus `section`.
+
+### `print`
+
+`notecraft-cli print <page> --printer <name> [--copies <n>] [--scope page|section] [--duplex default|off|long|short] [--grayscale] [--paper <p>] [--orientation <o>]` builds the PDF with the engine's `file.print` and sends it through `craft-print`, as the desktop app does. A printer must be named: with no `--printer` the command exits 2, and nothing is ever sent to the default printer. `--copies` is 1 to 999.
+
+- `--out <file.pdf>` prints to a PDF file instead of a printer (no printer is touched); give `--printer` or `--out`, not both.
+- `notecraft-cli print --list-printers` lists the printers `craft-print` finds, the default marked `(default)` (`--json`: `{"ok", "count", "printers": [{"name", "default"}]}`). It takes no page.
+- `--json` prints the engine result (`destination`, `printer` or `path`, `pages`, `sheets`, `bytes`) plus `ok`, `page`, and the printer's `receipt`. A printer error is exit 1.
 
 ### `check` and page links
 
@@ -115,3 +140,4 @@ notecraft-cli --notebook ~/Notes/Work run --page "Meeting notes" --cmd page.add_
 | 2026-10-24 | 1 | Desktop app arguments: a page file opens in its notebook, or as a loose page when it has none (fix/open-page-file). |
 | 2026-11-05 | 2 | PR 2.11 landed: `search` (ranked hits, `--tag`, `--limit`, `--scope`, `--json`) and `index [--rebuild]`; `check` resolves page links with `LinkIndex` (ambiguous is a warning, missing is a problem). No MCP server exists yet (PR 3.15), so search is not exposed there. |
 | 2026-11-05 | 2 | Phase 2 close: reviewed (Last reviewed bumped), stage line set to Phase 2 closed. |
+| 2026-11-10 | 3 | PR 3.14 landed: `render` (pdf, html, png), `export` (zip, html and pdf per section), and `print` (`--printer` required, `--out`, `--list-printers`). |

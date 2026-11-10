@@ -102,6 +102,13 @@ pub(super) fn options(
     Ok(options)
 }
 
+/// The PDF options a `file.export_pdf` argument map asks for (`paper`, `orientation`,
+/// `include_title`, `paper_lines`, `page_color`), for callers that need the PDF bytes without
+/// writing a file (the CLI's PNG render).
+pub fn pdf_options_from_args(args: &Map<String, Value>) -> Result<PdfOptions, CommandError> {
+    options(ids::FILE_EXPORT_PDF, args)
+}
+
 /// `path` with `.pdf` added when it has no extension; another extension is refused.
 fn pdf_path(path: &str) -> Result<String, CommandError> {
     if path.trim().is_empty() || path.len() > 4096 || path.chars().any(char::is_control) {

@@ -17,6 +17,11 @@ notecraft-engine.workspace = true
 notecraft-markdown.workspace = true
 notecraft-storage.workspace = true
 serde_json.workspace = true
+craft-atomic.workspace = true
+craft-print.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+lopdf.workspace = true
+image.workspace = true
+zip.workspace = true
