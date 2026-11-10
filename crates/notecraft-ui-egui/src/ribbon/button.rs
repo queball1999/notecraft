@@ -47,18 +47,6 @@ pub(crate) fn style(t: &ThemeTokens) -> IconButtonStyle {
     }
 }
 
-/// Draw `button` and record a click. `large_height` is the height of a large button.
-pub(super) fn show(
-    ui: &mut Ui,
-    button: &'static Button,
-    look: Look<'_>,
-    keys: &KeyFrame,
-    large_height: f32,
-    out: &mut Vec<Clicked>,
-) {
-    show_sized(ui, button, button.size, look, keys, large_height, out);
-}
-
 /// Width of `button` drawn icon-only, as the simplified ribbon draws every button (a box
 /// keeps its own width).
 pub(super) fn icon_only_width(button: &Button) -> f32 {
@@ -71,6 +59,53 @@ pub(super) fn icon_only_width(button: &Button) -> f32 {
         ARROW - 2.0
     };
     24.0 + arrow
+}
+
+/// The size `button` takes drawn at `size`, and its laid out label (none when icon-only).
+/// `large_height` is the height of a large button.
+fn measure(ui: &Ui, button: &Button, size: Size, large_height: f32) -> (Vec2, Option<Arc<Galley>>) {
+    let font = FontId::proportional(LABEL_SIZE);
+    match size {
+        Size::Large => {
+            let galley = ui
+                .painter()
+                .layout(button.text(), font, Color32::PLACEHOLDER, LARGE_WRAP);
+            let width = large_width(galley.size().x);
+            (egui::vec2(width, large_height), Some(galley))
+        }
+        Size::Small => {
+            let galley = ui
+                .painter()
+                .layout_no_wrap(button.text(), font, Color32::PLACEHOLDER);
+            let arrow = if button.menu.is_none() { 0.0 } else { ARROW };
+            let width = 4.0 + 16.0 + 5.0 + galley.size().x + 6.0 + arrow;
+            (egui::vec2(width, SMALL_HEIGHT), Some(galley))
+        }
+        Size::IconOnly => (egui::vec2(icon_only_width(button), SMALL_HEIGHT), None),
+    }
+}
+
+/// Width of a large button (or a collapsed group's button) whose label is `text` wide.
+pub(super) fn large_width(text: f32) -> f32 {
+    (text + 12.0).max(48.0)
+}
+
+/// The label of a large button laid out as it draws it: wrapped at the large wrap width.
+pub(super) fn large_label(ui: &Ui, text: String) -> Arc<Galley> {
+    ui.painter().layout(
+        text,
+        FontId::proportional(LABEL_SIZE),
+        Color32::PLACEHOLDER,
+        LARGE_WRAP,
+    )
+}
+
+/// Width of `button` drawn at `size` (a box keeps its own width).
+pub(super) fn width(ui: &Ui, button: &Button, size: Size) -> f32 {
+    if let Menu::Combo(combo) = button.menu {
+        return combo.width;
+    }
+    measure(ui, button, size, 0.0).0.x
 }
 
 /// [`show`] at `size` instead of the button's own size.
@@ -143,27 +178,9 @@ fn show_enabled(
     let spec = look.registry.get(button.command.as_str());
     let coming_soon = spec.is_none_or(|spec| spec.status == Status::ComingSoon);
     let has_menu = !button.menu.is_none();
-    let font = FontId::proportional(LABEL_SIZE);
     let drawn = size;
 
-    let (size, galley) = match drawn {
-        Size::Large => {
-            let galley = ui
-                .painter()
-                .layout(button.text(), font, Color32::PLACEHOLDER, LARGE_WRAP);
-            let width = (galley.size().x + 12.0).max(48.0);
-            (egui::vec2(width, large_height), Some(galley))
-        }
-        Size::Small => {
-            let galley = ui
-                .painter()
-                .layout_no_wrap(button.text(), font, Color32::PLACEHOLDER);
-            let arrow = if has_menu { ARROW } else { 0.0 };
-            let width = 4.0 + 16.0 + 5.0 + galley.size().x + 6.0 + arrow;
-            (egui::vec2(width, SMALL_HEIGHT), Some(galley))
-        }
-        Size::IconOnly => (egui::vec2(icon_only_width(button), SMALL_HEIGHT), None),
-    };
+    let (size, galley) = measure(ui, button, drawn, large_height);
 
     let style = style(tokens);
     // A color button's icon carries the last color picked, as in OneNote.
@@ -386,7 +403,7 @@ fn paint_contents(
 }
 
 /// A small down arrow marking a menu.
-fn chevron(ui: &Ui, center: egui::Pos2, color: Color32) {
+pub(super) fn chevron(ui: &Ui, center: egui::Pos2, color: Color32) {
     let points = vec![
         center + egui::vec2(-3.0, -1.5),
         center + egui::vec2(0.0, 1.5),

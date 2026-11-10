@@ -50,6 +50,8 @@ pub mod replay_bar;
 #[cfg(test)]
 mod replay_tests;
 pub mod ribbon;
+#[cfg(test)]
+mod ribbon_fit_tests;
 mod search_pane;
 #[cfg(test)]
 mod select_tests;

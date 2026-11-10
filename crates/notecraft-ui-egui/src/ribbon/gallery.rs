@@ -57,6 +57,11 @@ fn apply_tag(def: &TagDef) -> Clicked {
     }
 }
 
+/// Width a gallery takes: its box, the gap, and the arrow column.
+pub(super) fn width(gallery: &Gallery) -> f32 {
+    gallery.width + GAP + ARROW_WIDTH
+}
+
 /// Draw `gallery` and record a click on an entry or on an item of its More list.
 pub(super) fn show(
     ui: &mut Ui,

@@ -192,6 +192,13 @@ pub(super) fn show(ui: &mut Ui, look: Look<'_>, height: f32, out: &mut Vec<Click
     }
 }
 
+/// Width the tools take in a group: full height tools, or the narrow ones when `compact`.
+pub(super) fn width(look: Look<'_>, compact: bool) -> f32 {
+    let each = if compact { COMPACT_WIDTH } else { TOOL_WIDTH };
+    let n = look.tools.len() as f32;
+    n * each + (n - 1.0).max(0.0) * 2.0
+}
+
 /// Draw every tool as a narrow icon button, for the simplified ribbon.
 pub(super) fn show_compact(ui: &mut Ui, look: Look<'_>, out: &mut Vec<Clicked>) {
     for (index, view) in look.tools.iter().enumerate() {
