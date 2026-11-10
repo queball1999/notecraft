@@ -82,7 +82,7 @@ pub fn collect_links(blocks: &[Block], links: &mut Links) {
 }
 
 /// The frontmatter `aliases` of the page file at `path` (none if it cannot be read).
-fn aliases_of(path: &std::path::Path) -> Vec<String> {
+pub fn aliases_of(path: &std::path::Path) -> Vec<String> {
     use std::io::Read;
 
     let Ok(file) = std::fs::File::open(path) else {
