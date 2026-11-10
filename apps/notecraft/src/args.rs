@@ -1,4 +1,4 @@
-//! Command-line arguments: `notecraft [--version] [--help] [--control <port>] [<notebook folder, page file, or notecraft:// link>]`.
+//! Command-line arguments: `notecraft [--version] [--help] [--control <port>] [--perf-log] [<notebook folder, page file, or notecraft:// link>]`.
 //!
 //! Parsing works on `OsString` so a path that is not valid UTF-8 is carried through intact.
 
@@ -16,6 +16,8 @@ pub enum Cli {
         /// over when a link is clicked).
         url: Option<String>,
         control: Option<u16>,
+        /// Log the start-up time and the frame times (docs/architecture.md section 17).
+        perf_log: bool,
     },
     /// Print the version line and exit.
     Version,
@@ -57,6 +59,8 @@ Options:
       --control PORT
                  Serve the UI test control channel on 127.0.0.1:PORT (off by default;
                  writes control.token in the settings folder)
+      --perf-log Log the time to the first frame and per-second frame statistics to the
+                 log file (for measuring start-up and frame rate; off by default)
 ";
 
 /// Parse the arguments after the program name. `--help` and `--version` win over everything
@@ -70,6 +74,7 @@ where
     let mut version = false;
     let mut help = false;
     let mut control = None;
+    let mut perf_log = false;
     let mut options_done = false;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -84,6 +89,10 @@ where
             }
             if arg == OsStr::new("--help") || arg == OsStr::new("-h") {
                 help = true;
+                continue;
+            }
+            if arg == OsStr::new("--perf-log") {
+                perf_log = true;
                 continue;
             }
             if arg == OsStr::new("--control") {
@@ -121,6 +130,7 @@ where
             open: path,
             url,
             control,
+            perf_log,
         }
     })
 }
@@ -150,9 +160,23 @@ mod tests {
             Ok(Cli::Launch {
                 open: None,
                 url: None,
-                control: None
+                control: None,
+                perf_log: false
             })
         );
+    }
+
+    #[test]
+    fn perf_log_is_off_unless_given() {
+        let log = |args: &[&str]| match p(args) {
+            Ok(Cli::Launch { perf_log, .. }) => perf_log,
+            _ => false,
+        };
+        assert!(!log(&[]));
+        assert!(!log(&["Notes"]));
+        assert!(log(&["--perf-log"]));
+        assert!(log(&["--perf-log", "Notes"]));
+        assert!(log(&["Notes", "--perf-log", "--control", "9000"]));
     }
 
     #[test]
@@ -171,7 +195,8 @@ mod tests {
             Ok(Cli::Launch {
                 open: Some(PathBuf::from("Notes/Work")),
                 url: None,
-                control: None
+                control: None,
+                perf_log: false
             })
         );
     }
@@ -183,7 +208,8 @@ mod tests {
             Ok(Cli::Launch {
                 open: Some(PathBuf::from("-odd")),
                 url: None,
-                control: None
+                control: None,
+                perf_log: false
             })
         );
     }
@@ -196,7 +222,8 @@ mod tests {
             Ok(Cli::Launch {
                 open: None,
                 url: Some(link.to_owned()),
-                control: None
+                control: None,
+                perf_log: false
             })
         );
         assert!(matches!(
@@ -262,7 +289,8 @@ mod tests {
             Ok(Cli::Launch {
                 open: Some(PathBuf::from("Notes")),
                 url: None,
-                control: Some(9000)
+                control: Some(9000),
+                perf_log: false
             })
         );
     }
@@ -298,7 +326,8 @@ mod tests {
             Ok(Cli::Launch {
                 open: Some(PathBuf::from(odd)),
                 url: None,
-                control: None
+                control: None,
+                perf_log: false
             })
         );
     }
@@ -313,7 +342,8 @@ mod tests {
             Ok(Cli::Launch {
                 open: Some(PathBuf::from(odd)),
                 url: None,
-                control: None
+                control: None,
+                perf_log: false
             })
         );
     }

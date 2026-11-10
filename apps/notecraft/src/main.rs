@@ -1,6 +1,6 @@
 //! NoteCraft desktop app: opens the main window on wgpu and hosts the egui front end.
 //!
-//! Usage: `notecraft [--version] [--help] [--control <port>] [<notebook folder, page file, or notecraft:// link>]`
+//! Usage: `notecraft [--version] [--help] [--control <port>] [--perf-log] [<notebook folder, page file, or notecraft:// link>]`
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -22,6 +22,7 @@ mod clock;
 mod control;
 mod graphics;
 mod logging;
+mod perf;
 mod picker;
 mod prefs;
 mod printing;
@@ -108,10 +109,15 @@ struct App {
     logged_save_error: Option<String>,
     /// The user dictionary file, and the revision of the dictionary last written to it.
     user_dictionary: Option<(std::path::PathBuf, u64)>,
+    /// Start-up and frame timing, when started with `--perf-log`.
+    perf: Option<perf::PerfLog>,
 }
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        if let Some(perf) = &mut self.perf {
+            perf.frame_started(Instant::now());
+        }
         // First, so a command from the control channel is in the session before the shell
         // installs the theme and the UI draws.
         if let Some(control) = &mut self.control {
@@ -179,9 +185,15 @@ impl eframe::App for App {
         if let Some(control) = &mut self.control {
             control.end_frame(ui.ctx());
         }
+        if let Some(perf) = &mut self.perf {
+            perf.frame_finished(Instant::now());
+        }
     }
 
     fn on_exit(&mut self) {
+        if let Some(perf) = &mut self.perf {
+            perf.flush(Instant::now());
+        }
         // Save every unsaved page before the settings and the process go.
         if let Some(notice) = self.shell.flush_unsaved() {
             // The window is closing, so there is no toast to show; the log says it.
@@ -232,7 +244,8 @@ fn open_settings() -> SettingsStore<Prefs> {
 }
 
 fn main() -> eframe::Result<()> {
-    let (open, url, control_port) = match args::parse(std::env::args_os().skip(1)) {
+    let started = Instant::now();
+    let (open, url, control_port, perf_log) = match args::parse(std::env::args_os().skip(1)) {
         Ok(args::Cli::Version) => {
             // A closed stdout is not an error worth crashing over.
             let _ = writeln!(std::io::stdout(), "{}", version_line());
@@ -242,7 +255,12 @@ fn main() -> eframe::Result<()> {
             let _ = write!(std::io::stdout(), "{}", args::USAGE);
             return Ok(());
         }
-        Ok(args::Cli::Launch { open, url, control }) => (open, url, control),
+        Ok(args::Cli::Launch {
+            open,
+            url,
+            control,
+            perf_log,
+        }) => (open, url, control, perf_log),
         Err(e) => {
             let _ = writeln!(std::io::stderr(), "notecraft: {e}\n");
             let _ = write!(std::io::stderr(), "{}", args::USAGE);
@@ -404,12 +422,17 @@ fn main() -> eframe::Result<()> {
                 }
                 None => None,
             };
+            let perf = perf_log.then(|| perf::PerfLog::new(started));
+            if let Some(perf) = &perf {
+                perf.app_ready();
+            }
             Ok(Box::new(App {
                 shell,
                 store,
                 control,
                 logged_save_error: None,
                 user_dictionary: user_dictionary.map(|path| (path, 0)),
+                perf,
             }))
         }),
     );
