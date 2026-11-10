@@ -22,6 +22,7 @@ pub mod links;
 pub mod mock;
 pub mod open;
 pub mod panes;
+pub mod quick_access;
 pub mod recent;
 pub mod replay;
 pub mod search;
@@ -49,11 +50,15 @@ pub use search::{
     SearchSort, SearchState,
 };
 pub use session::{
-    AttachKind, Attached, ConvertOutcome, InsertError, LinkFixOffer, LinkUpdateReport, PageNotice,
+    AttachKind, Attached, ConvertOutcome, ExtraWindow, InsertError, LinkFixOffer, LinkUpdateReport,
+    PageNotice, UrlPasteOffer,
     PageSource, ReadPurpose, ReadRequest, RecoveryItem, Restored, SaveOutcome, SaveState,
     Selection, Session, SpellHit, TextCursor, Utf8Outcome,
 };
-pub use tag_summary::{ItemGroup, SummaryGroup, SummaryItem, TagSummary, TagSummaryState};
+pub use tag_summary::{
+    ItemGroup, SummaryGroup, SummaryItem, SummaryLink, TagSummary, TagSummaryState,
+};
+pub use quick_access::QuickAccess;
 pub use view::PageStyle;
 
 /// Layer number, read by `cargo xtask layers`.

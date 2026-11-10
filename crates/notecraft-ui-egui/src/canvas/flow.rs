@@ -130,6 +130,8 @@ pub(super) enum LinkStatus {
     Ambiguous(Vec<String>),
     /// No page. Clicking creates it.
     Missing,
+    /// A `notecraft://` link (docs/markdown.md section 5.5); the target is the URL itself.
+    Url,
 }
 
 /// The pages page links resolve against, and the page the links are on.
@@ -1297,10 +1299,18 @@ impl Layout<'_> {
             if run.script != Script::None {
                 run_size *= 0.7;
             }
-            let status = run.page_link.as_deref().map(|target| {
-                self.links
-                    .map_or(LinkStatus::Found, |links| links.status(target))
-            });
+            let url_target = run
+                .link
+                .as_deref()
+                .filter(|link| !run.image && notecraft_markdown::url::is_url(link));
+            let status = run
+                .page_link
+                .as_deref()
+                .map(|target| {
+                    self.links
+                        .map_or(LinkStatus::Found, |links| links.status(target))
+                })
+                .or_else(|| url_target.map(|_| LinkStatus::Url));
             let is_link = run.link.is_some() || status.is_some();
             let mut text_color = if let Some(status) = &status {
                 link_color(status, self.tokens)
@@ -1340,9 +1350,10 @@ impl Layout<'_> {
             } else {
                 Color32::TRANSPARENT
             };
-            if let (Some(status), Some(target)) = (status, run.page_link.as_ref()) {
+            let mark_target = run.page_link.as_deref().or(url_target);
+            if let (Some(status), Some(target)) = (status, mark_target) {
                 if !only_bold {
-                    marks.push((job.sections.len(), target.clone(), status));
+                    marks.push((job.sections.len(), target.to_owned(), status));
                 }
             }
             job.append(
@@ -1696,7 +1707,7 @@ fn link_color(status: &LinkStatus, tokens: &ThemeTokens) -> Color32 {
     match status {
         // A link to a page that does not exist yet reads a little quieter.
         LinkStatus::Missing => mix(tokens.accent, tokens.text_muted, 0.4),
-        LinkStatus::Found | LinkStatus::Ambiguous(_) => tokens.accent,
+        LinkStatus::Found | LinkStatus::Ambiguous(_) | LinkStatus::Url => tokens.accent,
     }
 }
 
@@ -1708,7 +1719,7 @@ fn paint_link_marks(painter: &Painter, map: PageToScreen, flow: &Flow, tokens: &
     for unit in &flow.units {
         for link in &unit.links {
             let (dash, gap) = match link.status {
-                LinkStatus::Found => continue,
+                LinkStatus::Found | LinkStatus::Url => continue,
                 LinkStatus::Ambiguous(_) => (1.2 * z, 2.4 * z),
                 LinkStatus::Missing => (5.0 * z, 3.0 * z),
             };

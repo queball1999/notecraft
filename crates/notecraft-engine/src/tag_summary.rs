@@ -316,13 +316,32 @@ pub fn escape_item_text(text: &str) -> String {
     out
 }
 
+/// How a summary page links back to an item's page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SummaryLink {
+    /// A page link of this notebook: the text between `[[` and `]]`.
+    Page(String),
+    /// A `notecraft://` URL, for a page of another notebook (docs/markdown.md section 5.5).
+    Url(String),
+}
+
+/// Most pages of other notebooks a summary page links to by URL. Each one may need an id
+/// written into its frontmatter, so the number is capped; later items show the page title.
+pub const MAX_URL_LINKED_PAGES: usize = 200;
+
+/// A page title made safe to write as the text of a markdown link.
+fn escape_link_label(title: &str) -> String {
+    escape_item_text(title).replace('[', "\\[").replace(']', "\\]")
+}
+
 /// The markdown of a summary page: one heading per group and one list item per tagged item,
 /// each keeping its tag (so it shows the same icon) and ending with a link to its page.
-/// `link` gives the text between `[[` and `]]` for an item's page, or `None` when the page
-/// cannot be linked to (it is in another notebook); the page title is written instead.
+/// `link` says how to link to an item's page: a page link (same notebook), a `notecraft://`
+/// URL (another notebook), or `None` when the page cannot be linked to; the page title is
+/// written instead.
 pub fn summary_page_text(
     summary: &TagSummary,
-    link: &dyn Fn(&SummaryItem) -> Option<String>,
+    link: &dyn Fn(&SummaryItem) -> Option<SummaryLink>,
 ) -> String {
     let mut out = String::new();
     for group in &summary.groups {
@@ -354,10 +373,17 @@ pub fn summary_page_text(
             }
             out.push(' ');
             match link(item) {
-                Some(target) => {
+                Some(SummaryLink::Page(target)) => {
                     out.push_str("[[");
                     out.push_str(&target);
                     out.push_str("]]");
+                }
+                Some(SummaryLink::Url(url)) => {
+                    out.push('[');
+                    out.push_str(&escape_link_label(&item.page_title));
+                    out.push_str("](");
+                    out.push_str(&url);
+                    out.push(')');
                 }
                 None => out.push_str(&escape_item_text(&item.page_title)),
             }
@@ -444,6 +470,23 @@ mod tests {
         assert_eq!(escape_item_text("# 5 items"), "# 5 items");
     }
 
+    #[test]
+    fn a_page_in_another_notebook_links_by_url_with_a_safe_label() {
+        let mut other = item("idea", "Home", "Odd [name]", 0, "from afar");
+        other.page_title = "Odd [name] #x".to_owned();
+        let summary = TagSummary {
+            groups: group_items(vec![other], SummaryGroup::Tag, false),
+            ..TagSummary::default()
+        };
+        let url = "notecraft://open?notebook=nb_2&page=pg_9";
+        let text =
+            summary_page_text(&summary, &|_| Some(SummaryLink::Url(url.to_owned())));
+        assert_eq!(
+            text,
+            format!("## Idea\n\n- #idea from afar [Odd \\[name\\] \\#x]({url})\n")
+        );
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn the_summary_page_keeps_tags_and_links_back() {
@@ -456,7 +499,7 @@ mod tests {
             ..TagSummary::default()
         };
         let text = summary_page_text(&summary, &|it| {
-            (it.page_title != "Beta").then(|| it.page_title.clone())
+            (it.page_title != "Beta").then(|| SummaryLink::Page(it.page_title.clone()))
         });
         assert_eq!(
             text,

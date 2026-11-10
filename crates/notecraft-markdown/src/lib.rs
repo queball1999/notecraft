@@ -61,6 +61,7 @@ mod tag_defs;
 pub mod tags;
 #[cfg(test)]
 mod tags_tests;
+pub mod url;
 
 pub use block::{
     Align, Block, BlockKind, Cell, ListItem, ListKind, Math, Run, Script, Span, Table,
@@ -76,6 +77,7 @@ pub use edit::{apply_edits, Edit, EditError, Editor};
 pub use frontmatter::{parse as parse_frontmatter, Entry, Frontmatter, Value};
 pub use link_resolve::{fold as fold_link_text, LinkIndex, LinkPage, Resolved, MAX_CANDIDATES};
 pub use links::{find_page_links, page_links_of, PageLink, MAX_PAGE_LINKS};
+pub use url::{find_urls, NoteCraftUrl, UrlSpan};
 pub use parse::{parse_blocks, MAX_DEPTH, MAX_PARSE_BYTES};
 pub use style::{LineEnding, Style};
 pub use tag_defs::{

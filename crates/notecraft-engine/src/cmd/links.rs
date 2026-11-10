@@ -61,7 +61,7 @@ fn section_named_by(session: &Session, target: &str) -> Option<String> {
 }
 
 /// Show page `id`, selecting its section and notebook too. `false` for an unknown page.
-fn show_page(session: &mut Session, id: &str) -> bool {
+pub(super) fn show_page(session: &mut Session, id: &str) -> bool {
     let found = session.notebooks().iter().find_map(|nb| {
         nb.section_of_page(id)
             .map(|s| (nb.id.clone(), s.id.clone()))

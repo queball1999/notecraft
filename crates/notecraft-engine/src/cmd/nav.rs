@@ -37,16 +37,32 @@ pub(super) fn notebook_select(
     args: &Map<String, Value>,
 ) -> Result<CommandOutput, CommandError> {
     let id = id_arg(args);
-    let Some(notebook) = session.notebooks().iter().find(|nb| nb.id == id) else {
-        return Err(not_found(ids::NAV_NOTEBOOK_SELECT, "notebook", id));
-    };
+    match notebook_selection(session, id) {
+        Some(selection) => Ok(apply(session, selection)),
+        None => Err(not_found(ids::NAV_NOTEBOOK_SELECT, "notebook", id)),
+    }
+}
+
+/// The selection that shows notebook `id` at its first section's first page.
+fn notebook_selection(session: &Session, id: &str) -> Option<Selection> {
+    let notebook = session.notebooks().iter().find(|nb| nb.id == id)?;
     let section = notebook.first_section();
-    let selection = Selection {
+    Some(Selection {
         notebook: Some(notebook.id.clone()),
         section: section.map(|s| s.id.clone()),
         page: section.and_then(|s| s.pages.first()).map(|p| p.id.clone()),
-    };
-    Ok(apply(session, selection))
+    })
+}
+
+/// Show notebook `id` at its first page. Returns whether it is open.
+pub(super) fn select_notebook(session: &mut Session, id: &str) -> bool {
+    match notebook_selection(session, id) {
+        Some(selection) => {
+            apply(session, selection);
+            true
+        }
+        None => false,
+    }
 }
 
 /// `nav.section.select { id }`: show a section, at its first page.

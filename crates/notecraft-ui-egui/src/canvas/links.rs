@@ -49,8 +49,22 @@ pub(super) fn interact(
     else {
         return false;
     };
-    clicked.push(follow(&link.target));
+    clicked.push(if link.status == LinkStatus::Url {
+        open_url(&link.target)
+    } else {
+        follow(&link.target)
+    });
     true
+}
+
+/// The `link.open_url` command for a `notecraft://` link.
+pub(super) fn open_url(url: &str) -> Clicked {
+    let mut args = Map::new();
+    args.insert("url".to_owned(), Value::from(url));
+    Clicked {
+        command: ids::LINK_OPEN_URL,
+        args: Value::Object(args),
+    }
 }
 
 /// The `link.follow` command for a link target.
@@ -68,6 +82,9 @@ pub(super) fn follow(target: &str) -> Clicked {
 fn tip(response: &Response, target: &str, status: &LinkStatus) {
     match status {
         LinkStatus::Found => {}
+        LinkStatus::Url => {
+            response.clone().on_hover_text("Opens the linked NoteCraft page");
+        }
         LinkStatus::Ambiguous(candidates) => {
             response.clone().on_hover_ui_at_pointer(|ui| {
                 ui.label("More than one page matches. Opens the closest:");

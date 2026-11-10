@@ -132,7 +132,7 @@ pub(super) fn open_notebook(
 
 /// Show a scanned notebook (replacing the sample notebooks) and remember its folder. Returns
 /// the scan warnings.
-fn register_notebook(session: &mut Session, folder: &Path, nav: NavOpened) -> Vec<String> {
+pub(super) fn register_notebook(session: &mut Session, folder: &Path, nav: NavOpened) -> Vec<String> {
     let NavOpened { opened, titles } = nav;
     let notebook_id = opened.notebook.id.clone();
     session.open_notebook(opened.notebook);

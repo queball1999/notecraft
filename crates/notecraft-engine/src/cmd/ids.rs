@@ -573,6 +573,28 @@ command_ids! {
     /// Close the offer to fix links after an outside rename without fixing them.
     LINKS_FIX_DISMISS = "links.fix_dismiss";
 
+    // Links outside the notebook, windows, and the Quick Access Toolbar (Phase 3)
+    /// Copy a notecraft:// link to a page, so it can be pasted into a note, a message, or a browser.
+    PAGE_COPY_LINK = "page.copy_link";
+    /// Open the page a notecraft:// link points to, in any notebook NoteCraft knows.
+    LINK_OPEN_URL = "link.open_url";
+    /// Turn a pasted notecraft:// link to a page of this notebook into a page link.
+    LINKS_CONVERT_PASTED_URL = "links.convert_pasted_url";
+    /// Keep a pasted notecraft:// link as the web link it is.
+    LINKS_KEEP_PASTED_URL = "links.keep_pasted_url";
+    /// Go back to the page shown before this one.
+    NAV_BACK = "nav.back";
+    /// Go forward again after going back.
+    NAV_FORWARD = "nav.forward";
+    /// Close one of the extra windows.
+    WINDOW_CLOSE = "window.close";
+    /// Add a command to the Quick Access Toolbar.
+    QAT_ADD = "qat.add";
+    /// Remove a command from the Quick Access Toolbar.
+    QAT_REMOVE = "qat.remove";
+    /// Put the Quick Access Toolbar back to Undo, Redo, and Back.
+    QAT_RESET = "qat.reset";
+
     // Search (Phase 2)
     /// Show the search box, ready to type in.
     SEARCH_OPEN = "search.open";

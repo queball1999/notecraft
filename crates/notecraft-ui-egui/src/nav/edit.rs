@@ -275,6 +275,10 @@ pub(crate) fn page_menu(
             ui.close();
         }
     }
+    if ui.button("Copy Link to Page").clicked() {
+        out.push(command(ids::PAGE_COPY_LINK, &[("id", id.clone())]));
+        ui.close();
+    }
     if ui.button("Delete Page").clicked() {
         out.push(command(ids::PAGE_DELETE, &[("id", id)]));
         ui.close();
