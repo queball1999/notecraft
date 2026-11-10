@@ -38,6 +38,9 @@ mod link_tests;
 mod missing_item;
 pub mod nav;
 pub mod picker;
+mod print_dialog;
+#[cfg(test)]
+mod print_tests;
 pub mod replay_bar;
 #[cfg(test)]
 mod replay_tests;
@@ -63,6 +66,7 @@ mod whats_new;
 pub use about::AppInfo;
 pub use app_shell::{AppShell, REGIONS};
 pub use picker::{FilePicker, NoPicker};
+pub use print_dialog::{NoPrintHost, PrintHost};
 pub use toast::Toasts;
 
 /// Layer number, read by `cargo xtask layers`.

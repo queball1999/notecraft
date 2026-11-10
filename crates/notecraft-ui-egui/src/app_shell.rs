@@ -154,6 +154,8 @@ pub struct AppShell {
     missing_item: crate::missing_item::MissingItem,
     /// The Insert Table dialog (a typed number of rows and columns).
     insert_table: crate::insert_table::InsertTable,
+    /// The Print dialog (PR 3.7).
+    print: crate::print_dialog::PrintDialog,
     /// Text for the clipboard, put there on the next frame.
     pending_copy: Option<String>,
     /// The temporary file holding a clipboard picture while Paste as Picture runs.
@@ -217,6 +219,9 @@ impl AppShell {
             customize_tags: crate::customize_tags::CustomizeTags::new(),
             missing_item: crate::missing_item::MissingItem::default(),
             insert_table: crate::insert_table::InsertTable::default(),
+            print: crate::print_dialog::PrintDialog::new(std::rc::Rc::new(
+                crate::print_dialog::NoPrintHost,
+            )),
             pending_copy: None,
             #[cfg(test)]
             ran: Vec::new(),
@@ -369,6 +374,22 @@ impl AppShell {
     pub fn with_picker(mut self, picker: Box<dyn FilePicker>) -> Self {
         self.picker = picker;
         self
+    }
+
+    /// Send print jobs and look for printers through `host` (the desktop app passes
+    /// `craft-print`).
+    pub fn with_print_host(
+        mut self,
+        host: std::rc::Rc<dyn crate::print_dialog::PrintHost>,
+    ) -> Self {
+        self.print.set_host(host);
+        self
+    }
+
+    /// Whether the Print dialog is open (tests).
+    #[cfg(test)]
+    pub(crate) fn print_dialog(&self) -> &crate::print_dialog::PrintDialog {
+        &self.print
     }
 
     /// Restore the recent list without a command, from saved settings.
@@ -575,6 +596,15 @@ impl AppShell {
             self.insert_table.open();
             return None;
         }
+        if (id == ids::FILE_PRINT.as_str() || id == ids::FILE_PRINT_PREVIEW.as_str())
+            && args.as_object().is_none_or(Map::is_empty)
+        {
+            // Print and Print Preview without arguments open the Print dialog, which has the
+            // preview in it and sends `file.print` with the choices.
+            self.ribbon.close_backstage();
+            self.print.open(&self.session);
+            return None;
+        }
         let args = self.fill_path(id, args)?;
         let result = self.registry.run(&mut self.session, id, args);
         if let Some(temp) = self.paste_temp.take() {
@@ -597,6 +627,8 @@ impl AppShell {
             } else if id == ids::FILE_EXPORT_PDF.as_str() {
                 self.ribbon.close_backstage();
                 self.toasts.push(export_done_text(&output.value));
+            } else if id == ids::FILE_PRINT.as_str() {
+                self.after_print(&output.value);
             } else if id == ids::FILE_ABOUT.as_str() {
                 self.ribbon.open_backstage_on(ids::FILE_ABOUT);
             } else if id == ids::HELP_WHATS_NEW.as_str() {
@@ -609,6 +641,30 @@ impl AppShell {
             }
         }
         Some(result)
+    }
+
+    /// What follows a `file.print` that ran: a job for a printer goes to the print host (the
+    /// dialog then shows how it went), and a PDF written for print to file is announced.
+    fn after_print(&mut self, value: &Value) {
+        if let Some(job) = self.session.take_print_job() {
+            self.print.send(job);
+            return;
+        }
+        if value.get("destination").and_then(Value::as_str) == Some("file") {
+            self.print.close();
+            let sheets = value.get("sheets").and_then(Value::as_u64).unwrap_or(1);
+            let path = value
+                .get("path")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let what = if sheets == 1 {
+                "1 sheet".to_owned()
+            } else {
+                format!("{sheets} sheets")
+            };
+            self.toasts
+                .push(format!("Printed {what} to a PDF file: {path}"));
+        }
     }
 
     /// Ctrl+V with a picture (and no text) on the clipboard inserts the picture. The window
@@ -823,6 +879,39 @@ impl AppShell {
         }
     }
 
+    /// Draw the Print dialog and run what it asks for.
+    fn show_print_dialog(&mut self, ctx: &egui::Context, tokens: &ThemeTokens) {
+        use crate::print_dialog::PrintAction;
+        let outcome = self.print.show(ctx, tokens, &self.session);
+        for action in outcome.actions {
+            match action {
+                PrintAction::Print(args) => {
+                    self.dispatch(ids::FILE_PRINT.as_str(), Value::Object(args));
+                }
+                PrintAction::ToFile(mut args) => {
+                    let scope = args
+                        .get("scope")
+                        .and_then(Value::as_str)
+                        .and_then(notecraft_engine::session::PdfScope::from_id)
+                        .unwrap_or(notecraft_engine::session::PdfScope::Page);
+                    let name = format!("{}.pdf", self.session.pdf_file_stem(scope));
+                    // Canceling the save dialog leaves the Print dialog open.
+                    if let Some(path) = self.picker.save_pdf("Print to PDF File", &name) {
+                        args.insert("path".to_owned(), Value::from(path));
+                        self.dispatch(ids::FILE_PRINT.as_str(), Value::Object(args));
+                    }
+                }
+            }
+        }
+        if let Some(receipt) = outcome.sent {
+            self.toasts.push(format!("Sent to the printer. {receipt}"));
+        }
+        if let Some(why) = outcome.failed {
+            self.toasts
+                .push(format!("The print job was not sent: {why}"));
+        }
+    }
+
     /// Put text a command asked to copy on the clipboard.
     fn flush_copy(&mut self, ctx: &egui::Context) {
         if let Some(text) = self.pending_copy.take() {
@@ -846,6 +935,7 @@ impl AppShell {
         let mut table_clicks = Vec::new();
         self.insert_table.show(ui.ctx(), &tokens, &mut table_clicks);
         self.dispatch_all(table_clicks);
+        self.show_print_dialog(ui.ctx(), &tokens);
         let pressed = self.shortcuts.pressed(ui.ctx());
         self.dispatch_all(pressed);
         self.insert_dropped_files(ui.ctx());
@@ -2424,14 +2514,14 @@ mod tests {
         harness.get_by_label("File").click();
         harness.run();
         assert!(harness.state().ribbon().backstage_open());
-        // Print is still Coming Soon (Export has its own page since PR 3.6).
-        harness.get_by_label("Print").click();
+        // Options is still Coming Soon (Print has its dialog since PR 3.7, Export its page since PR 3.6).
+        harness.get_by_label("Options").click();
         harness.run();
         assert!(harness
             .state()
             .toasts()
             .texts()
-            .any(|t| t == "Coming Soon: Print"));
+            .any(|t| t == "Coming Soon: Options"));
         harness.get_by_label("Back").click();
         harness.run();
         assert!(!harness.state().ribbon().backstage_open());
