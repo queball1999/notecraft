@@ -128,6 +128,33 @@ const EXPORT_PDF_ARGS: &[ArgSpec] = &[
         "Print the page's background color (false by default).",
     ),
 ];
+const EXPORT_HTML_ARGS: &[ArgSpec] = &[
+    ArgSpec::optional(
+        "scope",
+        ArgKind::String,
+        "page (the page shown, the default) or section (every page of the section shown).",
+    ),
+    ArgSpec::optional(
+        "path",
+        ArgKind::String,
+        "The HTML file to write; the app asks with a save dialog when omitted. A name with no extension gets .html.",
+    ),
+    ArgSpec::optional(
+        "include_title",
+        ArgKind::Bool,
+        "Write the page title and date at the top of each page (true by default).",
+    ),
+    ArgSpec::optional(
+        "page_style",
+        ArgKind::Bool,
+        "Follow the page's background color and rule lines (true by default).",
+    ),
+];
+const EXPORT_ZIP_ARGS: &[ArgSpec] = &[ArgSpec::optional(
+    "path",
+    ArgKind::String,
+    "The zip file to write; the app asks with a save dialog when omitted. A name with no extension gets .zip.",
+)];
 const RECENT_REMOVE_ARGS: &[ArgSpec] = &[
     ArgSpec::required(
         "path",
@@ -1000,6 +1027,20 @@ pub(super) static SPECS: &[CommandSpec] = &[
         "Save the page or section shown as a PDF file.",
     )
     .args(EXPORT_PDF_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::FILE_EXPORT_HTML,
+        "Export to HTML",
+        "Save the page or section shown as one self-contained HTML file.",
+    )
+    .args(EXPORT_HTML_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::FILE_EXPORT_ZIP,
+        "Export Notebook as Zip",
+        "Save the notebook folder as a zip file, without its search index.",
+    )
+    .args(EXPORT_ZIP_ARGS)
     .ready(),
     CommandSpec::new(ids::FILE_OPTIONS, "Options", "Open the NoteCraft settings."),
     CommandSpec::new(
@@ -2665,6 +2706,8 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (ids::FILE_OPEN_NOTEBOOK, file::open_notebook),
     (ids::FILE_OPEN, file::open_file),
     (ids::FILE_EXPORT_PDF, export::export_pdf),
+    (ids::FILE_EXPORT_HTML, export::export_html),
+    (ids::FILE_EXPORT_ZIP, export::export_zip),
     (ids::FILE_RECENT_CLEAR, file::recent_clear),
     (ids::FILE_RECENT_REMOVE, file::recent_remove),
     (ids::FILE_ABOUT, file::about),

@@ -23,6 +23,9 @@ krilla.workspace = true
 skrifa.workspace = true
 epaint_default_fonts.workspace = true
 tracing.workspace = true
+image.workspace = true
+zip.workspace = true
+hayro.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

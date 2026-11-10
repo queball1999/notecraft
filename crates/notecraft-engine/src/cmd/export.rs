@@ -2,6 +2,10 @@
 //! page_color? }`: write the page shown, or every page of the section shown, to a PDF file
 //! (docs/printing.md, build_plan/05 PR 3.6).
 //!
+//! `file.export_html { scope?, path, include_title?, page_style? }` writes the same pages to one
+//! self-contained HTML file, and `file.export_zip { path }` zips the notebook folder without its
+//! search index (build_plan/05 PR 3.8).
+//!
 //! The `path` argument is optional in the schema so the File > Export buttons can send the
 //! command without one; the front end then asks with the OS save dialog and sends it again with
 //! the path. Run without a path (from the control channel), the command fails with
@@ -11,15 +15,44 @@ use std::path::Path;
 
 use serde_json::json;
 
-use super::{ids, CommandError, CommandOutput, Map, Value};
-use crate::export::{Orientation, PdfFonts, PdfOptions};
+use super::{ids, CommandError, CommandId, CommandOutput, Map, Value};
+use crate::export::{zip_notebook, HtmlOptions, Orientation, PdfFonts, PdfOptions};
 use crate::session::{PdfScope, Session};
 use notecraft_canvas::PaperSize;
 
-fn bad(reason: impl Into<String>) -> CommandError {
+fn invalid(id: CommandId, reason: impl Into<String>) -> CommandError {
     CommandError::InvalidArgs {
-        id: ids::FILE_EXPORT_PDF,
+        id,
         reason: reason.into(),
+    }
+}
+
+fn bad(reason: impl Into<String>) -> CommandError {
+    invalid(ids::FILE_EXPORT_PDF, reason)
+}
+
+fn string_arg_of<'a>(
+    id: CommandId,
+    args: &'a Map<String, Value>,
+    name: &str,
+) -> Result<Option<&'a str>, CommandError> {
+    match args.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.as_str())),
+        Some(_) => Err(invalid(id, format!("{name} must be text"))),
+    }
+}
+
+fn bool_arg_of(
+    id: CommandId,
+    args: &Map<String, Value>,
+    name: &str,
+    default: bool,
+) -> Result<bool, CommandError> {
+    match args.get(name) {
+        None | Some(Value::Null) => Ok(default),
+        Some(Value::Bool(value)) => Ok(*value),
+        Some(_) => Err(invalid(id, format!("{name} must be true or false"))),
     }
 }
 
@@ -27,19 +60,11 @@ fn string_arg<'a>(
     args: &'a Map<String, Value>,
     name: &str,
 ) -> Result<Option<&'a str>, CommandError> {
-    match args.get(name) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(text)) => Ok(Some(text.as_str())),
-        Some(_) => Err(bad(format!("{name} must be text"))),
-    }
+    string_arg_of(ids::FILE_EXPORT_PDF, args, name)
 }
 
 fn bool_arg(args: &Map<String, Value>, name: &str, default: bool) -> Result<bool, CommandError> {
-    match args.get(name) {
-        None | Some(Value::Null) => Ok(default),
-        Some(Value::Bool(value)) => Ok(*value),
-        Some(_) => Err(bad(format!("{name} must be true or false"))),
-    }
+    bool_arg_of(ids::FILE_EXPORT_PDF, args, name, default)
 }
 
 /// The options the arguments ask for, on top of the defaults.
@@ -118,6 +143,136 @@ pub(super) fn export_pdf(
             "pages": job.pages.len(),
             "pdf_pages": out.page_count,
             "bytes": out.bytes.len(),
+        }),
+    })
+}
+
+
+/// The target path of an export: 1 to 4096 characters with no control characters, a folder
+/// that exists, not a folder itself, and one of `extensions` (the first is added when the name
+/// has none).
+fn target_path(
+    id: CommandId,
+    path: &str,
+    extensions: &[&str],
+    what: &str,
+) -> Result<String, CommandError> {
+    if path.trim().is_empty() || path.len() > 4096 || path.chars().any(char::is_control) {
+        return Err(invalid(
+            id,
+            "path must be 1 to 4096 characters with no control characters",
+        ));
+    }
+    let file = Path::new(path);
+    let path = match file.extension().and_then(|e| e.to_str()) {
+        None => format!("{path}.{}", extensions.first().copied().unwrap_or("out")),
+        Some(ext) if extensions.iter().any(|e| ext.eq_ignore_ascii_case(e)) => path.to_owned(),
+        Some(_) => {
+            return Err(invalid(
+                id,
+                format!("the file name must end in .{}", extensions.join(" or .")),
+            ))
+        }
+    };
+    let target = Path::new(&path);
+    let parent_ok = target
+        .parent()
+        .is_none_or(|parent| parent.as_os_str().is_empty() || parent.is_dir());
+    if !parent_ok {
+        return Err(invalid(
+            id,
+            format!("the folder for the {what} was not found: {path}. Choose a folder that exists."),
+        ));
+    }
+    if target.is_dir() {
+        return Err(invalid(id, "that path is a folder; choose a file name"));
+    }
+    Ok(path)
+}
+
+fn scope_of(id: CommandId, args: &Map<String, Value>) -> Result<PdfScope, CommandError> {
+    match string_arg_of(id, args, "scope")? {
+        None => Ok(PdfScope::Page),
+        Some(text) => {
+            PdfScope::from_id(text).ok_or_else(|| invalid(id, "scope must be page or section"))
+        }
+    }
+}
+
+/// `file.export_html { scope?, path, include_title?, page_style? }`: write the page shown, or
+/// every page of the section shown, to one self-contained HTML file. Returns `{ path, scope,
+/// pages, bytes, max_bytes, pictures_left_out, truncated }`.
+pub(super) fn export_html(
+    session: &mut Session,
+    args: &Map<String, Value>,
+) -> Result<CommandOutput, CommandError> {
+    let id = ids::FILE_EXPORT_HTML;
+    let scope = scope_of(id, args)?;
+    let path = string_arg_of(id, args, "path")?.ok_or_else(|| {
+        invalid(
+            id,
+            "path is required; the app asks with a save dialog when it is omitted",
+        )
+    })?;
+    let path = target_path(id, path, &["html", "htm"], "HTML file")?;
+    let options = HtmlOptions {
+        include_title: bool_arg_of(id, args, "include_title", true)?,
+        page_style: bool_arg_of(id, args, "page_style", true)?,
+        ..HtmlOptions::default()
+    };
+    let job = session.pdf_job(scope).map_err(|why| invalid(id, why))?;
+    let out = job
+        .export_html(session.tags(), &options)
+        .map_err(|err| invalid(id, err.to_string()))?;
+    craft_atomic::atomic_write(Path::new(&path), out.html.as_bytes())
+        .map_err(|err| invalid(id, format!("the HTML file could not be saved: {err}")))?;
+    tracing::info!(path = %path, pages = out.pages, "exported an HTML file");
+    Ok(CommandOutput {
+        value: json!({
+            "path": path,
+            "scope": scope.id(),
+            "pages": out.pages,
+            "bytes": out.html.len(),
+            "max_bytes": options.max_bytes,
+            "pictures_left_out": out.pictures_left_out,
+            "truncated": out.truncated,
+        }),
+    })
+}
+
+/// `file.export_zip { path }`: zip the notebook shown, as its folder is on disk, minus the
+/// search index. Returns `{ path, files, folders, bytes, zip_bytes, skipped }`.
+pub(super) fn export_zip(
+    session: &mut Session,
+    args: &Map<String, Value>,
+) -> Result<CommandOutput, CommandError> {
+    let id = ids::FILE_EXPORT_ZIP;
+    let path = string_arg_of(id, args, "path")?.ok_or_else(|| {
+        invalid(
+            id,
+            "path is required; the app asks with a save dialog when it is omitted",
+        )
+    })?;
+    let path = target_path(id, path, &["zip"], "zip file")?;
+    let notebook = session
+        .current_notebook()
+        .map(|nb| nb.id.clone())
+        .ok_or_else(|| invalid(id, "There is no notebook open."))?;
+    let root = session
+        .notebook_root(&notebook)
+        .map(Path::to_path_buf)
+        .ok_or_else(|| invalid(id, "This notebook has no folder on disk to zip."))?;
+    let report =
+        zip_notebook(&root, Path::new(&path)).map_err(|err| invalid(id, err.to_string()))?;
+    tracing::info!(path = %path, files = report.files, "exported a notebook zip");
+    Ok(CommandOutput {
+        value: json!({
+            "path": path,
+            "files": report.files,
+            "folders": report.folders,
+            "bytes": report.bytes,
+            "zip_bytes": report.zip_bytes,
+            "skipped": report.skipped,
         }),
     })
 }
@@ -213,5 +368,114 @@ mod tests {
             sections: Vec::new(),
         });
         assert!(run(&mut empty, json!({ "path": out.to_string_lossy() })).is_err());
+    }
+
+    fn run_id(session: &mut Session, id: &str, args: Value) -> Result<Value, String> {
+        Registry::builtin()
+            .run(session, id, args)
+            .map(|out| out.value)
+            .map_err(|err| err.to_string())
+    }
+
+    #[test]
+    fn exports_the_page_and_the_section_to_html_files() {
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        let mut session = page_session(&dir.path().join("nb"));
+        let page = dir.path().join("page");
+        let out = run_id(
+            &mut session,
+            "file.export_html",
+            json!({ "scope": "page", "path": page.to_string_lossy() }),
+        )
+        .expect("page export");
+        // A name with no extension gets .html.
+        let written = dir.path().join("page.html");
+        assert_eq!(out["path"], json!(written.to_string_lossy()));
+        assert_eq!(out["pages"], json!(1));
+        assert_eq!(out["truncated"], json!(false));
+        let html = std::fs::read_to_string(&written).expect("html file");
+        assert!(html.starts_with("<!doctype html>"));
+        assert!(html.contains("First page text with a"));
+        assert!(html.contains("<a href=\"https://example.com\""));
+        assert_eq!(out["bytes"], json!(html.len()));
+        let section = dir.path().join("section.html");
+        let out = run_id(
+            &mut session,
+            "file.export_html",
+            json!({ "scope": "section", "path": section.to_string_lossy(), "include_title": false }),
+        )
+        .expect("section export");
+        assert_eq!(out["pages"], json!(2));
+        let html = std::fs::read_to_string(&section).expect("html");
+        assert!(html.contains("Second page text."));
+        assert!(html.contains("id=\"page-2\""));
+        assert!(!html.contains("<header class=\"title\">"));
+    }
+
+    #[test]
+    fn html_export_refuses_bad_arguments_and_writes_nothing() {
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        let mut session = page_session(&dir.path().join("nb"));
+        let out = dir.path().join("x.html");
+        for args in [
+            json!({}),
+            json!({ "path": out.to_string_lossy(), "scope": "notebook" }),
+            json!({ "path": dir.path().join("x.txt").to_string_lossy() }),
+            json!({ "path": dir.path().join("missing/x.html").to_string_lossy() }),
+            json!({ "path": out.to_string_lossy(), "page_style": "yes" }),
+        ] {
+            assert!(
+                run_id(&mut session, "file.export_html", args.clone()).is_err(),
+                "{args}"
+            );
+        }
+        assert!(!out.exists());
+    }
+
+    #[test]
+    fn exports_the_notebook_as_a_zip_without_the_index() {
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        let notebook = dir.path().join("nb");
+        let mut session = page_session(&notebook);
+        std::fs::create_dir_all(notebook.join(".notecraft")).expect("dir");
+        std::fs::write(notebook.join(".notecraft/index.sqlite"), b"index").expect("index");
+        std::fs::write(notebook.join(".notecraft/index.sqlite-wal"), b"wal").expect("wal");
+        let target = dir.path().join("backup");
+        let out = run_id(
+            &mut session,
+            "file.export_zip",
+            json!({ "path": target.to_string_lossy() }),
+        )
+        .expect("zip export");
+        let written = dir.path().join("backup.zip");
+        assert_eq!(out["path"], json!(written.to_string_lossy()));
+        let archive =
+            zip::ZipArchive::new(std::fs::File::open(&written).expect("file")).expect("zip");
+        let names: Vec<String> = archive
+            .file_names()
+            .filter_map(|n| n.ok().map(|n| n.into_owned()))
+            .collect();
+        assert!(names.contains(&"nb/Sec/One.md".to_owned()), "{names:?}");
+        assert!(names.contains(&"nb/Sec/Two.md".to_owned()));
+        assert!(names.iter().all(|n| !n.contains("index.sqlite")), "{names:?}");
+        assert_eq!(out["skipped"], json!([]));
+        // Bad arguments write nothing.
+        for args in [
+            json!({}),
+            json!({ "path": dir.path().join("x.rar").to_string_lossy() }),
+            json!({ "path": dir.path().join("missing/x.zip").to_string_lossy() }),
+        ] {
+            assert!(
+                run_id(&mut session, "file.export_zip", args.clone()).is_err(),
+                "{args}"
+            );
+        }
+        let mut empty = Session::new();
+        assert!(run_id(
+            &mut empty,
+            "file.export_zip",
+            json!({ "path": dir.path().join("e.zip").to_string_lossy() })
+        )
+        .is_err());
     }
 }

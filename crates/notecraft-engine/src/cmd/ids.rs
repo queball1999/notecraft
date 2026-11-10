@@ -42,6 +42,10 @@ command_ids! {
     FILE_EXPORT = "file.export";
     /// Export the page or section shown to a PDF file.
     FILE_EXPORT_PDF = "file.export_pdf";
+    /// Export the page or section shown to one self-contained HTML file.
+    FILE_EXPORT_HTML = "file.export_html";
+    /// Export the notebook shown as a zip of its folder, without the search index.
+    FILE_EXPORT_ZIP = "file.export_zip";
     /// Open the NoteCraft settings.
     FILE_OPTIONS = "file.options";
     /// Show the version, build, and licenses.

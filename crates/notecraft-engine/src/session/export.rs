@@ -18,7 +18,9 @@ use super::attach::attachment_path_in;
 use super::page_style::style_from_text;
 use super::Session;
 use crate::export::{
-    export_pdf, PdfError, PdfFonts, PdfInput, PdfOptions, PdfOutput, PdfPage, PictureSource,
+    export_html, export_pdf, sniff_mime, HtmlAsset, HtmlAssets, HtmlError, HtmlInput, HtmlOptions,
+    HtmlOutput, PdfError, PdfFonts, PdfInput, PdfOptions, PdfOutput, PdfPage, PictureSource,
+    MAX_PICTURE_BYTES,
 };
 use crate::view::PageStyle;
 
@@ -86,6 +88,43 @@ impl PdfJob {
             options,
             title: &self.title,
         })
+    }
+}
+
+impl PdfJob {
+    /// Write the job to one self-contained HTML string (File > Export > HTML).
+    pub fn export_html(
+        &self,
+        tags: &notecraft_markdown::TagSet,
+        options: &HtmlOptions,
+    ) -> Result<HtmlOutput, HtmlError> {
+        export_html(&HtmlInput {
+            pages: &self.pages,
+            tags,
+            links: Some(&self.links),
+            assets: self,
+            options,
+            title: &self.title,
+        })
+    }
+}
+
+impl HtmlAssets for PdfJob {
+    fn asset(&self, page_id: &str, link: &str) -> Result<HtmlAsset, String> {
+        let folder = self.folders.get(page_id).map(PathBuf::as_path);
+        let path = attachment_path_in(folder, link)
+            .ok_or_else(|| "not a picture file in this notebook".to_owned())?;
+        let meta = std::fs::metadata(&path).map_err(|_| "the file is missing".to_owned())?;
+        if !meta.is_file() {
+            return Err("the file is missing".to_owned());
+        }
+        if meta.len() > MAX_PICTURE_BYTES as u64 {
+            return Err("the picture is too large to embed".to_owned());
+        }
+        let bytes = std::fs::read(&path).map_err(|_| "the file could not be read".to_owned())?;
+        let mime =
+            sniff_mime(&bytes).ok_or_else(|| "not a PNG, JPEG, WebP, or SVG picture".to_owned())?;
+        Ok(HtmlAsset { mime, bytes })
     }
 }
 

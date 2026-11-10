@@ -15,11 +15,14 @@
 
 mod display;
 mod fonts;
+mod html;
 mod ink;
 mod layout;
 mod model;
+mod notebook_zip;
 mod paginate;
 mod shapes;
+mod svg;
 mod tags;
 mod text;
 mod write;
@@ -28,10 +31,15 @@ use std::collections::HashSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 pub use fonts::{FontSource, PdfFonts};
+pub use html::{
+    export_html, sniff_mime, HtmlAsset, HtmlAssets, HtmlError, HtmlInput, HtmlOptions, HtmlOutput,
+    NoAssets, MAX_HTML_BYTES, MAX_PICTURE_BYTES,
+};
 pub use model::{
     Fit, NoPictures, Orientation, PdfError, PdfInput, PdfOptions, PdfOutput, PdfPage,
     PictureSource, Tile,
 };
+pub use notebook_zip::{is_excluded as zip_excludes, zip_notebook, ZipError, ZipReport, MAX_ZIP_BYTES, MAX_ZIP_ENTRIES};
 pub use paginate::{cut as cut_points, POINTS_PER_UNIT};
 
 /// Write `input.pages` to one PDF, each page cut into as many PDF pages as it needs.
@@ -99,5 +107,7 @@ fn build(input: &PdfInput<'_>) -> Result<PdfOutput, PdfError> {
     })
 }
 
+#[cfg(test)]
+mod html_tests;
 #[cfg(test)]
 mod tests;
