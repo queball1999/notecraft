@@ -1,6 +1,7 @@
 //! One ribbon button: large, small, or icon-only, with an optional split or dropdown menu
 //! and a tooltip that says when its command is Coming Soon.
 
+use crate::i18n::tr;
 use craft_ui::buttons::{ButtonVisuals, IconButton, IconButtonStyle};
 use egui::{
     Color32, CornerRadius, FontId, Galley, Popup, PopupCloseBehavior, Rect, SetOpenCommand, Stroke,
@@ -9,7 +10,7 @@ use egui::{
 use notecraft_engine::cmd::{ids, Map, Status, Value};
 use std::sync::Arc;
 
-use super::spec::{Button, Combo, Menu, Size};
+use super::spec::{Button, Combo, Item, Menu, Size};
 use super::{combo, keytips, menus, ActivePen, ActiveTool, Clicked, KeyFrame, Look};
 use crate::icons::{self, IconColors};
 use crate::themes::{mix, ButtonStyle, ThemeTokens};
@@ -147,19 +148,16 @@ fn show_enabled(
 
     let (size, galley) = match drawn {
         Size::Large => {
-            let galley = ui.painter().layout(
-                button.label.to_owned(),
-                font,
-                Color32::PLACEHOLDER,
-                LARGE_WRAP,
-            );
+            let galley = ui
+                .painter()
+                .layout(button.text(), font, Color32::PLACEHOLDER, LARGE_WRAP);
             let width = (galley.size().x + 12.0).max(48.0);
             (egui::vec2(width, large_height), Some(galley))
         }
         Size::Small => {
-            let galley =
-                ui.painter()
-                    .layout_no_wrap(button.label.to_owned(), font, Color32::PLACEHOLDER);
+            let galley = ui
+                .painter()
+                .layout_no_wrap(button.text(), font, Color32::PLACEHOLDER);
             let arrow = if has_menu { ARROW } else { 0.0 };
             let width = 4.0 + 16.0 + 5.0 + galley.size().x + 6.0 + arrow;
             (egui::vec2(width, SMALL_HEIGHT), Some(galley))
@@ -173,7 +171,7 @@ fn show_enabled(
         Menu::Colors(colors) => menus::last_color(ui.ctx(), button.command, &colors),
         _ => tokens.accent,
     };
-    let response = IconButton::new(button.label, size, &style)
+    let response = IconButton::new(&button.text(), size, &style)
         .selected(is_in_use(button, look))
         .show(ui, |ui, rect, color| {
             let colors = IconColors { fg: color, accent };
@@ -243,9 +241,9 @@ fn show_enabled(
             .any(|have| have == button.command.as_str());
         response.context_menu(|ui| {
             let (label, id) = if on {
-                ("Remove from Quick Access Toolbar", ids::QAT_REMOVE)
+                (tr("ribbon-qat-remove"), ids::QAT_REMOVE)
             } else {
-                ("Add to Quick Access Toolbar", ids::QAT_ADD)
+                (tr("ribbon-qat-add"), ids::QAT_ADD)
             };
             if ui.button(label).clicked() {
                 out.push(super::qat::qat_click(id, button.command.as_str()));
@@ -254,14 +252,14 @@ fn show_enabled(
         });
     }
 
-    let mut tip = spec.map_or_else(String::new, |spec| spec.description.to_owned());
+    let mut tip = spec.map_or_else(String::new, crate::i18n::command_description);
     if let Some(shortcut) = spec.and_then(|spec| spec.default_shortcut) {
         tip.push_str(&format!(" ({shortcut})"));
     }
     if coming_soon {
-        tip.push_str("\nComing Soon");
+        tip.push_str(&format!("\n{}", tr("ribbon-coming-soon")));
     }
-    let _ = response.on_hover_text(format!("{}\n{tip}", button.label));
+    let _ = response.on_hover_text(format!("{}\n{tip}", button.text()));
 }
 
 /// A box button: the font or size box. A pick or typed value runs the command with it; a
@@ -277,17 +275,13 @@ fn show_combo(
     let items: &[String] = if combo.fonts && !look.fonts.is_empty() {
         look.fonts
     } else {
-        fallback = combo
-            .items
-            .iter()
-            .map(|item| item.label.to_owned())
-            .collect();
+        fallback = combo.items.iter().map(Item::text).collect();
         &fallback
     };
     ui.allocate_ui(egui::vec2(combo.width, combo::HEIGHT), |ui| {
         let Some(value) = combo::show(
             ui,
-            button.label,
+            &button.text(),
             combo.width,
             combo.current,
             items,

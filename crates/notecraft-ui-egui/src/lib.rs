@@ -31,6 +31,7 @@ pub mod font_list;
 mod history_panes;
 #[cfg(test)]
 mod history_tests;
+mod i18n;
 pub mod icons;
 mod insert_table;
 #[cfg(test)]

@@ -1938,12 +1938,12 @@ mod tests {
         assert_eq!(harness.state().ribbon().selected(), "Insert");
         let insert = crate::ribbon::spec::TABS
             .iter()
-            .position(|tab| tab.name == "Insert")
+            .position(|tab| tab.name == "ribbon-tab-insert")
             .unwrap();
         let tips = crate::ribbon::keytips::tips_for_tab(insert);
         let code = tips
             .iter()
-            .find(|(button, _)| button.label == "Screen Clipping")
+            .find(|(button, _)| button.text() == "Screen Clipping")
             .map(|(_, code)| code.clone())
             .unwrap();
         for c in code.chars() {
@@ -2568,10 +2568,11 @@ mod tests {
                 harness.get_by_label(button).click();
                 harness.run();
                 // The 100% item shares its label with the 100% button; the menu is drawn last.
-                let found = harness.get_all_by_label(item.label).last();
+                let text = item.text();
+                let found = harness.get_all_by_label(&text).last();
                 found.unwrap().click();
                 harness.run();
-                assert!(toasts(&harness).is_empty(), "{button}: {}", item.label);
+                assert!(toasts(&harness).is_empty(), "{button}: {}", item.text());
             }
         }
         let view = harness.state().session();
@@ -2598,7 +2599,7 @@ mod tests {
         let _ = harness.get_by_label("Grid Lines");
         for item in crate::ribbon::spec::RULE_LINES {
             // A card is a radio button named like the text item it replaces.
-            let _ = harness.get_by_role_and_label(Role::RadioButton, item.label);
+            let _ = harness.get_by_role_and_label(Role::RadioButton, &item.text());
         }
         assert_eq!(
             harness

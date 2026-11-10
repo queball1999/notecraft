@@ -2,6 +2,7 @@
 //! split by a divider. Buttons keep their order; from the first one that does not fit, the
 //! rest go in the More Options menu at the end of the row.
 
+use crate::i18n::tr;
 use craft_ui::buttons::IconButton;
 use egui::{Align, Layout, Popup, PopupCloseBehavior, Rect, SetOpenCommand, Stroke, Ui, UiBuilder};
 
@@ -120,15 +121,18 @@ pub(super) fn show(
     let style = button::style(tokens);
     let response = ui
         .scope_builder(UiBuilder::new().max_rect(rect), |ui| {
-            IconButton::new("More Options", rect.size(), &style).show(ui, |ui, rect, color| {
-                for dx in [-5.0, 0.0, 5.0] {
-                    ui.painter()
-                        .circle_filled(rect.center() + egui::vec2(dx, 0.0), 1.3, color);
-                }
-            })
+            IconButton::new(&tr("ribbon-more-options"), rect.size(), &style).show(
+                ui,
+                |ui, rect, color| {
+                    for dx in [-5.0, 0.0, 5.0] {
+                        ui.painter()
+                            .circle_filled(rect.center() + egui::vec2(dx, 0.0), 1.3, color);
+                    }
+                },
+            )
         })
         .inner;
-    let response = crate::a11y::plain_button(response).on_hover_text("More Options");
+    let response = crate::a11y::plain_button(response).on_hover_text(tr("ribbon-more-options"));
     let toggle = response.clicked().then_some(SetOpenCommand::Toggle);
     Popup::menu(&response)
         .open_memory(toggle)
@@ -151,7 +155,7 @@ mod tests {
     fn home() -> &'static [Group] {
         TABS.iter()
             .find_map(|tab| match tab.kind {
-                TabKind::Groups(groups) if tab.name == "Home" => Some(groups),
+                TabKind::Groups(groups) if tab.name == "ribbon-tab-home" => Some(groups),
                 _ => None,
             })
             .unwrap_or(&[])

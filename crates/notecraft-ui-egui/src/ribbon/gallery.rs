@@ -13,6 +13,7 @@ use notecraft_engine::cmd::Status;
 
 use super::spec::{ArgValue, Gallery, GalleryKind, Item};
 use super::{button, keytips, menus, Clicked, KeyFrame, Look};
+use crate::i18n::{tr, tr_args};
 use crate::icons;
 use notecraft_markdown::TagDef;
 
@@ -34,10 +35,10 @@ enum Entry<'a> {
 }
 
 impl Entry<'_> {
-    fn label(&self) -> &str {
+    fn label(&self) -> String {
         match self {
-            Self::Item(item) => item.label,
-            Self::Tag(def) => &def.name,
+            Self::Item(item) => item.text(),
+            Self::Tag(def) => def.name.clone(),
         }
     }
 
@@ -102,7 +103,7 @@ pub(super) fn show(
         );
         let index = first + row;
         let response = place(ui, cell, |ui| {
-            IconButton::new(item.label(), cell.size(), &style).show(ui, |ui, rect, color| {
+            IconButton::new(&item.label(), cell.size(), &style).show(ui, |ui, rect, color| {
                 paint_entry(ui, rect, *item, index, color);
             })
         });
@@ -120,9 +121,21 @@ pub(super) fn show(
             egui::vec2(ARROW_WIDTH, ARROW_HEIGHT),
         )
     };
-    let name = gallery.button.label;
-    let up = arrow(ui, slot(0.0), &format!("{name} up"), Arrow::Up, look);
-    let down = arrow(ui, slot(1.0), &format!("{name} down"), Arrow::Down, look);
+    let name = gallery.button.text();
+    let up = arrow(
+        ui,
+        slot(0.0),
+        &tr_args("ribbon-gallery-up", &[("name", name.clone().into())]),
+        Arrow::Up,
+        look,
+    );
+    let down = arrow(
+        ui,
+        slot(1.0),
+        &tr_args("ribbon-gallery-down", &[("name", name.clone().into())]),
+        Arrow::Down,
+        look,
+    );
     if up.clicked() {
         first = first.saturating_sub(visible);
     }
@@ -131,7 +144,13 @@ pub(super) fn show(
     }
     ui.ctx().data_mut(|data| data.insert_temp(state, first));
 
-    let more = arrow(ui, slot(2.0), &format!("More {name}"), Arrow::More, look);
+    let more = arrow(
+        ui,
+        slot(2.0),
+        &tr_args("ribbon-gallery-more", &[("name", name.clone().into())]),
+        Arrow::More,
+        look,
+    );
     if let Some(code) = keys.tip(&gallery.button) {
         keytips::paint_tip(ui, more.rect.center_bottom(), code, look);
     }
@@ -147,7 +166,7 @@ pub(super) fn show(
                 menus::items(ui, gallery.items(), look, out);
             }
         });
-    let _ = more.on_hover_text(format!("More {name}"));
+    let _ = more.on_hover_text(tr_args("ribbon-gallery-more", &[("name", name.into())]));
 }
 
 /// Run `add` in a child ui limited to `cell`.
@@ -196,13 +215,13 @@ fn entry_tip(entry: Entry<'_>, look: Look<'_>) -> String {
         Entry::Tag(_) => notecraft_engine::cmd::ids::TAG_APPLY,
     };
     let spec = look.registry.get(command.as_str());
-    let mut tip = entry.label().to_owned();
+    let mut tip = entry.label();
     if let Some(spec) = spec {
         tip.push('\n');
-        tip.push_str(spec.description);
+        tip.push_str(&crate::i18n::command_description(spec));
     }
     if spec.is_none_or(|spec| spec.status == Status::ComingSoon) {
-        tip.push_str("\nComing Soon");
+        tip.push_str(&format!("\n{}", tr("ribbon-coming-soon")));
     }
     tip
 }
@@ -267,7 +286,7 @@ pub(super) fn tag_menu(ui: &mut Ui, items: &[Item], look: Look<'_>, out: &mut Ve
         .iter()
         .filter(|item| item.command != notecraft_engine::cmd::ids::TAG_APPLY)
     {
-        if tag_row(ui, item.label, |_, _| {}) {
+        if tag_row(ui, &item.text(), |_, _| {}) {
             out.push(Clicked::new(item.command, item.args));
             ui.close();
         }
@@ -282,12 +301,13 @@ fn paint_entry(ui: &Ui, rect: Rect, entry: Entry<'_>, index: usize, color: Color
             let (size, heavy) = style_look(item);
             let font = FontId::proportional(size);
             let pos = egui::pos2(rect.min.x + 8.0, rect.center().y);
-            painter.text(pos, Align2::LEFT_CENTER, item.label, font.clone(), color);
+            let label = item.text();
+            painter.text(pos, Align2::LEFT_CENTER, label.clone(), font.clone(), color);
             if heavy {
                 painter.text(
                     pos + egui::vec2(0.6, 0.0),
                     Align2::LEFT_CENTER,
-                    item.label,
+                    label,
                     font,
                     color,
                 );
@@ -301,7 +321,13 @@ fn paint_entry(ui: &Ui, rect: Rect, entry: Entry<'_>, index: usize, color: Color
             icons::paint_tag(&painter, icon, def.icon, rgb(def.icon_color));
             // The first nine tags of the list have Ctrl+1 to Ctrl+9, as in OneNote.
             let text = if index < 9 {
-                format!("{} (Ctrl+{})", def.name, index + 1)
+                tr_args(
+                    "ribbon-gallery-tag-shortcut",
+                    &[
+                        ("name", def.name.as_str().into()),
+                        ("number", (index + 1).into()),
+                    ],
+                )
             } else {
                 def.name.clone()
             };

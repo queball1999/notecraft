@@ -53,7 +53,7 @@ pub(super) fn show_strip(
     for (index, tab) in TABS.iter().chain(context).enumerate() {
         let contextual = index >= TABS.len();
         let galley = ui.painter().layout_no_wrap(
-            tab.name.to_owned(),
+            tab.title(),
             FontId::proportional(13.0),
             Color32::PLACEHOLDER,
         );
@@ -67,7 +67,7 @@ pub(super) fn show_strip(
         let is_file = matches!(tab.kind, TabKind::Backstage(_));
         let selected = !is_file && selected == Some(index);
         let id = ui.id().with(("ribbon_tab", index));
-        let response = Tab::new(id, tab.name, selected)
+        let response = Tab::new(id, &tab.title(), selected)
             .focus_stroke(Stroke::new(1.5, t.accent))
             .show_at(ui, rect, |ui, response| {
                 let (fill, text) = if is_file {

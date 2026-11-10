@@ -171,9 +171,7 @@ pub fn process_locale() -> Locale {
 
 /// The locale in effect on this thread.
 pub fn current_locale() -> Locale {
-    OVERRIDE
-        .with(Cell::get)
-        .unwrap_or_else(process_locale)
+    OVERRIDE.with(Cell::get).unwrap_or_else(process_locale)
 }
 
 /// Runs `f` with `locale` in effect on this thread (tests use this; other threads are not

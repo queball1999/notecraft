@@ -170,7 +170,7 @@ fn assign(groups: &'static [Group]) -> Vec<(&'static Button, String)> {
         .iter()
         .flat_map(|group| group.buttons().collect::<Vec<_>>())
     {
-        let code = candidates(button.label)
+        let code = candidates(&button.text())
             .into_iter()
             .find(|code| {
                 !out.iter().any(|(_, used)| {
@@ -243,7 +243,7 @@ mod tests {
     fn every_tab_has_a_unique_letter() {
         let mut seen = std::collections::BTreeSet::new();
         for tab in TABS {
-            assert_eq!(tab.key.len(), 1, "{}", tab.name);
+            assert_eq!(tab.key.len(), 1, "{}", tab.title());
             assert!(seen.insert(tab.key), "{} used twice", tab.key);
         }
     }
@@ -256,17 +256,17 @@ mod tests {
                 assert!(
                     (1..=2).contains(&code.len()),
                     "{} on {}",
-                    button.label,
-                    tab.name
+                    button.text(),
+                    tab.title()
                 );
                 for (other, other_code) in tips.iter().skip(i + 1) {
                     assert!(
                         !code.starts_with(other_code.as_str())
                             && !other_code.starts_with(code.as_str()),
                         "{} ({code}) and {} ({other_code}) on {}",
-                        button.label,
-                        other.label,
-                        tab.name
+                        button.text(),
+                        other.text(),
+                        tab.title()
                     );
                 }
             }
@@ -276,7 +276,7 @@ mod tests {
     #[test]
     fn codes_start_with_the_label() {
         let tips = tips_for_tab(1);
-        let paste = tips.iter().find(|(b, _)| b.label == "Paste");
+        let paste = tips.iter().find(|(b, _)| b.text() == "Paste");
         assert_eq!(paste.map(|(_, code)| code.as_str()), Some("P"));
     }
 }

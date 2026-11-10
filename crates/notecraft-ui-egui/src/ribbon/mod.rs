@@ -29,6 +29,7 @@ pub(crate) use button::style as button_style;
 pub(crate) use menus::{recent_colors, set_recent_colors};
 pub(crate) use tools::{eyedropper_active, set_eyedropper};
 
+use crate::i18n::{tr, tr_args};
 use craft_ui::buttons::IconButton;
 use egui::{
     Align, Id, Key, Layout, Order, Popup, PopupCloseBehavior, Rect, Sense, SetOpenCommand, Stroke,
@@ -247,17 +248,15 @@ impl Ribbon {
     }
 
     /// The name of the selected tab.
-    pub fn selected(&self) -> &'static str {
-        tab_at(self.selected).map_or("", |tab| tab.name)
+    pub fn selected(&self) -> String {
+        tab_at(self.selected).map_or_else(String::new, |tab| tab.title())
     }
 
     /// Select a group tab by name. Returns false for unknown names and for File.
     pub fn select(&mut self, name: &str) -> bool {
-        match TABS
-            .iter()
-            .chain(CONTEXT_TABS)
-            .position(|tab| tab.name == name && matches!(tab.kind, TabKind::Groups(_)))
-        {
+        match TABS.iter().chain(CONTEXT_TABS).position(|tab| {
+            (tab.name == name || tab.title() == name) && matches!(tab.kind, TabKind::Groups(_))
+        }) {
             Some(index) => {
                 self.selected = index;
                 true
@@ -498,9 +497,9 @@ impl Ribbon {
         // While peeking, pin the ribbon open; otherwise open Ribbon Display Options.
         let peeking = self.peek;
         let label = if peeking {
-            "Pin the Ribbon"
+            tr("ribbon-pin")
         } else {
-            "Ribbon Display Options"
+            tr("ribbon-display-options")
         };
         let chevron = Rect::from_min_size(
             egui::pos2(body.max.x - CHEVRON_WIDTH + 2.0, body.max.y - 24.0),
@@ -509,7 +508,7 @@ impl Ribbon {
         let style = button::style(tokens);
         let response = ui
             .scope_builder(UiBuilder::new().max_rect(chevron), |ui| {
-                IconButton::new(label, chevron.size(), &style).show(ui, |ui, rect, color| {
+                IconButton::new(&label, chevron.size(), &style).show(ui, |ui, rect, color| {
                     let c = rect.center();
                     let points = if peeking {
                         // A pin: head and point.
@@ -535,7 +534,10 @@ impl Ribbon {
         let response = crate::a11y::plain_button(response);
         if peeking {
             if response
-                .on_hover_text(format!("{label} (Ctrl+F1)"))
+                .on_hover_text(tr_args(
+                    "ribbon-pin-tooltip",
+                    &[("label", label.as_str().into())],
+                ))
                 .clicked()
             {
                 out.push(Clicked::new(
@@ -583,12 +585,12 @@ fn display_options(
     out: &mut Vec<Clicked>,
 ) {
     ui.spacing_mut().item_spacing.y = 1.0;
-    menus::heading(ui, "Ribbon Layout");
+    menus::heading(ui, &tr("ribbon-layout-heading"));
     for (choice, label) in [
-        (RibbonLayout::Classic, "Classic Ribbon"),
-        (RibbonLayout::Simplified, "Simplified Ribbon"),
+        (RibbonLayout::Classic, tr("ribbon-layout-classic")),
+        (RibbonLayout::Simplified, tr("ribbon-layout-simplified")),
     ] {
-        if menus::choice(ui, label, layout == choice, look).clicked() {
+        if menus::choice(ui, &label, layout == choice, look).clicked() {
             out.push(Clicked::new(
                 ids::VIEW_RIBBON_LAYOUT,
                 &[str_arg("layout", choice.id())],
@@ -597,13 +599,13 @@ fn display_options(
         }
     }
     ui.separator();
-    menus::heading(ui, "Show Ribbon");
+    menus::heading(ui, &tr("ribbon-show-heading"));
     for (choice, label) in [
-        (RibbonShow::FullScreen, "Full-screen mode"),
-        (RibbonShow::TabsOnly, "Show tabs only"),
-        (RibbonShow::Always, "Always show Ribbon"),
+        (RibbonShow::FullScreen, tr("ribbon-show-full-screen")),
+        (RibbonShow::TabsOnly, tr("ribbon-show-tabs-only")),
+        (RibbonShow::Always, tr("ribbon-show-always")),
     ] {
-        if menus::choice(ui, label, show == choice, look).clicked() {
+        if menus::choice(ui, &label, show == choice, look).clicked() {
             out.push(Clicked::new(
                 ids::VIEW_RIBBON_SHOW,
                 &[str_arg("mode", choice.id())],

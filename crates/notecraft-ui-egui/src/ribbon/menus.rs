@@ -2,6 +2,7 @@
 //! picker (swatch grid, "no color", and a custom color editor with hex, rgb(), rgba(), and
 //! R, G, B, A fields), or a table size grid.
 
+use crate::i18n::{tr, tr_args};
 use egui::color_picker::show_color;
 use egui::ecolor::Hsva;
 use egui::{
@@ -160,14 +161,15 @@ pub(super) fn choice(ui: &mut Ui, label: &str, checked: bool, look: Look<'_>) ->
 pub(super) fn button_item(ui: &mut Ui, button: &Button, look: Look<'_>, out: &mut Vec<Clicked>) {
     match button.menu {
         Menu::None => {
-            if row(ui, button.label, Preview::None, look).clicked() {
+            if row(ui, &button.text(), Preview::None, look).clicked() {
                 out.push(Clicked::new(button.command, button.args));
                 ui.close();
             }
         }
         Menu::Split(list) | Menu::Dropdown(list) => {
-            ui.menu_button(button.label, |ui| {
-                if button.menu.is_split() && row(ui, button.label, Preview::None, look).clicked() {
+            ui.menu_button(button.text(), |ui| {
+                if button.menu.is_split() && row(ui, &button.text(), Preview::None, look).clicked()
+                {
                     out.push(Clicked::new(button.command, button.args));
                     ui.close();
                 }
@@ -175,26 +177,28 @@ pub(super) fn button_item(ui: &mut Ui, button: &Button, look: Look<'_>, out: &mu
             });
         }
         Menu::Papers(list) => {
-            ui.menu_button(button.label, |ui| papers(ui, list, false, look, out));
+            ui.menu_button(button.text(), |ui| papers(ui, list, false, look, out));
         }
         Menu::Shapes(menu) => {
-            ui.menu_button(button.label, |ui| {
+            ui.menu_button(button.text(), |ui| {
                 super::shapes::gallery(ui, menu, look, out)
             });
         }
         Menu::Background(menu) => {
-            ui.menu_button(button.label, |ui| background(ui, menu, look, out));
+            ui.menu_button(button.text(), |ui| background(ui, menu, look, out));
         }
         Menu::Colors(menu) => {
-            ui.menu_button(button.label, |ui| {
+            ui.menu_button(button.text(), |ui| {
                 colors(ui, button.command, &menu, look, out)
             });
         }
         Menu::TableGrid => {
-            ui.menu_button(button.label, |ui| table_grid(ui, button.command, look, out));
+            ui.menu_button(button.text(), |ui| {
+                table_grid(ui, button.command, look, out)
+            });
         }
         Menu::Combo(combo) => {
-            ui.menu_button(button.label, |ui| items(ui, combo.items, look, out));
+            ui.menu_button(button.text(), |ui| items(ui, combo.items, look, out));
         }
     }
 }
@@ -208,7 +212,7 @@ pub(super) fn items(ui: &mut Ui, items: &[Item], look: Look<'_>, out: &mut Vec<C
     ui.spacing_mut().item_spacing.y = 1.0;
     for item in items {
         let current = is_current_pen(item, look.pen);
-        if marked_row(ui, item.label, item.preview, current, look).clicked() {
+        if marked_row(ui, &item.text(), item.preview, current, look).clicked() {
             out.push(Clicked::new(item.command, item.args));
             ui.close();
         }
@@ -342,10 +346,10 @@ pub(super) fn papers(
     type Group = (Option<&'static str>, fn(RuleKind) -> bool);
     let groups: [Group; 3] = if format_background {
         [
-            (Some("Rule Lines"), |kind| {
+            (Some("ribbon-papers-rule-lines"), |kind| {
                 matches!(kind, RuleKind::None | RuleKind::Lines)
             }),
-            (Some("Grid Lines"), |kind| {
+            (Some("ribbon-papers-grid-lines"), |kind| {
                 matches!(kind, RuleKind::Grid | RuleKind::Dots)
             }),
             (None, |_| false),
@@ -353,8 +357,10 @@ pub(super) fn papers(
     } else {
         [
             (None, |kind| kind == RuleKind::None),
-            (Some("Ruled Lines"), |kind| kind == RuleKind::Lines),
-            (Some("Grid Lines"), |kind| {
+            (Some("ribbon-papers-ruled-lines"), |kind| {
+                kind == RuleKind::Lines
+            }),
+            (Some("ribbon-papers-grid-lines"), |kind| {
                 matches!(kind, RuleKind::Grid | RuleKind::Dots)
             }),
         ]
@@ -370,14 +376,14 @@ pub(super) fn papers(
             continue;
         }
         if let Some(title) = title {
-            heading(ui, title);
+            heading(ui, &tr(title));
         }
         for chunk in cards.chunks(CARD_COLUMNS) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing = egui::vec2(CARD_GAP, CARD_GAP);
                 for (item, rules) in chunk {
                     let selected = rules.id() == look.rule_lines;
-                    if paper_card(ui, item.label, *rules, selected, look).clicked() {
+                    if paper_card(ui, &item.text(), *rules, selected, look).clicked() {
                         out.push(Clicked::new(item.command, item.args));
                         ui.close();
                     }
@@ -398,12 +404,12 @@ pub(super) fn background(
 ) {
     papers(ui, menu.papers, true, look, out);
     ui.separator();
-    ui.menu_button("Rule Line Color", |ui| {
+    ui.menu_button(tr("ribbon-background-rule-line-color"), |ui| {
         colors(ui, ids::VIEW_RULE_LINE_COLOR, &menu.rule_color, look, out);
     });
     if marked_row(
         ui,
-        "Always Create Pages with Rule Lines",
+        &tr("ribbon-background-always-rule-lines"),
         Preview::None,
         look.always_rule_lines,
         look,
@@ -416,7 +422,7 @@ pub(super) fn background(
         });
         ui.close();
     }
-    ui.menu_button("Page Color", |ui| {
+    ui.menu_button(tr("ribbon-background-page-color"), |ui| {
         colors(ui, ids::VIEW_PAGE_COLOR, &menu.page_color, look, out);
     });
 }
@@ -486,12 +492,12 @@ fn custom_editor(ui: &mut Ui, custom: &mut Custom, look: Look<'_>) {
     }
 
     ui.horizontal(|ui| {
-        ui.label("Color");
+        ui.label(tr("ribbon-colors-field"));
         let field = ui.add(
             egui::TextEdit::singleline(&mut custom.text)
                 .desired_width(150.0)
                 .char_limit(color::MAX_INPUT)
-                .hint_text("#RRGGBBAA or rgba(r, g, b, a)"),
+                .hint_text(tr("ribbon-colors-field-hint")),
         );
         if field.changed() {
             match color::parse(&custom.text) {
@@ -508,7 +514,7 @@ fn custom_editor(ui: &mut Ui, custom: &mut Custom, look: Look<'_>) {
     });
     if custom.text_invalid {
         ui.label(
-            egui::RichText::new("Not a color: use #RRGGBB, #RRGGBBAA, rgb(), or rgba()")
+            egui::RichText::new(tr("ribbon-colors-field-invalid"))
                 .small()
                 .color(look.tokens.text_muted),
         );
@@ -661,7 +667,7 @@ pub(super) fn colors(
     ui.set_min_width(PALETTE_WIDTH);
     let none_row = |ui: &mut Ui, out: &mut Vec<Clicked>| {
         if let Some((label, value)) = menu.none {
-            if row(ui, label, Preview::None, look).clicked() {
+            if row(ui, &tr(label), Preview::None, look).clicked() {
                 out.push(Clicked {
                     command,
                     args: object(&[(menu.arg, Value::from(value))]),
@@ -684,7 +690,7 @@ pub(super) fn colors(
     let mut picked = None;
     match menu.palette {
         Palette::Theme => {
-            caption(ui, "Theme Colors", look);
+            caption(ui, &tr("ribbon-colors-theme"), look);
             for (index, colors) in rows.iter().enumerate() {
                 if index == 1 {
                     // The hues stand apart from their tints and shades, as in Office.
@@ -692,7 +698,7 @@ pub(super) fn colors(
                 }
                 picked = picked.or(swatch_row(ui, colors, look));
             }
-            caption(ui, "Standard Colors", look);
+            caption(ui, &tr("ribbon-colors-standard"), look);
             let standard: Vec<Color32> = STANDARD_COLORS.iter().map(|&rgb| hex(rgb)).collect();
             picked = picked.or(swatch_row(ui, &standard, look));
         }
@@ -708,7 +714,7 @@ pub(super) fn colors(
         .map(|[r, g, b, a]| Color32::from_rgba_unmultiplied(r, g, b, a))
         .collect();
     if !recent.is_empty() {
-        caption(ui, "Recent Colors", look);
+        caption(ui, &tr("ribbon-colors-recent"), look);
         picked = picked.or(swatch_row(ui, &recent, look));
     }
     if let Some(c) = picked {
@@ -723,7 +729,7 @@ pub(super) fn colors(
     }
     if menu.custom {
         ui.separator();
-        if row(ui, "More Colors...", Preview::None, look).clicked() {
+        if row(ui, &tr("ribbon-colors-more"), Preview::None, look).clicked() {
             let current = last_color(&ctx, command, menu).to_srgba_unmultiplied();
             open_colors_dialog(&ctx, command, menu.arg, current);
             ui.close();
@@ -802,7 +808,7 @@ pub(super) fn colors_dialog(ctx: &egui::Context, look: Look<'_>, out: &mut Vec<C
     };
     let mut done: Option<bool> = None;
     let mut open = true;
-    egui::Window::new("Colors")
+    egui::Window::new(tr("ribbon-colors-dialog-title"))
         .id(dialog_id().with("window"))
         .collapsible(false)
         .resizable(false)
@@ -811,10 +817,13 @@ pub(super) fn colors_dialog(ctx: &egui::Context, look: Look<'_>, out: &mut Vec<C
         .show(ctx, |ui| {
             ui.horizontal(|ui| {
                 for (tab, label) in [
-                    (DialogTab::Standard, "Standard"),
-                    (DialogTab::Custom, "Custom"),
+                    (DialogTab::Standard, tr("ribbon-colors-tab-standard")),
+                    (DialogTab::Custom, tr("ribbon-colors-tab-custom")),
                 ] {
-                    if ui.selectable_label(dialog.tab == tab, label).clicked() {
+                    if ui
+                        .selectable_label(dialog.tab == tab, label.as_str())
+                        .clicked()
+                    {
                         dialog.tab = tab;
                     }
                 }
@@ -835,7 +844,10 @@ pub(super) fn colors_dialog(ctx: &egui::Context, look: Look<'_>, out: &mut Vec<C
             ui.horizontal(|ui| {
                 // New over Current, as in Office.
                 ui.vertical(|ui| {
-                    ui.label(format!("New {}", color::format_hex(dialog.custom.rgba())));
+                    ui.label(tr_args(
+                        "ribbon-colors-new",
+                        &[("color", color::format_hex(dialog.custom.rgba()).into())],
+                    ));
                     show_color(
                         ui,
                         Color32::from(dialog.custom.hsva),
@@ -847,17 +859,18 @@ pub(super) fn colors_dialog(ctx: &egui::Context, look: Look<'_>, out: &mut Vec<C
                         Color32::from_rgba_unmultiplied(r, g, b, a),
                         egui::vec2(48.0, 18.0),
                     );
-                    ui.label("Current");
+                    ui.label(tr("ribbon-colors-current"));
                 });
                 ui.add_space(12.0);
                 ui.vertical(|ui| {
-                    let ok =
-                        egui::Button::new(egui::RichText::new("OK").color(look.tokens.accent_text))
-                            .fill(look.tokens.accent);
+                    let ok = egui::Button::new(
+                        egui::RichText::new(tr("dialog-ok")).color(look.tokens.accent_text),
+                    )
+                    .fill(look.tokens.accent);
                     if ui.add_enabled(!dialog.custom.text_invalid, ok).clicked() {
                         done = Some(true);
                     }
-                    if ui.button("Cancel").clicked() {
+                    if ui.button(tr("dialog-cancel")).clicked() {
                         done = Some(false);
                     }
                 });
@@ -885,7 +898,7 @@ pub(super) fn table_grid(ui: &mut Ui, command: CommandId, look: Look<'_>, out: &
         .allocate_exact_size(egui::vec2(size.x, 20.0), Sense::hover())
         .0;
     let (grid, response) = ui.allocate_exact_size(size, Sense::click());
-    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Table size"));
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, tr("ribbon-table-size")));
     let hovered = response.hover_pos().map(|pos| {
         let cell = (pos - grid.min) / CELL;
         // In range by construction: the pointer is inside the grid.
@@ -918,8 +931,13 @@ pub(super) fn table_grid(ui: &mut Ui, command: CommandId, look: Look<'_>, out: &
         }
     }
     let caption = hovered.map_or_else(
-        || "Choose a size".to_owned(),
-        |(columns, rows)| format!("{columns} x {rows} Table"),
+        || tr("ribbon-table-choose-size"),
+        |(columns, rows)| {
+            tr_args(
+                "ribbon-table-size-caption",
+                &[("columns", columns.into()), ("rows", rows.into())],
+            )
+        },
     );
     painter.text(
         label_rect.left_center(),
@@ -939,7 +957,7 @@ pub(super) fn table_grid(ui: &mut Ui, command: CommandId, look: Look<'_>, out: &
         ui.close();
     }
     ui.separator();
-    if row(ui, "Insert Table", Preview::None, look).clicked() {
+    if row(ui, &tr("ribbon-table-insert"), Preview::None, look).clicked() {
         out.push(Clicked {
             command,
             args: Value::Null,

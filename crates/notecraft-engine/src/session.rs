@@ -23,7 +23,7 @@ mod url_links;
 mod windows;
 pub use encoding::Utf8Outcome;
 pub use rename_links::{LinkFixOffer, LinkUpdateReport};
-pub use save::{ConvertOutcome, CONVERT_WARNING};
+pub use save::{convert_warning, ConvertOutcome};
 pub use saving::{ReadPurpose, ReadRequest, RecoveryItem, SaveOutcome, SaveState};
 pub use spell::SpellHit;
 pub(crate) use url_links::body_start;
