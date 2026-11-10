@@ -32,8 +32,7 @@ pub(crate) use tools::{eyedropper_active, set_eyedropper};
 use crate::i18n::{tr, tr_args};
 use craft_ui::buttons::IconButton;
 use egui::{
-    Align, Id, Key, Layout, Order, Popup, PopupCloseBehavior, Rect, Sense, SetOpenCommand, Stroke,
-    Ui, UiBuilder,
+    Id, Key, Order, Popup, PopupCloseBehavior, Rect, Sense, SetOpenCommand, Stroke, Ui, UiBuilder,
 };
 use notecraft_engine::cmd::{ids, CommandId, Registry, Value};
 use notecraft_engine::recent::Recents;
@@ -474,22 +473,60 @@ impl Ribbon {
         inner.max.x -= CHEVRON_WIDTH;
         match self.layout {
             RibbonLayout::Classic => {
-                ui.scope_builder(
-                    UiBuilder::new()
-                        .max_rect(inner)
-                        .layout(Layout::left_to_right(Align::Min)),
-                    |ui| {
-                        egui::ScrollArea::horizontal()
-                            .id_salt("ribbon_body")
-                            .show(ui, |ui| {
-                                ui.horizontal_top(|ui| {
-                                    for group in groups {
-                                        group::show(ui, group, look, keys, out);
-                                    }
-                                });
-                            });
-                    },
-                );
+                // Groups that do not fit collapse from the right (see `group`); only when
+                // even all of them collapsed are too wide does the row scroll.
+                let widths = group::all_widths(ui, groups, look);
+                let more_width = group::overflow_width(ui);
+                let levels = group::fit(&widths, inner.width(), more_width);
+                let total: f32 = widths
+                    .iter()
+                    .zip(&levels)
+                    .filter(|(_, level)| **level != group::Level::Overflow)
+                    .map(|(w, level)| group::at(w, *level) + group::SEPARATOR)
+                    .sum::<f32>()
+                    + if levels.contains(&group::Level::Overflow) {
+                        more_width
+                    } else {
+                        0.0
+                    };
+                ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
+                    egui::ScrollArea::horizontal()
+                        .id_salt("ribbon_body")
+                        .show(ui, |ui| {
+                            let (row, _) = ui.allocate_exact_size(
+                                egui::vec2(total.max(inner.width()), BODY_HEIGHT - 6.0),
+                                Sense::hover(),
+                            );
+                            let mut x = row.min.x;
+                            let mut hidden = Vec::new();
+                            for ((group, level), w) in groups.iter().zip(levels).zip(&widths) {
+                                if level == group::Level::Overflow {
+                                    hidden.push(group);
+                                    continue;
+                                }
+                                let w = group::at(w, level);
+                                let rect = Rect::from_min_size(
+                                    egui::pos2(x, row.min.y),
+                                    egui::vec2(w, row.height()),
+                                );
+                                group::show(ui, group, level, rect, look, keys, out);
+                                x += w + 4.0;
+                                ui.painter().vline(
+                                    x,
+                                    (row.min.y + 4.0)..=(row.max.y - 2.0),
+                                    Stroke::new(1.0, tokens.border),
+                                );
+                                x += group::SEPARATOR - 4.0;
+                            }
+                            if !hidden.is_empty() {
+                                let area = Rect::from_min_size(
+                                    egui::pos2(x, row.min.y),
+                                    egui::vec2(more_width, row.height()),
+                                );
+                                group::overflow(ui, &hidden, area, look, keys, out);
+                            }
+                        });
+                });
             }
             RibbonLayout::Simplified => simplified::show(ui, inner, groups, look, keys, out),
         }
