@@ -1,4 +1,4 @@
-//! Command-line arguments: `notecraft [--version] [--help] [--control <port>] [<notebook folder or page file>]`.
+//! Command-line arguments: `notecraft [--version] [--help] [--control <port>] [<notebook folder, page file, or notecraft:// link>]`.
 //!
 //! Parsing works on `OsString` so a path that is not valid UTF-8 is carried through intact.
 
@@ -12,6 +12,9 @@ pub enum Cli {
     /// `control` (a 127.0.0.1 port) if given.
     Launch {
         open: Option<PathBuf>,
+        /// A `notecraft://` link to open after the app starts (the operating system hands one
+        /// over when a link is clicked).
+        url: Option<String>,
         control: Option<u16>,
     },
     /// Print the version line and exit.
@@ -45,7 +48,7 @@ impl std::fmt::Display for ArgError {
 /// The text printed by `--help` and after an argument error.
 pub const USAGE: &str = "Usage: notecraft [OPTIONS] [PATH]
 
-Open a notebook folder or a page file (.md, .notecraft) at launch.
+Open a notebook folder, a page file (.md, .notecraft), or a notecraft:// link at launch.
 With no PATH, the notebook or page open at the last exit reopens.
 
 Options:
@@ -63,6 +66,7 @@ where
     I: IntoIterator<Item = OsString>,
 {
     let mut path: Option<PathBuf> = None;
+    let mut url: Option<String> = None;
     let mut version = false;
     let mut help = false;
     let mut control = None;
@@ -95,10 +99,18 @@ where
                 return Err(ArgError::UnknownFlag(arg.to_string_lossy().into_owned()));
             }
         }
-        if path.is_some() {
+        if path.is_some() || url.is_some() {
             return Err(ArgError::TooManyPaths);
         }
-        path = Some(PathBuf::from(arg));
+        let text = arg.to_string_lossy();
+        if text
+            .get(..12)
+            .is_some_and(|head| head.eq_ignore_ascii_case("notecraft://"))
+        {
+            url = Some(text.into_owned());
+        } else {
+            path = Some(PathBuf::from(arg));
+        }
     }
     Ok(if help {
         Cli::Help
@@ -107,6 +119,7 @@ where
     } else {
         Cli::Launch {
             open: path,
+            url,
             control,
         }
     })
@@ -136,6 +149,7 @@ mod tests {
             p(&[]),
             Ok(Cli::Launch {
                 open: None,
+                url: None,
                 control: None
             })
         );
@@ -156,6 +170,7 @@ mod tests {
             p(&["Notes/Work"]),
             Ok(Cli::Launch {
                 open: Some(PathBuf::from("Notes/Work")),
+                url: None,
                 control: None
             })
         );
@@ -167,9 +182,32 @@ mod tests {
             p(&["--", "-odd"]),
             Ok(Cli::Launch {
                 open: Some(PathBuf::from("-odd")),
+                url: None,
                 control: None
             })
         );
+    }
+
+    #[test]
+    fn a_notecraft_link_is_opened_as_a_link_not_a_path() {
+        let link = "notecraft://open?notebook=nb_1&page=pg_2";
+        assert_eq!(
+            p(&[link]),
+            Ok(Cli::Launch {
+                open: None,
+                url: Some(link.to_owned()),
+                control: None
+            })
+        );
+        assert!(matches!(
+            p(&["NoteCraft://open?notebook=x"]),
+            Ok(Cli::Launch { url: Some(_), open: None, .. })
+        ));
+        assert_eq!(p(&[link, "Notes"]), Err(ArgError::TooManyPaths));
+        assert_eq!(p(&["Notes", link]), Err(ArgError::TooManyPaths));
+        // Short or odd text is just a path.
+        assert!(matches!(p(&["notecraft:/x"]), Ok(Cli::Launch { open: Some(_), url: None, .. })));
+        assert!(matches!(p(&["\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}"]), Ok(Cli::Launch { url: None, .. })));
     }
 
     #[test]
@@ -209,6 +247,7 @@ mod tests {
             p(&["--control", "9000", "Notes"]),
             Ok(Cli::Launch {
                 open: Some(PathBuf::from("Notes")),
+                url: None,
                 control: Some(9000)
             })
         );
@@ -244,6 +283,7 @@ mod tests {
             parse([odd.clone()]),
             Ok(Cli::Launch {
                 open: Some(PathBuf::from(odd)),
+                url: None,
                 control: None
             })
         );
@@ -258,6 +298,7 @@ mod tests {
             parse([odd.clone()]),
             Ok(Cli::Launch {
                 open: Some(PathBuf::from(odd)),
+                url: None,
                 control: None
             })
         );

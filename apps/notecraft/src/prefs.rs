@@ -28,6 +28,7 @@ pub struct Prefs {
     pub links: LinkPrefs,
     pub snap: SnapPrefs,
     pub spelling: SpellingPrefs,
+    pub quick_access: QuickAccessPrefs,
     pub whats_new: WhatsNewPrefs,
 }
 
@@ -63,6 +64,63 @@ impl SnapPrefs {
             self.guides = guides;
         }
     }
+}
+
+/// The Quick Access Toolbar (`[quick_access] commands = [...]`): command ids in order. Absent
+/// means the default toolbar; an empty list is an empty toolbar. A value of the wrong type is
+/// read as absent, non-text entries in the list are dropped, and the engine drops unknown ids
+/// and duplicates and caps the length.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
+#[serde(default)]
+pub struct QuickAccessPrefs {
+    #[serde(
+        deserialize_with = "lenient_commands",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub commands: Option<Vec<String>>,
+}
+
+impl QuickAccessPrefs {
+    /// The saved list for the session's toolbar; `None` when it is the default one.
+    pub fn observe(&mut self, commands: &[String]) {
+        let default = notecraft_engine::quick_access::DEFAULTS;
+        let is_default = commands.len() == default.len()
+            && commands.iter().zip(default).all(|(have, want)| have == want);
+        let wanted = (!is_default).then(|| commands.to_vec());
+        if self.commands != wanted {
+            self.commands = wanted;
+        }
+    }
+}
+
+fn lenient_commands<'de, D>(deserializer: D) -> Result<Option<Vec<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Item {
+        Text(String),
+        Other(serde::de::IgnoredAny),
+    }
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Any {
+        List(Vec<Item>),
+        Other(serde::de::IgnoredAny),
+    }
+    Ok(match Any::deserialize(deserializer)? {
+        Any::List(items) => Some(
+            items
+                .into_iter()
+                .filter_map(|item| match item {
+                    Item::Text(text) => Some(text),
+                    Item::Other(_) => None,
+                })
+                .collect(),
+        ),
+        Any::Other(_) => None,
+    })
 }
 
 /// Spell checking settings. `enabled` (default on) underlines misspelled words
@@ -645,6 +703,42 @@ mod tests {
         assert!(back.snap.grid && !back.snap.guides);
         let bad: Prefs = toml::from_str("[snap]\ngrid = \"x\"\nguides = 4\n").unwrap();
         assert!(!bad.snap.grid && bad.snap.guides);
+    }
+
+    #[test]
+    fn the_quick_access_toolbar_round_trips_and_reads_leniently() {
+        let mut prefs = Prefs::default();
+        assert_eq!(prefs.quick_access.commands, None);
+        let defaults: Vec<String> = notecraft_engine::quick_access::DEFAULTS
+            .iter()
+            .map(|id| (*id).to_owned())
+            .collect();
+        prefs.quick_access.observe(&defaults);
+        assert_eq!(prefs.quick_access.commands, None, "the default is not saved");
+        let edited = vec!["page.new".to_owned(), "edit.undo".to_owned()];
+        prefs.quick_access.observe(&edited);
+        let back: Prefs = toml::from_str(&toml::to_string(&prefs).unwrap()).unwrap();
+        assert_eq!(back.quick_access.commands.as_deref(), Some(edited.as_slice()));
+        // An emptied toolbar is kept as empty.
+        prefs.quick_access.observe(&[]);
+        let back: Prefs = toml::from_str(&toml::to_string(&prefs).unwrap()).unwrap();
+        assert_eq!(back.quick_access.commands, Some(Vec::new()));
+        // Damaged values: the wrong type is absent, bad entries are dropped.
+        for text in [
+            "[quick_access]\ncommands = 7\n",
+            "[quick_access]\ncommands = \"edit.undo\"\n",
+            "[quick_access]\n",
+        ] {
+            let bad: Prefs = toml::from_str(text).unwrap();
+            assert_eq!(bad.quick_access.commands, None, "{text}");
+        }
+        let mixed: Prefs =
+            toml::from_str("[quick_access]\ncommands = [\"page.new\", 4, [1], \"edit.redo\"]\n")
+                .unwrap();
+        assert_eq!(
+            mixed.quick_access.commands,
+            Some(vec!["page.new".to_owned(), "edit.redo".to_owned()])
+        );
     }
 
     #[test]

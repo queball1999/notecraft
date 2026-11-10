@@ -18,6 +18,7 @@ mod group;
 pub(crate) mod keytips;
 mod menus;
 mod picker;
+pub(crate) mod qat;
 mod shapes;
 mod simplified;
 pub mod spec;
@@ -47,7 +48,7 @@ pub const TAB_STRIP_HEIGHT: f32 = 26.0;
 /// Height of the classic body under the tab strip, in points.
 pub const BODY_HEIGHT: f32 = 96.0;
 /// Total height of the classic ribbon.
-pub const HEIGHT: f32 = TAB_STRIP_HEIGHT + BODY_HEIGHT;
+pub const HEIGHT: f32 = qat::HEIGHT + TAB_STRIP_HEIGHT + BODY_HEIGHT;
 /// Room kept at the right of the body for the display options chevron.
 const CHEVRON_WIDTH: f32 = 28.0;
 /// How close to the top of the window the pointer must come to show a full-screen ribbon.
@@ -64,8 +65,8 @@ pub fn body_height(layout: RibbonLayout) -> f32 {
 /// Height the ribbon takes from the window for `layout` and `show`.
 pub fn height(layout: RibbonLayout, show: RibbonShow) -> f32 {
     match show {
-        RibbonShow::Always => TAB_STRIP_HEIGHT + body_height(layout),
-        RibbonShow::TabsOnly => TAB_STRIP_HEIGHT,
+        RibbonShow::Always => qat::HEIGHT + TAB_STRIP_HEIGHT + body_height(layout),
+        RibbonShow::TabsOnly => qat::HEIGHT + TAB_STRIP_HEIGHT,
         RibbonShow::FullScreen => 0.0,
     }
 }
@@ -92,6 +93,11 @@ pub struct Look<'a> {
     /// Whether Undo and Redo have a step; the quick access buttons are disabled when not.
     pub can_undo: bool,
     pub can_redo: bool,
+    /// Whether Back and Forward have a page to go to.
+    pub can_back: bool,
+    pub can_forward: bool,
+    /// The command ids on the Quick Access Toolbar, in order.
+    pub quick_access: &'a [String],
     /// The page shown is a `.notecraft` page that can be converted to markdown; the File Info
     /// page then offers the Convert to Markdown button.
     pub can_convert: bool,
@@ -327,7 +333,10 @@ impl Ribbon {
         if !self.revealed {
             return Vec::new();
         }
-        let size = egui::vec2(window.width(), TAB_STRIP_HEIGHT + body_height(layout));
+        let size = egui::vec2(
+            window.width(),
+            qat::HEIGHT + TAB_STRIP_HEIGHT + body_height(layout),
+        );
         let mut out = Vec::new();
         let area = egui::Area::new(Id::new("ribbon_reveal"))
             .order(Order::Foreground)
@@ -375,7 +384,11 @@ impl Ribbon {
         }
 
         let full = ui.max_rect();
-        let strip = Rect::from_min_size(full.min, egui::vec2(full.width(), TAB_STRIP_HEIGHT));
+        let qat_strip = Rect::from_min_size(full.min, egui::vec2(full.width(), qat::HEIGHT));
+        let strip = Rect::from_min_size(
+            egui::pos2(full.min.x, qat_strip.max.y),
+            egui::vec2(full.width(), TAB_STRIP_HEIGHT),
+        );
         let selected = (!collapsed || self.peek).then_some(self.selected);
         let tab_tips = self.keytips.mode == Mode::Tabs;
         if let Some(event) = tab::show_strip(ui, strip, selected, tab_tips, look) {
@@ -391,7 +404,7 @@ impl Ribbon {
             }
         }
 
-        out.extend(tab::show_quick_access(ui, strip, look));
+        out.extend(qat::show(ui, qat_strip, look));
 
         let keys = KeyFrame {
             tips: match self.keytips.mode {
@@ -428,7 +441,11 @@ impl Ribbon {
                 self.peek = false;
             }
         }
-        ui.advance_cursor_after_rect(if collapsed { strip } else { full });
+        ui.advance_cursor_after_rect(if collapsed {
+            Rect::from_min_max(full.min, strip.max)
+        } else {
+            full
+        });
         out
     }
 

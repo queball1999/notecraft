@@ -233,6 +233,26 @@ fn show_enabled(
         Menu::Combo(_) => {}
     }
 
+    // Right-click: put the command on the Quick Access Toolbar, or take it off. Only buttons
+    // whose click runs a command with no arguments can go there.
+    if button.args.is_empty() && matches!(button.menu, Menu::None | Menu::Split(_)) {
+        let on = look
+            .quick_access
+            .iter()
+            .any(|have| have == button.command.as_str());
+        response.context_menu(|ui| {
+            let (label, id) = if on {
+                ("Remove from Quick Access Toolbar", ids::QAT_REMOVE)
+            } else {
+                ("Add to Quick Access Toolbar", ids::QAT_ADD)
+            };
+            if ui.button(label).clicked() {
+                out.push(super::qat::qat_click(id, button.command.as_str()));
+                ui.close();
+            }
+        });
+    }
+
     let mut tip = spec.map_or_else(String::new, |spec| spec.description.to_owned());
     if let Some(shortcut) = spec.and_then(|spec| spec.default_shortcut) {
         tip.push_str(&format!(" ({shortcut})"));

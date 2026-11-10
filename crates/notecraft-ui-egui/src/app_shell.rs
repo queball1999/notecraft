@@ -166,6 +166,10 @@ pub struct AppShell {
     ran: Vec<String>,
     /// Auto-save, the recovery journal, and the folder watcher (the desktop app turns them on).
     io: Option<notecraft_engine::io::SessionIo>,
+    /// What each extra window remembers between frames, by window id.
+    window_ui: std::collections::BTreeMap<u32, crate::windows::WindowUi>,
+    /// The app id extra windows are created with (the window class on Linux).
+    window_app_id: Option<String>,
 }
 
 impl Default for AppShell {
@@ -221,7 +225,33 @@ impl AppShell {
             #[cfg(test)]
             ran: Vec::new(),
             io: None,
+            window_ui: std::collections::BTreeMap::new(),
+            window_app_id: None,
         }
+    }
+
+    /// The app id extra windows get, so the desktop groups them with the main window.
+    pub fn with_window_app_id(mut self, id: &str) -> Self {
+        self.window_app_id = Some(id.to_owned());
+        self
+    }
+
+    /// Restore the Quick Access Toolbar from the settings; `None` means nothing was saved.
+    pub fn set_quick_access(&mut self, saved: Option<Vec<String>>) {
+        self.session.set_quick_access(saved);
+    }
+
+    /// The Quick Access Toolbar commands, for saving in the settings.
+    pub fn quick_access(&self) -> &[String] {
+        self.session.quick_access().commands()
+    }
+
+    /// Open a `notecraft://` link, as from the command line or the operating system. Returns
+    /// whether it opened (a toast says why not).
+    pub fn open_url(&mut self, url: &str) -> bool {
+        let mut args = Map::new();
+        args.insert("url".to_owned(), Value::from(url));
+        self.dispatch(ids::LINK_OPEN_URL.as_str(), Value::Object(args))
     }
 
     /// Turn on auto-save, crash recovery, and outside edit watching. Without this (tests)
@@ -603,6 +633,11 @@ impl AppShell {
                 self.whats_new.open();
             } else if id == ids::TAG_CUSTOMIZE.as_str() {
                 self.customize_tags.open();
+            } else if id == ids::PAGE_COPY_LINK.as_str() {
+                if let Some(url) = output.value.get("url").and_then(Value::as_str) {
+                    self.pending_copy = Some(url.to_owned());
+                    self.toasts.push("Copied a link to the page.");
+                }
             } else if id == ids::FILE_COPY_ABOUT_INFO.as_str() {
                 self.pending_copy = Some(self.about.plain_text());
                 self.toasts.push("Copied the version and build details.");
@@ -830,8 +865,61 @@ impl AppShell {
         }
     }
 
-    /// Draw the window contents (eframe `ui`).
+    /// Draw the window contents (eframe `ui`), then the extra windows.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
+        self.main_ui(ui);
+        self.show_windows(ui.ctx());
+    }
+
+    /// One viewport for each extra window (View > New Window). Each is drawn and its commands
+    /// run with its own selection in the session, so it shows its own page while every edit
+    /// goes to the one shared session. Closing one only removes it.
+    fn show_windows(&mut self, ctx: &egui::Context) {
+        let ids: Vec<u32> = self.session.windows().iter().map(|w| w.id).collect();
+        self.window_ui.retain(|id, _| ids.contains(id));
+        if ids.is_empty() {
+            return;
+        }
+        let tokens = self.tokens(ctx);
+        for id in ids {
+            let Some(main) = self.session.enter_window(id) else {
+                continue;
+            };
+            self.session.load_current_page();
+            let mut builder = egui::ViewportBuilder::default()
+                .with_title(crate::windows::title(&self.session))
+                .with_inner_size([1000.0, 700.0])
+                .with_min_inner_size([480.0, 320.0]);
+            if let Some(app) = &self.window_app_id {
+                builder = builder.with_app_id(app);
+            }
+            let viewport = egui::ViewportId::from_hash_of(("notecraft_window", id));
+            let mut clicked = Vec::new();
+            let mut close = false;
+            let session = &self.session;
+            let state = self.window_ui.entry(id).or_default();
+            let shortcuts = &mut self.shortcuts;
+            ctx.show_viewport_immediate(viewport, builder, |ui, class| {
+                // Closing the window ends only this window.
+                if class != egui::ViewportClass::EmbeddedWindow
+                    && ui.ctx().input(|i| i.viewport().close_requested())
+                {
+                    close = true;
+                }
+                clicked.extend(shortcuts.pressed(ui.ctx()));
+                crate::windows::show(ui, id, session, state, &tokens, &mut clicked);
+            });
+            self.dispatch_all(clicked);
+            self.session.leave_window(id, main);
+            if close {
+                let mut args = Map::new();
+                args.insert("id".to_owned(), Value::from(id));
+                self.dispatch(ids::WINDOW_CLOSE.as_str(), Value::Object(args));
+            }
+        }
+    }
+
+    fn main_ui(&mut self, ui: &mut egui::Ui) {
         let tokens = self.tokens(ui.ctx());
         // First, so Esc closes the dialog before any shortcut sees it.
         self.whats_new.show(ui.ctx(), &tokens, &self.about.version);
@@ -886,6 +974,9 @@ impl AppShell {
             selected_tool: self.session.ink().selected_tool(),
             can_undo: self.session.can_undo(),
             can_redo: self.session.can_redo(),
+            can_back: self.session.can_go_back(),
+            can_forward: self.session.can_go_forward(),
+            quick_access: self.session.quick_access().commands(),
             can_convert: self.session.can_convert_to_markdown(),
             tags: &gallery_tags,
             shape: (self.session.ink().tool() == notecraft_engine::DrawTool::Shape)

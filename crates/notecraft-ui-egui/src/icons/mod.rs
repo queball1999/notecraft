@@ -42,6 +42,7 @@ macro_rules! icons {
 icons! {
     // Backstage
     Back => |p, _| home::back(p);
+    Forward => |p, _| home::forward(p);
     // Quick access
     Undo => |p, _| home::history_arrow(p, false);
     Redo => |p, _| home::history_arrow(p, true);

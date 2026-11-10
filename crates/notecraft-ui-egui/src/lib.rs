@@ -59,6 +59,11 @@ mod templates_pane;
 pub mod themes;
 pub mod toast;
 mod whats_new;
+mod windows;
+#[cfg(test)]
+mod window_tests;
+#[cfg(test)]
+mod qat_tests;
 
 pub use about::AppInfo;
 pub use app_shell::{AppShell, REGIONS};
