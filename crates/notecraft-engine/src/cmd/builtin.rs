@@ -1508,9 +1508,11 @@ pub(super) static SPECS: &[CommandSpec] = &[
     CommandSpec::new(
         ids::INSERT_FILE_PRINTOUT,
         "File Printout",
-        "Insert the pages of a file as pictures.",
+        "Attach a PDF and insert its pages as pictures.",
     )
-    .undoable(),
+    .args(INSERT_PATH_ARGS)
+    .undoable()
+    .ready(),
     CommandSpec::new(
         ids::INSERT_PICTURE,
         "Pictures",
@@ -2802,6 +2804,7 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (ids::TABLE_HEADER_ROW, table::header_row),
     (ids::TABLE_ALIGN, table::align),
     (ids::INSERT_FILE_ATTACHMENT, attach::insert_file),
+    (ids::INSERT_FILE_PRINTOUT, attach::insert_file_printout),
     (ids::EDIT_PASTE_PICTURE, attach::paste_picture),
     (ids::PICTURE_RESIZE, attach::resize_picture),
     (ids::PICTURE_MOVE, attach::move_picture),

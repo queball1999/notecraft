@@ -11,6 +11,7 @@
 
 pub mod cmd;
 pub mod export;
+pub mod printout;
 pub mod find;
 pub mod ink;
 #[cfg(not(target_arch = "wasm32"))]

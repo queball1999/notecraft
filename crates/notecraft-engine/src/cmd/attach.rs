@@ -120,6 +120,29 @@ pub(super) fn insert_file(
     insert(ids::INSERT_FILE_ATTACHMENT, AttachKind::File, session, args)
 }
 
+/// `insert.file_printout { path, x?, y? }`: attach a PDF and insert each of its pages (up to 50)
+/// as a picture below it, as OneNote does. Returns `{ "pdf", "pages", "total_pages",
+/// "links" }`. One undo step.
+pub(super) fn insert_file_printout(
+    session: &mut Session,
+    args: &Map<String, Value>,
+) -> Result<CommandOutput, CommandError> {
+    let id = ids::INSERT_FILE_PRINTOUT;
+    let path = string_arg(id, args, "path")?;
+    let at = optional_point(id, args)?;
+    match session.insert_file_printout(Path::new(path), at) {
+        Ok(done) => Ok(CommandOutput {
+            value: json!({
+                "pdf": done.pdf_link,
+                "pages": done.pages,
+                "total_pages": done.total_pages,
+                "links": done.page_links,
+            }),
+        }),
+        Err(err) => Err(invalid(id, err.0)),
+    }
+}
+
 /// `edit.paste_picture { path }`: insert the picture the front end took from the clipboard
 /// (saved as a PNG at `path`). Same as `insert.picture`, with its own undo label source.
 pub(super) fn paste_picture(
