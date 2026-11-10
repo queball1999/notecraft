@@ -3349,6 +3349,7 @@ dependencies = [
 name = "notecraft-canvas"
 version = "0.0.3"
 dependencies = [
+ "criterion",
  "image",
  "notecraft-core",
  "notecraft-markdown",
@@ -3387,6 +3388,7 @@ name = "notecraft-engine"
 version = "0.0.3"
 dependencies = [
  "craft-atomic",
+ "criterion",
  "epaint_default_fonts",
  "hayro",
  "image",
@@ -3454,6 +3456,7 @@ name = "notecraft-ui-egui"
 version = "0.0.3"
 dependencies = [
  "craft-ui",
+ "criterion",
  "egui",
  "egui-wgpu",
  "egui_kittest",

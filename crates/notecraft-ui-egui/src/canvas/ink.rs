@@ -461,13 +461,17 @@ impl InkUi {
         let half_pixel = 0.5 / painter.ctx().pixels_per_point();
         let mut mesh = Mesh::default();
         if let Some(layer) = layer {
-            for stroke in layer.strokes_in(visible) {
-                if stroke.tool != InkTool::Highlighter {
-                    continue;
-                }
-                let tessellated = self.cache.mesh_for(stroke, map.zoom);
+            let drawn: Vec<(&Stroke, Arc<StrokeMesh>)> = layer
+                .strokes_in(visible)
+                .filter(|stroke| stroke.tool == InkTool::Highlighter)
+                .map(|stroke| (stroke, self.cache.mesh_for(stroke, map.zoom)))
+                .collect();
+            let (vertices, indices) = totals(drawn.iter().map(|(_, mesh)| mesh.as_ref()));
+            mesh.vertices.reserve(vertices);
+            mesh.indices.reserve(indices);
+            for (stroke, tessellated) in &drawn {
                 let color = highlight_color(stroke.color, paper);
-                append(&mut mesh, &tessellated, map, color, half_pixel);
+                append(&mut mesh, tessellated, map, color, half_pixel);
             }
         }
         if !mesh.is_empty() {
@@ -571,18 +575,24 @@ impl InkUi {
         // the paint order of the page is kept.
         let mut run = Mesh::default();
         if let Some(layer) = layer {
-            for stroke in layer.strokes_in(visible) {
-                if stroke.tool == InkTool::Highlighter {
-                    continue;
-                }
-                let tessellated = self.cache.mesh_for(stroke, map.zoom);
+            // Gather the meshes first, so the run is sized once instead of growing by doubling
+            // (a page full of ink is a few megabytes of vertices).
+            let drawn: Vec<(&Stroke, Arc<StrokeMesh>)> = layer
+                .strokes_in(visible)
+                .filter(|stroke| stroke.tool != InkTool::Highlighter)
+                .map(|stroke| (stroke, self.cache.mesh_for(stroke, map.zoom)))
+                .collect();
+            let (vertices, indices) = totals(drawn.iter().map(|(_, mesh)| mesh.as_ref()));
+            run.vertices.reserve(vertices);
+            run.indices.reserve(indices);
+            for (stroke, tessellated) in &drawn {
                 let fill = Fill::pen(ctx, stroke.texture, stroke.color, stroke.width);
                 let id = fill.texture_id().unwrap_or_default();
                 if run.texture_id != id {
                     flush(painter, &mut run);
                     run.texture_id = id;
                 }
-                append(&mut run, &tessellated, map, fill, half_pixel);
+                append(&mut run, tessellated, map, fill, half_pixel);
             }
         }
         flush(painter, &mut run);
@@ -735,6 +745,13 @@ fn append(
     );
     mesh.indices
         .extend(tessellated.indices.iter().map(|i| base + i));
+}
+
+/// Vertex and index counts of `meshes`, to size a mesh that will hold them all.
+fn totals<'a>(meshes: impl Iterator<Item = &'a StrokeMesh>) -> (usize, usize) {
+    meshes.fold((0, 0), |(v, i), mesh| {
+        (v + mesh.positions.len(), i + mesh.indices.len())
+    })
 }
 
 /// Hand the finished part of a run of strokes to the painter. The mesh keeps its image, so
@@ -905,29 +922,72 @@ impl PreviewCache {
 /// A tessellated stroke and what it was made from, to notice when it is stale.
 #[derive(Debug)]
 struct CachedMesh {
-    points: usize,
-    last: Option<InkPoint>,
-    width: f32,
+    /// A hash of every point and the width, so an edit anywhere in the stroke (not only at
+    /// its end) makes the mesh stale.
+    fingerprint: u64,
     cap_segments: u32,
     fringe: bool,
+    /// The paint pass (see [`MeshCache::pass`]) that used this mesh last.
+    used: u64,
     mesh: Arc<StrokeMesh>,
+}
+
+/// Most meshes the cache keeps. A page past this keeps only what recent frames drew.
+const MAX_CACHED_MESHES: usize = 4096;
+/// Most vertices the cached meshes hold in all (about 40 MB of page-space data); the cache
+/// stops adding past this and tessellates the rest each frame.
+const MAX_CACHED_VERTICES: usize = 1_500_000;
+/// A mesh not used for this many paint passes (three a frame) is dropped when the cache is full.
+const STALE_PASSES: u64 = 12;
+
+/// A hash of the stroke's width and points (FNV-1a over the float bits).
+fn fingerprint(stroke: &Stroke) -> u64 {
+    const PRIME: u64 = 0x0000_0100_0000_01B3;
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut mix = |bits: u32| {
+        hash = (hash ^ u64::from(bits)).wrapping_mul(PRIME);
+    };
+    mix(stroke.width.to_bits());
+    for p in &stroke.points {
+        mix(p.x.to_bits());
+        mix(p.y.to_bits());
+        mix(p.pressure.to_bits());
+    }
+    hash ^ stroke.points.len() as u64
 }
 
 /// Page-space meshes by stroke id, for the page being shown. Strokes are drawn every frame, so
 /// tessellating each one once saves most of the work; zoom only re-tessellates when the cap
-/// quality changes.
+/// quality changes. The cache is bounded ([`MAX_CACHED_MESHES`], [`MAX_CACHED_VERTICES`]).
 #[derive(Debug, Default)]
 struct MeshCache {
     page: Option<String>,
     meshes: HashMap<String, CachedMesh>,
+    /// Counts the paint passes; every pass starts with [`Self::set_page`].
+    pass: u64,
+    /// Vertices held by `meshes`.
+    vertices: usize,
 }
 
 impl MeshCache {
     fn set_page(&mut self, page: Option<&str>) {
+        self.pass += 1;
         if self.page.as_deref() != page {
             self.page = page.map(str::to_owned);
             self.meshes.clear();
+            self.vertices = 0;
         }
+    }
+
+    /// Drop the meshes the last few passes did not use.
+    fn evict_stale(&mut self) {
+        let floor = self.pass.saturating_sub(STALE_PASSES);
+        self.meshes.retain(|_, cached| cached.used >= floor);
+        self.vertices = self
+            .meshes
+            .values()
+            .map(|cached| cached.mesh.positions.len())
+            .sum();
     }
 
     fn mesh_for(&mut self, stroke: &Stroke, zoom: f32) -> Arc<StrokeMesh> {
@@ -938,15 +998,16 @@ impl MeshCache {
         let textured = stroke.tool == InkTool::Pen && stroke.texture != InkTexture::Plain;
         let fringe =
             stroke.color.0[3] == u8::MAX || stroke.tool == InkTool::Highlighter || textured;
-        let fresh = |cached: &CachedMesh| {
-            cached.points == stroke.points.len()
-                && cached.last == stroke.points.last().copied()
-                && cached.width == stroke.width
+        let fingerprint = fingerprint(stroke);
+        let pass = self.pass;
+        if let Some(cached) = self.meshes.get_mut(&stroke.id) {
+            if cached.fingerprint == fingerprint
                 && cached.cap_segments == cap_segments
                 && cached.fringe == fringe
-        };
-        if let Some(cached) = self.meshes.get(&stroke.id).filter(|c| fresh(c)) {
-            return Arc::clone(&cached.mesh);
+            {
+                cached.used = pass;
+                return Arc::clone(&cached.mesh);
+            }
         }
         let mesh = Arc::new(tessellate(
             &stroke.points,
@@ -957,17 +1018,27 @@ impl MeshCache {
                 curve: true,
             },
         ));
-        self.meshes.insert(
-            stroke.id.clone(),
-            CachedMesh {
-                points: stroke.points.len(),
-                last: stroke.points.last().copied(),
-                width: stroke.width,
-                cap_segments,
-                fringe,
-                mesh: Arc::clone(&mesh),
-            },
-        );
+        if self.meshes.len() >= MAX_CACHED_MESHES
+            || self.vertices + mesh.positions.len() > MAX_CACHED_VERTICES
+        {
+            self.evict_stale();
+        }
+        if self.meshes.len() < MAX_CACHED_MESHES
+            && self.vertices + mesh.positions.len() <= MAX_CACHED_VERTICES
+        {
+            let old = self.meshes.insert(
+                stroke.id.clone(),
+                CachedMesh {
+                    fingerprint,
+                    cap_segments,
+                    fringe,
+                    used: pass,
+                    mesh: Arc::clone(&mesh),
+                },
+            );
+            let gone = old.map_or(0, |old| old.mesh.positions.len());
+            self.vertices = (self.vertices + mesh.positions.len()).saturating_sub(gone);
+        }
         mesh
     }
 }
@@ -1198,18 +1269,31 @@ mod tests {
         assert_eq!(eraser_reach_px("anything", "small"), STROKE_ERASER_REACH_PX);
     }
 
+    fn pen(id: &str, points: Vec<InkPoint>) -> Stroke {
+        Stroke {
+            texture: Default::default(),
+            id: id.into(),
+            tool: notecraft_core::InkTool::Pen,
+            color: InkColor::BLACK,
+            width: 4.0,
+            points,
+        }
+    }
+
+    fn line(len: usize) -> Vec<InkPoint> {
+        (0..len)
+            .map(|i| InkPoint::new(i as f32 * 5.0, (i % 3) as f32, 1.0))
+            .collect()
+    }
+
     #[test]
     fn the_mesh_cache_reuses_and_refreshes() {
         let mut cache = MeshCache::default();
         cache.set_page(Some("p1"));
-        let mut stroke = Stroke {
-            texture: Default::default(),
-            id: "s1".into(),
-            tool: notecraft_core::InkTool::Pen,
-            color: InkColor::BLACK,
-            width: 4.0,
-            points: vec![InkPoint::new(0.0, 0.0, 1.0), InkPoint::new(10.0, 0.0, 1.0)],
-        };
+        let mut stroke = pen(
+            "s1",
+            vec![InkPoint::new(0.0, 0.0, 1.0), InkPoint::new(10.0, 0.0, 1.0)],
+        );
         let a = cache.mesh_for(&stroke, 1.0);
         let b = cache.mesh_for(&stroke, 1.0);
         assert!(Arc::ptr_eq(&a, &b));
@@ -1220,6 +1304,67 @@ mod tests {
         // Changing page empties it.
         cache.set_page(Some("p2"));
         assert!(cache.meshes.is_empty());
+        assert_eq!(cache.vertices, 0);
+    }
+
+    #[test]
+    fn an_edit_in_the_middle_of_a_stroke_makes_its_mesh_stale() {
+        let mut cache = MeshCache::default();
+        cache.set_page(Some("p1"));
+        let mut stroke = pen("s1", line(20));
+        let a = cache.mesh_for(&stroke, 1.0);
+        // Same id, same point count, same last point: only a middle point moved.
+        if let Some(p) = stroke.points.get_mut(7) {
+            p.y += 9.0;
+        }
+        let b = cache.mesh_for(&stroke, 1.0);
+        assert!(!Arc::ptr_eq(&a, &b));
+        assert_ne!(a.positions, b.positions);
+        // The width, the cap quality (zoom), and the fringe each invalidate it too.
+        let c = cache.mesh_for(&stroke, 1.0);
+        assert!(Arc::ptr_eq(&b, &c));
+        stroke.width = 6.0;
+        let d = cache.mesh_for(&stroke, 1.0);
+        assert!(!Arc::ptr_eq(&c, &d));
+        let e = cache.mesh_for(&stroke, 40.0);
+        assert!(!Arc::ptr_eq(&d, &e));
+        stroke.color = InkColor([10, 10, 10, 128]);
+        let f = cache.mesh_for(&stroke, 40.0);
+        assert!(!Arc::ptr_eq(&e, &f));
+    }
+
+    #[test]
+    fn the_mesh_cache_is_bounded() {
+        let mut cache = MeshCache::default();
+        cache.set_page(Some("p1"));
+        let total = MAX_CACHED_MESHES + 50;
+        for i in 0..total {
+            // Each pass draws one stroke, so older ones go stale.
+            cache.set_page(Some("p1"));
+            cache.mesh_for(&pen(&format!("s{i}"), line(3)), 1.0);
+        }
+        assert!(cache.meshes.len() <= MAX_CACHED_MESHES);
+        // What the last passes drew is still there; stale entries made room for it.
+        let last = pen(&format!("s{}", total - 1), line(3));
+        let kept = cache.mesh_for(&last, 1.0);
+        let again = cache.mesh_for(&last, 1.0);
+        assert!(Arc::ptr_eq(&kept, &again));
+        // The vertex total is kept in step with the entries.
+        let held: usize = cache.meshes.values().map(|c| c.mesh.positions.len()).sum();
+        assert_eq!(cache.vertices, held);
+    }
+
+    #[test]
+    fn strokes_drawn_this_frame_are_not_evicted() {
+        let mut cache = MeshCache::default();
+        cache.set_page(Some("p1"));
+        // More strokes in one pass than the cache holds: all still draw, the cache stays small.
+        let drawn: Vec<_> = (0..MAX_CACHED_MESHES + 10)
+            .map(|i| cache.mesh_for(&pen(&format!("s{i}"), line(3)), 1.0))
+            .collect();
+        assert_eq!(drawn.len(), MAX_CACHED_MESHES + 10);
+        assert!(drawn.iter().all(|mesh| !mesh.is_empty()));
+        assert!(cache.meshes.len() <= MAX_CACHED_MESHES);
     }
 
     /// Mouse moves for one frame: `n` distinct positions along a line.
