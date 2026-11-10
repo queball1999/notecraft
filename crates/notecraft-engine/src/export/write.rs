@@ -438,7 +438,7 @@ fn draw_footer(
 /// Whether something with box `r` appears in the tile `top..bottom`. Text (and links, which
 /// sit in text) belongs to the tile that holds the middle of its line, so a line is never
 /// written twice; everything else appears in every tile it overlaps and is clipped.
-fn shows_in(r: Rect, by_middle: bool, top: f32, bottom: f32) -> bool {
+pub(super) fn shows_in(r: Rect, by_middle: bool, top: f32, bottom: f32) -> bool {
     if by_middle {
         let middle = (r.y0 + r.y1) / 2.0;
         middle >= top && middle < bottom

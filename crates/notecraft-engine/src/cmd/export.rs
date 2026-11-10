@@ -11,54 +11,69 @@ use std::path::Path;
 
 use serde_json::json;
 
-use super::{ids, CommandError, CommandOutput, Map, Value};
+use super::{ids, CommandError, CommandId, CommandOutput, Map, Value};
 use crate::export::{Orientation, PdfFonts, PdfOptions};
 use crate::session::{PdfScope, Session};
 use notecraft_canvas::PaperSize;
 
 fn bad(reason: impl Into<String>) -> CommandError {
+    bad_for(ids::FILE_EXPORT_PDF, reason)
+}
+
+/// An invalid-arguments error for command `id`.
+pub(super) fn bad_for(id: CommandId, reason: impl Into<String>) -> CommandError {
     CommandError::InvalidArgs {
-        id: ids::FILE_EXPORT_PDF,
+        id,
         reason: reason.into(),
     }
 }
 
-fn string_arg<'a>(
+pub(super) fn string_arg<'a>(
     args: &'a Map<String, Value>,
+    id: CommandId,
     name: &str,
 ) -> Result<Option<&'a str>, CommandError> {
     match args.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) => Ok(Some(text.as_str())),
-        Some(_) => Err(bad(format!("{name} must be text"))),
+        Some(_) => Err(bad_for(id, format!("{name} must be text"))),
     }
 }
 
-fn bool_arg(args: &Map<String, Value>, name: &str, default: bool) -> Result<bool, CommandError> {
+pub(super) fn bool_arg(
+    args: &Map<String, Value>,
+    id: CommandId,
+    name: &str,
+    default: bool,
+) -> Result<bool, CommandError> {
     match args.get(name) {
         None | Some(Value::Null) => Ok(default),
         Some(Value::Bool(value)) => Ok(*value),
-        Some(_) => Err(bad(format!("{name} must be true or false"))),
+        Some(_) => Err(bad_for(id, format!("{name} must be true or false"))),
     }
 }
 
-/// The options the arguments ask for, on top of the defaults.
-fn options(args: &Map<String, Value>) -> Result<PdfOptions, CommandError> {
+/// The options the arguments ask for, on top of the defaults. `id` is the command named in an
+/// error.
+pub(super) fn options(
+    id: CommandId,
+    args: &Map<String, Value>,
+) -> Result<PdfOptions, CommandError> {
     let mut options = PdfOptions::default();
-    if let Some(paper) = string_arg(args, "paper")? {
+    if let Some(paper) = string_arg(args, id, "paper")? {
         let size = PaperSize::from_id(paper)
-            .ok_or_else(|| bad("paper must be auto, letter, legal, a4, or a5"))?;
+            .ok_or_else(|| bad_for(id, "paper must be auto, letter, legal, a4, or a5"))?;
         // Auto means each page's own paper.
         options.paper = (size != PaperSize::Auto).then_some(size);
     }
-    options.orientation = match string_arg(args, "orientation")? {
+    options.orientation = match string_arg(args, id, "orientation")? {
         None | Some("portrait") => Orientation::Portrait,
         Some("landscape") => Orientation::Landscape,
-        Some(_) => return Err(bad("orientation must be portrait or landscape")),
+        Some(_) => return Err(bad_for(id, "orientation must be portrait or landscape")),
     };
-    options.include_title = bool_arg(args, "include_title", true)?;
-    options.paper_lines = bool_arg(args, "paper_lines", false)?;
-    options.page_color = bool_arg(args, "page_color", false)?;
+    options.include_title = bool_arg(args, id, "include_title", true)?;
+    options.paper_lines = bool_arg(args, id, "paper_lines", false)?;
+    options.page_color = bool_arg(args, id, "page_color", false)?;
     Ok(options)
 }
 
@@ -81,17 +96,17 @@ pub(super) fn export_pdf(
     session: &mut Session,
     args: &Map<String, Value>,
 ) -> Result<CommandOutput, CommandError> {
-    let scope = match string_arg(args, "scope")? {
+    let scope = match string_arg(args, ids::FILE_EXPORT_PDF, "scope")? {
         None => PdfScope::Page,
         Some(text) => {
             PdfScope::from_id(text).ok_or_else(|| bad("scope must be page or section"))?
         }
     };
-    let path = string_arg(args, "path")?.ok_or_else(|| {
+    let path = string_arg(args, ids::FILE_EXPORT_PDF, "path")?.ok_or_else(|| {
         bad("path is required; the app asks with a save dialog when it is omitted")
     })?;
     let path = pdf_path(path)?;
-    let options = options(args)?;
+    let options = options(ids::FILE_EXPORT_PDF, args)?;
     let target = Path::new(&path);
     let parent_ok = target
         .parent()

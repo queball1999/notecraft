@@ -19,6 +19,7 @@ mod ink;
 mod layout;
 mod model;
 mod paginate;
+mod preview;
 mod tags;
 mod text;
 mod write;
@@ -32,6 +33,7 @@ pub use model::{
     PictureSource, Tile,
 };
 pub use paginate::{cut as cut_points, POINTS_PER_UNIT};
+pub use preview::{PreviewOp, PreviewSheet, MAX_PREVIEW_SHEETS};
 
 /// Write `input.pages` to one PDF, each page cut into as many PDF pages as it needs.
 ///
@@ -47,7 +49,20 @@ pub fn export_pdf(input: &PdfInput<'_>) -> Result<PdfOutput, PdfError> {
     })
 }
 
-fn build(input: &PdfInput<'_>) -> Result<PdfOutput, PdfError> {
+/// The first `max` sheets of the job as drawing operations, for the print preview. Same plan as
+/// [`export_pdf`]. Never panics.
+pub fn preview_sheets(input: &PdfInput<'_>, max: usize) -> Result<Vec<PreviewSheet>, PdfError> {
+    catch_unwind(AssertUnwindSafe(|| preview::build(input, max))).unwrap_or_else(|_| {
+        Err(PdfError::Write(
+            "an internal error stopped the preview".to_owned(),
+        ))
+    })
+}
+
+/// Lay out and cut every page: the plan both the PDF writer and the preview draw from.
+fn plan(
+    input: &PdfInput<'_>,
+) -> Result<(Vec<write::Planned>, Vec<Tile>, fonts::FaceSet), PdfError> {
     let mut faces = fonts::FaceSet::new(input.fonts).ok_or(PdfError::NoFont)?;
     let export_pages: HashSet<String> = input.pages.iter().map(|p| p.id.clone()).collect();
     let env = layout::Env {
@@ -89,6 +104,11 @@ fn build(input: &PdfInput<'_>) -> Result<PdfOutput, PdfError> {
         });
         first += count;
     }
+    Ok((planned, tiles, faces))
+}
+
+fn build(input: &PdfInput<'_>) -> Result<PdfOutput, PdfError> {
+    let (planned, tiles, mut faces) = plan(input)?;
     let (bytes, page_count) =
         write::write_document(&planned, &mut faces, input.options, input.title)?;
     Ok(PdfOutput {

@@ -18,7 +18,8 @@ use super::attach::attachment_path_in;
 use super::page_style::style_from_text;
 use super::Session;
 use crate::export::{
-    export_pdf, PdfError, PdfFonts, PdfInput, PdfOptions, PdfOutput, PdfPage, PictureSource,
+    export_pdf, preview_sheets, PdfError, PdfFonts, PdfInput, PdfOptions, PdfOutput, PdfPage,
+    PictureSource, PreviewSheet,
 };
 use crate::view::PageStyle;
 
@@ -89,6 +90,31 @@ impl PdfJob {
     }
 }
 
+impl PdfJob {
+    /// The first `max` sheets as drawing operations, for the print preview. The same layout and
+    /// cuts as [`PdfJob::export`].
+    pub fn preview(
+        &self,
+        tags: &notecraft_markdown::TagSet,
+        fonts: &PdfFonts,
+        options: &PdfOptions,
+        max: usize,
+    ) -> Result<Vec<PreviewSheet>, PdfError> {
+        preview_sheets(
+            &PdfInput {
+                pages: &self.pages,
+                tags,
+                links: Some(&self.links),
+                pictures: self,
+                fonts,
+                options,
+                title: &self.title,
+            },
+            max,
+        )
+    }
+}
+
 impl PictureSource for PdfJob {
     fn picture(&self, page_id: &str, link: &str) -> Result<Picture, String> {
         let folder = self.folders.get(page_id).map(PathBuf::as_path);
@@ -96,6 +122,55 @@ impl PictureSource for PdfJob {
             .ok_or_else(|| "not a picture file in this notebook".to_owned())?;
         load_picture(&path).map_err(|err| err.to_string())
     }
+}
+
+/// The pages named by a print range such as `1-3, 5` as sorted 0-based positions in a section of
+/// `count` pages. Numbers count from 1; `-3` and `3-` mean "up to 3" and "from 3 on". Every
+/// number must be in 1 to `count`. An error is a short plain reason.
+pub fn parse_page_range(text: &str, count: usize) -> Result<Vec<usize>, String> {
+    if text.len() > 200 {
+        return Err("The page range is too long.".to_owned());
+    }
+    let number = |part: &str| -> Result<usize, String> {
+        let n: usize = part
+            .trim()
+            .parse()
+            .map_err(|_| format!("\"{}\" is not a page number.", part.trim()))?;
+        if n == 0 || n > count {
+            return Err(format!("Page {n} is not in this section (1 to {count})."));
+        }
+        Ok(n)
+    };
+    let mut picked = std::collections::BTreeSet::new();
+    for piece in text.split(',') {
+        let piece = piece.trim();
+        if piece.is_empty() {
+            continue;
+        }
+        let (first, last) = match piece.split_once('-') {
+            None => {
+                let n = number(piece)?;
+                (n, n)
+            }
+            Some((a, b)) => {
+                let first = if a.trim().is_empty() { 1 } else { number(a)? };
+                let last = if b.trim().is_empty() {
+                    count
+                } else {
+                    number(b)?
+                };
+                if first > last {
+                    return Err(format!("\"{piece}\" runs backwards."));
+                }
+                (first, last)
+            }
+        };
+        picked.extend((first..=last).map(|n| n - 1));
+    }
+    if picked.is_empty() {
+        return Err("Type the pages to print, for example 1-3, 5.".to_owned());
+    }
+    Ok(picked.into_iter().collect())
 }
 
 /// A file name (without extension) for a PDF of `title`: plain characters only.
@@ -132,13 +207,31 @@ impl Session {
     /// The pages `scope` covers, ready for [`PdfJob::export`]. An error is a short plain
     /// reason, for example that no page is shown.
     pub fn pdf_job(&self, scope: PdfScope) -> Result<PdfJob, String> {
+        self.pdf_job_pages(scope, None)
+    }
+
+    /// How many pages the section shown has, for choosing a page range to print.
+    pub fn section_page_count(&self) -> usize {
+        self.current_section().map_or(0, |s| s.pages.len())
+    }
+
+    /// [`Session::pdf_job`] for some pages of a section: `pages` holds 0-based positions in the
+    /// section's page list (see [`parse_page_range`]) and is only read for [`PdfScope::Section`].
+    pub fn pdf_job_pages(
+        &self,
+        scope: PdfScope,
+        pages: Option<&[usize]>,
+    ) -> Result<PdfJob, String> {
         let notebook = self
             .current_notebook()
             .ok_or_else(|| "There is no notebook open.".to_owned())?;
         let section = self.current_section();
         let refs: Vec<&PageRef> = match scope {
             PdfScope::Page => self.current_page().into_iter().collect(),
-            PdfScope::Section => section.map_or_else(Vec::new, |s| s.pages.iter().collect()),
+            PdfScope::Section => section.map_or_else(Vec::new, |s| match pages {
+                Some(picked) => picked.iter().filter_map(|i| s.pages.get(*i)).collect(),
+                None => s.pages.iter().collect(),
+            }),
         };
         if refs.is_empty() {
             return Err(match scope {

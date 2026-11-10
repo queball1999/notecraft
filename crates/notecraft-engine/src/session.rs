@@ -29,12 +29,14 @@ mod attach;
 mod export;
 mod find;
 mod objects;
+mod print;
 mod replay;
 mod select;
 mod shapes;
 
 pub use attach::{AttachKind, Attached, InlineEdit, InsertError};
-pub use export::{PdfJob, PdfScope, MAX_EXPORT_PAGES};
+pub use export::{parse_page_range, PdfJob, PdfScope, MAX_EXPORT_PAGES};
+pub use print::{PrintDuplex, PrintJob};
 pub use select::Restyle;
 
 use crate::ink::InkState;
@@ -154,6 +156,9 @@ pub struct Session {
     templates_dir: Option<PathBuf>,
     /// The note tag gallery: the default tags and the custom ones (PR 2.5).
     tags: notecraft_markdown::TagSet,
+    /// A print job `file.print` made, waiting for the app to hand it to the printer (see
+    /// `print`).
+    print_outbox: Option<PrintJob>,
     /// The caret and selection of text editing, with the page they belong to.
     text_cursor: Option<(String, TextCursor)>,
     /// Container geometry by page id, then container id. A container missing here is in the

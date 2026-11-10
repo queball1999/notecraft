@@ -10,7 +10,7 @@ use super::select;
 use super::shape;
 use super::{
     attach, canvas, draw, edit, equation, export, file, find, format, history, ids, layout, links,
-    nav, spell, stamp, structure, table, tag_summary, tags, templates, text, theme, ArgKind,
+    nav, print, spell, stamp, structure, table, tag_summary, tags, templates, text, theme, ArgKind,
     ArgSpec, CommandId, CommandSpec, Handler,
 };
 
@@ -128,6 +128,83 @@ const EXPORT_PDF_ARGS: &[ArgSpec] = &[
         "Print the page's background color (false by default).",
     ),
 ];
+/// The arguments both print commands share: what to print and how it sits on the paper.
+macro_rules! print_job_args {
+    ($($extra:expr),* $(,)?) => {
+        &[
+            ArgSpec::optional(
+                "scope",
+                ArgKind::String,
+                "page (the page shown, the default) or section (the pages of the section shown).",
+            ),
+            ArgSpec::optional(
+                "pages",
+                ArgKind::String,
+                "With scope section: the pages to print by position in the section, such as 1-3, 5. All pages when omitted.",
+            ),
+            ArgSpec::optional(
+                "paper",
+                ArgKind::String,
+                "auto (each page's own paper, the default), letter, legal, a4, or a5.",
+            ),
+            ArgSpec::optional(
+                "orientation",
+                ArgKind::String,
+                "portrait (the default) or landscape.",
+            ),
+            ArgSpec::optional(
+                "scale",
+                ArgKind::String,
+                "fit (shrink to the page width, the default), actual (100 percent), or percent (with the percent argument).",
+            ),
+            ArgSpec::optional(
+                "percent",
+                ArgKind::Number,
+                "With scale percent: 10 to 400.",
+            ),
+            ArgSpec::optional(
+                "include_title",
+                ArgKind::Bool,
+                "Print the page title and date at the top of each page (true by default).",
+            ),
+            ArgSpec::optional(
+                "paper_lines",
+                ArgKind::Bool,
+                "Print the page's rule lines or grid behind the content (false by default).",
+            ),
+            ArgSpec::optional(
+                "page_color",
+                ArgKind::Bool,
+                "Print the page's background color (false by default).",
+            ),
+            $($extra),*
+        ]
+    };
+}
+const PRINT_ARGS: &[ArgSpec] = print_job_args![
+    ArgSpec::optional(
+        "printer",
+        ArgKind::String,
+        "The printer's name. The job goes to the app's print outbox. Give this or path; with neither, the app opens the print dialog.",
+    ),
+    ArgSpec::optional(
+        "path",
+        ArgKind::String,
+        "Print to file: the .pdf file to write, instead of a printer.",
+    ),
+    ArgSpec::optional("copies", ArgKind::Integer, "1 to 999 (1 by default)."),
+    ArgSpec::optional(
+        "duplex",
+        ArgKind::String,
+        "default (the printer's setting, the default), off, long (flip on the long edge), or short.",
+    ),
+    ArgSpec::optional(
+        "grayscale",
+        ArgKind::Bool,
+        "Print in black and white (false by default).",
+    ),
+];
+const PRINT_PREVIEW_ARGS: &[ArgSpec] = print_job_args![];
 const RECENT_REMOVE_ARGS: &[ArgSpec] = &[
     ArgSpec::required(
         "path",
@@ -983,12 +1060,21 @@ pub(super) static SPECS: &[CommandSpec] = &[
     .args(OPTIONAL_ID_ARGS)
     .undoable()
     .ready(),
-    CommandSpec::new(ids::FILE_PRINT, "Print", "Print the current page.").shortcut("Ctrl+P"),
+    CommandSpec::new(
+        ids::FILE_PRINT,
+        "Print",
+        "Print the page or pages shown. The app opens the print dialog when no printer or path is given.",
+    )
+    .args(PRINT_ARGS)
+    .shortcut("Ctrl+P")
+    .ready(),
     CommandSpec::new(
         ids::FILE_PRINT_PREVIEW,
         "Print Preview",
-        "Preview pages before printing them.",
-    ),
+        "Preview pages before printing them. The app opens the print dialog; with arguments this reports the pages and sheets a print would take.",
+    )
+    .args(PRINT_PREVIEW_ARGS)
+    .ready(),
     CommandSpec::new(
         ids::FILE_EXPORT,
         "Export",
@@ -2665,6 +2751,8 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (ids::FILE_OPEN_NOTEBOOK, file::open_notebook),
     (ids::FILE_OPEN, file::open_file),
     (ids::FILE_EXPORT_PDF, export::export_pdf),
+    (ids::FILE_PRINT, print::print),
+    (ids::FILE_PRINT_PREVIEW, print::print_preview),
     (ids::FILE_RECENT_CLEAR, file::recent_clear),
     (ids::FILE_RECENT_REMOVE, file::recent_remove),
     (ids::FILE_ABOUT, file::about),

@@ -445,3 +445,90 @@ fn equations_are_drawn_as_images_and_bad_ones_fall_back_to_source() {
     let bad = export(&[page("b.md", "B", "$$\\frac{$$\n")]);
     assert_eq!(bad.out.page_count, 1);
 }
+
+fn preview_of(pages: &[PdfPage], options: &PdfOptions, max: usize) -> Vec<PreviewSheet> {
+    let fonts = PdfFonts::builtin();
+    let tags = TagSet::default();
+    let input = PdfInput {
+        pages,
+        tags: &tags,
+        links: None,
+        pictures: &NoPictures,
+        fonts: &fonts,
+        options,
+        title: "Test",
+    };
+    preview_sheets(&input, max).expect("preview")
+}
+
+fn sheet_text(sheet: &PreviewSheet) -> String {
+    sheet
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            PreviewOp::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn the_preview_has_the_sheets_and_text_of_the_pdf() {
+    let body: String = (1..=120)
+        .map(|n| format!("Paragraph number {n} of the long page.\n\n"))
+        .collect();
+    let pages = [
+        page("a", "Long", &body),
+        page("b", "Short", "Little page.\n"),
+    ];
+    let options = PdfOptions::default();
+    let made = export_with(&pages, &options, None);
+    assert!(made.out.page_count > 2);
+    let all = preview_of(&pages, &options, 100);
+    assert_eq!(all.len(), made.out.page_count);
+    for (sheet, tile) in all.iter().zip(&made.out.tiles) {
+        assert_eq!(sheet.page, tile.page);
+        assert_eq!(sheet.total, made.out.page_count);
+    }
+    let first = sheet_text(&all[0]);
+    assert!(first.contains("Paragraph number 1 "), "{first}");
+    assert!(first.contains(&format!("Page 1 of {}", made.out.page_count)));
+    let last = all.last().expect("a sheet");
+    assert!(sheet_text(last).contains("Little page."));
+    // Letter portrait, in points.
+    assert_eq!((all[0].width_pt, all[0].height_pt), (612.0, 792.0));
+    // The cap on sheets holds.
+    assert_eq!(preview_of(&pages, &options, 2).len(), 2);
+}
+
+#[test]
+fn the_preview_follows_the_options_and_refuses_nothing() {
+    let pages = [page("a", "Title Here", "Some text.\n")];
+    let landscape = PdfOptions {
+        orientation: Orientation::Landscape,
+        footer: false,
+        include_title: false,
+        ..PdfOptions::default()
+    };
+    let sheets = preview_of(&pages, &landscape, 5);
+    assert_eq!((sheets[0].width_pt, sheets[0].height_pt), (792.0, 612.0));
+    let text = sheet_text(&sheets[0]);
+    assert!(!text.contains("Page 1 of"), "{text}");
+    assert!(!text.contains("Title Here"), "{text}");
+    assert!(text.contains("Some text."), "{text}");
+    // An empty page list is an error, not a panic.
+    let fonts = PdfFonts::builtin();
+    let tags = TagSet::default();
+    let options = PdfOptions::default();
+    let none = PdfInput {
+        pages: &[],
+        tags: &tags,
+        links: None,
+        pictures: &NoPictures,
+        fonts: &fonts,
+        options: &options,
+        title: "",
+    };
+    assert_eq!(preview_sheets(&none, 3).unwrap_err(), PdfError::NoPages);
+}
