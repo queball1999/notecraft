@@ -13,11 +13,13 @@ pub mod geometry;
 pub mod ink;
 pub mod input;
 pub mod shape;
+pub mod touch;
 
 pub use geometry::{Aabb, Vec2};
 pub use ink::{simplify, InkColor, InkPoint, InkTexture, InkTool, Stroke};
 pub use input::{PointerEvent, PointerKind, PointerPhase, PointerSample};
 pub use shape::{Shape, ShapeKind};
+pub use touch::{Fed, Gesture, GestureRecognizer, PalmGuard, TouchEvent, TouchInput, TouchRole};
 
 /// Layer number, read by `cargo xtask layers`.
 pub const LAYER: u8 = 0;
