@@ -24,6 +24,7 @@ mod graphics;
 mod logging;
 mod picker;
 mod prefs;
+mod printing;
 
 use craft_settings::{Location, SaveStatus, SettingsStore};
 use notecraft_engine::io::SessionIo;
@@ -336,6 +337,9 @@ fn main() -> eframe::Result<()> {
                 .with_fonts(OsFonts::load())
                 .with_font_list(font_list)
                 .with_picker(Box::new(picker::OsPicker))
+                .with_print_host(std::rc::Rc::new(printing::CraftPrintHost::new(
+                    cc.egui_ctx.clone(),
+                )))
                 .with_about(about)
                 .with_io(io);
             shell.set_theme(theme.preset(), theme.mode());
