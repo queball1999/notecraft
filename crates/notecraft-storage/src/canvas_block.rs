@@ -3,8 +3,8 @@
 //! The block is the last fenced code block with the info string `notecraft-canvas`. This module
 //! finds it, reads its ink strokes, container positions, placed pictures and files, and shapes,
 //! and writes them back with a minimal diff: only the values of the `"ink"`, `"containers"`,
-//! `"images"`, `"files"`, and `"shapes"` keys change (and only when they changed), so every
-//! other key (z and keys this version does not know) and all spacing stay byte for byte. A
+//! `"images"`, `"files"`, `"shapes"`, and `"z"` keys change (and only when they changed), so every
+//! other key (keys this version does not know) and all spacing stay byte for byte. A
 //! block is created only when there is something to store.
 //!
 //! Reading is lenient and bounded. Unknown fields are skipped, a stroke or point that is not
@@ -47,6 +47,12 @@ const MAX_OBJECT_ID: usize = 64;
 pub const MAX_OBJECT_SRC: usize = 2048;
 /// Largest `nth` kept.
 const MAX_OBJECT_NTH: usize = 100_000;
+/// Most ids the `z` list keeps (strokes, shapes, placed pictures, files, and containers).
+pub const MAX_Z: usize = 200_000;
+/// Longest id kept in the `z` list.
+const MAX_Z_ID: usize = 64;
+/// Ids written on one line of a long `z` list.
+const Z_PER_LINE: usize = 12;
 
 /// A container's place on the page as the canvas block stores it (docs/markdown.md section
 /// 3.4). Plain numbers in page units: the model types sit above this crate.
@@ -135,6 +141,11 @@ pub struct CanvasRead {
     /// The shapes read, in paint order, each forced into range. An entry without a known
     /// `kind` or a usable box is left out; ids are made unique.
     pub shapes: Vec<Shape>,
+    /// The `z` list: ids of strokes, shapes, placed pictures and files, and containers, back
+    /// to front. Entries that are not text are dropped, ids are cut to 64 characters, and at
+    /// most [`MAX_Z`] are kept. It is not checked against the objects (a reader that knows the
+    /// objects does that).
+    pub z: Vec<String>,
     pub problem: Option<CanvasProblem>,
     /// Strokes dropped because they had no usable points.
     pub skipped: usize,
@@ -799,6 +810,44 @@ impl<'de> Deserialize<'de> for ShapeListRead {
     }
 }
 
+/// The `z` list: text entries only, ids cut, at most [`MAX_Z`] kept.
+#[derive(Default)]
+struct ZListRead(Vec<String>);
+
+struct ZListVisitor;
+
+impl<'de> Visitor<'de> for ZListVisitor {
+    type Value = ZListRead;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a list of ids")
+    }
+    accept_scalars!(ZListRead::default());
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<ZListRead, A::Error> {
+        drain_map(map).map(|()| ZListRead::default())
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<ZListRead, A::Error> {
+        let mut out = Vec::new();
+        while let Some(item) = seq.next_element::<Scalar>()? {
+            if out.len() >= MAX_Z {
+                continue;
+            }
+            if let Scalar::Str(id) = item {
+                let id: String = id.chars().take(MAX_Z_ID).collect();
+                if !id.trim().is_empty() {
+                    out.push(id);
+                }
+            }
+        }
+        Ok(ZListRead(out))
+    }
+}
+
+impl<'de> Deserialize<'de> for ZListRead {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(ZListVisitor)
+    }
+}
+
 #[derive(Default)]
 struct RawCanvas {
     format: Option<Scalar>,
@@ -807,6 +856,7 @@ struct RawCanvas {
     images: Option<ObjectListRead>,
     files: Option<ObjectListRead>,
     shapes: Option<ShapeListRead>,
+    z: Option<ZListRead>,
 }
 
 struct CanvasVisitor;
@@ -826,6 +876,7 @@ impl<'de> Visitor<'de> for CanvasVisitor {
                 "images" => c.images = Some(map.next_value()?),
                 "files" => c.files = Some(map.next_value()?),
                 "shapes" => c.shapes = Some(map.next_value()?),
+                "z" => c.z = Some(map.next_value()?),
                 _ => {
                     map.next_value::<IgnoredAny>()?;
                 }
@@ -1118,6 +1169,9 @@ pub fn read_canvas(text: &str) -> CanvasRead {
     }
     if let Some(list) = raw.shapes {
         read.shapes = finish_shapes(list.0);
+    }
+    if let Some(list) = raw.z {
+        read.z = list.0;
     }
     let Some(list) = raw.ink else {
         return read;
@@ -1516,6 +1570,39 @@ fn shapes_array(shapes: &[Shape], eol: &str, indent: usize) -> String {
     out
 }
 
+/// `z` as the file stores it: ids cut and the list bounded, blank entries dropped.
+fn usable_z(z: &[String]) -> Vec<String> {
+    z.iter()
+        .map(|id| id.chars().take(MAX_Z_ID).collect::<String>())
+        .filter(|id| !id.trim().is_empty())
+        .take(MAX_Z)
+        .collect()
+}
+
+/// The `[ ... ]` text of the `z` list: on one line up to a dozen ids, else a dozen to a line,
+/// with `indent` spaces before each line and `indent - 2` before the closing bracket.
+fn z_array(z: &[String], eol: &str, indent: usize) -> String {
+    if z.is_empty() {
+        return "[]".to_owned();
+    }
+    let quoted: Vec<String> = z.iter().map(|id| json_string(id)).collect();
+    if quoted.len() <= Z_PER_LINE {
+        return format!("[{}]", quoted.join(", "));
+    }
+    let pad = " ".repeat(indent);
+    let mut out = String::from("[");
+    out.push_str(eol);
+    let lines: Vec<String> = quoted
+        .chunks(Z_PER_LINE)
+        .map(|chunk| format!("{pad}{}", chunk.join(", ")))
+        .collect();
+    out.push_str(&lines.join(&format!(",{eol}")));
+    out.push_str(eol);
+    out.push_str(&" ".repeat(indent.saturating_sub(2)));
+    out.push(']');
+    out
+}
+
 /// The width a container gets when the file stores none (matches the model's default).
 const DEFAULT_CONTAINER_WIDTH: f32 = 720.0;
 
@@ -1554,7 +1641,8 @@ pub fn write_ink(text: &str, strokes: &[Stroke]) -> Result<String, WriteInkError
     let current = read_canvas(text);
     let (containers, objects) = (current.containers.clone(), current.objects.clone());
     let shapes = current.shapes.clone();
-    write_canvas_from(text, strokes, &containers, &objects, &shapes, current)
+    let z = current.z.clone();
+    write_canvas_from(text, strokes, &containers, &objects, &shapes, &z, current)
 }
 
 /// The page `text` with its canvas block holding `strokes` and `containers`, changing only
@@ -1575,7 +1663,8 @@ pub fn write_canvas(
 ) -> Result<String, WriteInkError> {
     let current = read_canvas(text);
     let (objects, shapes) = (current.objects.clone(), current.shapes.clone());
-    write_canvas_from(text, strokes, containers, &objects, &shapes, current)
+    let z = current.z.clone();
+    write_canvas_from(text, strokes, containers, &objects, &shapes, &z, current)
 }
 
 /// [`write_canvas`] that also writes the placed pictures and files (`objects`, both kinds),
@@ -1588,7 +1677,8 @@ pub fn write_canvas_all(
 ) -> Result<String, WriteInkError> {
     let current = read_canvas(text);
     let shapes = current.shapes.clone();
-    write_canvas_from(text, strokes, containers, objects, &shapes, current)
+    let z = current.z.clone();
+    write_canvas_from(text, strokes, containers, objects, &shapes, &z, current)
 }
 
 /// [`write_canvas_all`] that also writes the `shapes` list, changing only the `"shapes"`
@@ -1602,7 +1692,23 @@ pub fn write_canvas_full(
     shapes: &[Shape],
 ) -> Result<String, WriteInkError> {
     let current = read_canvas(text);
-    write_canvas_from(text, strokes, containers, objects, shapes, current)
+    let z = current.z.clone();
+    write_canvas_from(text, strokes, containers, objects, shapes, &z, current)
+}
+
+/// [`write_canvas_full`] that also writes the `z` list (the paint order across kinds, docs/
+/// markdown.md section 3.4), changing only the `"z"` value besides the other five. An empty
+/// `z` is written as `[]` when the block held one, and not at all when it did not.
+pub fn write_canvas_ordered(
+    text: &str,
+    strokes: &[Stroke],
+    containers: &[CanvasContainer],
+    objects: &[CanvasObject],
+    shapes: &[Shape],
+    z: &[String],
+) -> Result<String, WriteInkError> {
+    let current = read_canvas(text);
+    write_canvas_from(text, strokes, containers, objects, shapes, z, current)
 }
 
 fn write_canvas_from(
@@ -1611,6 +1717,7 @@ fn write_canvas_from(
     containers: &[CanvasContainer],
     objects: &[CanvasObject],
     shapes: &[Shape],
+    z: &[String],
     current: CanvasRead,
 ) -> Result<String, WriteInkError> {
     if let Some(problem) = current.problem {
@@ -1630,16 +1737,20 @@ fn write_canvas_from(
     let files_changed = new_files != old_files;
     let new_shapes = usable_shapes(shapes);
     let shapes_changed = new_shapes != usable_shapes(&current.shapes);
+    let new_z = usable_z(z);
+    let z_changed = new_z != usable_z(&current.z);
     let nothing = new.is_empty()
         && new_containers.is_empty()
         && new_images.is_empty()
         && new_files.is_empty()
-        && new_shapes.is_empty();
+        && new_shapes.is_empty()
+        && new_z.is_empty();
     if !ink_changed
         && !containers_changed
         && !images_changed
         && !files_changed
         && !shapes_changed
+        && !z_changed
         && (current.block.is_some() || nothing)
     {
         return Ok(text.to_owned());
@@ -1650,7 +1761,15 @@ fn write_canvas_from(
             images: &new_images,
             files: &new_files,
         };
-        let out = append_block(text, &new, &new_containers, placed, &new_shapes, eol);
+        let out = append_block(
+            text,
+            &new,
+            &new_containers,
+            placed,
+            &new_shapes,
+            &new_z,
+            eol,
+        );
         // The page may end inside an unclosed code fence, which would swallow the new block.
         // Check that the block really is found; if not, refuse rather than lose the ink.
         return match find_canvas_block(&out) {
@@ -1706,6 +1825,13 @@ fn write_canvas_from(
             None => added.push(("shapes", array)),
         }
     }
+    if z_changed {
+        let array = z_array(&new_z, eol, 4);
+        match member("z") {
+            Some((_, value)) => replaced.push((base + value.start..base + value.end, array)),
+            None => added.push(("z", array)),
+        }
+    }
     if !added.is_empty() {
         let list: Vec<String> = added
             .iter()
@@ -1746,6 +1872,7 @@ fn fresh_block(
     containers: &[CanvasContainer],
     placed: Placed<'_>,
     shapes: &[Shape],
+    z: &[String],
     eol: &str,
 ) -> String {
     let mut out = String::new();
@@ -1778,6 +1905,12 @@ fn fresh_block(
     }
     out.push_str("  \"ink\": ");
     out.push_str(&ink_array(strokes, eol, 4));
+    if !z.is_empty() {
+        out.push(',');
+        out.push_str(eol);
+        out.push_str("  \"z\": ");
+        out.push_str(&z_array(z, eol, 4));
+    }
     out.push_str(eol);
     out.push('}');
     out.push_str(eol);
@@ -1791,6 +1924,7 @@ fn append_block(
     containers: &[CanvasContainer],
     placed: Placed<'_>,
     shapes: &[Shape],
+    z: &[String],
     eol: &str,
 ) -> String {
     let mut out = text.to_owned();
@@ -1800,7 +1934,7 @@ fn append_block(
         }
         out.push_str(eol);
     }
-    out.push_str(&fresh_block(strokes, containers, placed, shapes, eol));
+    out.push_str(&fresh_block(strokes, containers, placed, shapes, z, eol));
     out.push_str(eol);
     out
 }
@@ -1835,7 +1969,8 @@ pub fn repair_canvas(text: &str) -> Option<String> {
         files: &files,
     };
     let shapes = usable_shapes(&read.shapes);
-    let fresh = fresh_block(&strokes, &containers, placed, &shapes, eol);
+    let z = usable_z(&read.z);
+    let fresh = fresh_block(&strokes, &containers, placed, &shapes, &z, eol);
     let head = text.get(..block.block.start)?;
     let tail = text.get(block.block.end..)?;
     let out = format!("{head}{fresh}{tail}");
