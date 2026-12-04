@@ -39,6 +39,15 @@ pub fn position() -> String {
 pub fn close() -> String {
     tr("replay-close")
 }
+/// The tooltip of the speed buttons.
+pub fn speed_title() -> String {
+    tr("replay-speed")
+}
+
+/// The accessible name of the button for `speed`: `0.5x`, `1x`, `2x`, `4x`.
+pub fn speed_label(speed: f32) -> String {
+    format!("{speed}x")
+}
 
 /// The room the bar takes: its height, or 0 while no replay runs.
 pub fn height(session: &Session) -> f32 {
@@ -145,6 +154,34 @@ fn icon_button(ui: &mut Ui, tokens: &ThemeTokens, label: &str, glyph: Glyph) -> 
     response.clicked()
 }
 
+/// A speed button with the text `label`; true when it was clicked.
+fn speed_button(ui: &mut Ui, tokens: &ThemeTokens, label: &str, selected: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(36.0, 28.0), Sense::click());
+    response
+        .widget_info(|| WidgetInfo::selected(WidgetType::Button, true, selected, label.to_owned()));
+    let response = response.on_hover_text(speed_title());
+    if ui.is_rect_visible(rect) {
+        let fill = if selected {
+            tokens.pressed
+        } else if response.hovered() {
+            tokens.hover
+        } else {
+            Color32::TRANSPARENT
+        };
+        ui.painter()
+            .rect_filled(rect, f32::from(tokens.radius), fill);
+        let color = if selected { tokens.accent } else { tokens.text };
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            label,
+            egui::FontId::proportional(13.0),
+            color,
+        );
+    }
+    response.clicked()
+}
+
 /// The position slider: click or drag to go to a time.
 fn slider(
     ui: &mut Ui,
@@ -227,7 +264,7 @@ pub fn show(
                 push(out, ids::REPLAY_SKIP_FORWARD, Value::Null);
             }
             ui.add_space(8.0);
-            let width = (rect.width() - 340.0).clamp(80.0, 560.0);
+            let width = (rect.width() - 500.0).clamp(80.0, 560.0);
             slider(ui, tokens, width, time, total, out);
             ui.add_space(8.0);
             ui.label(
@@ -235,6 +272,15 @@ pub fn show(
                     .size(13.0)
                     .color(tokens.text_muted),
             );
+            ui.add_space(8.0);
+            for speed in notecraft_canvas::ink::replay::SPEEDS {
+                let selected = (replay.speed() - speed).abs() < 1e-3;
+                if speed_button(ui, tokens, &speed_label(speed), selected) {
+                    let mut args = Map::new();
+                    args.insert("speed".to_owned(), Value::from(f64::from(speed)));
+                    push(out, ids::REPLAY_SPEED, Value::Object(args));
+                }
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(10.0);
                 if ui.button(close()).clicked() {

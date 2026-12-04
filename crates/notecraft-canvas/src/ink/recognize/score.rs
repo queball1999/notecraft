@@ -57,15 +57,28 @@ fn rms(values: &[f32]) -> f32 {
 /// how far the stroke strays from the outline, and how far the outline strays from the stroke
 /// (with the worst [`TRIM`] of the outline left out).
 pub(crate) fn error(shape: &Shape, trace: &Trace) -> f32 {
-    let segs = segments(shape);
+    error_segments(&segments(shape), trace)
+}
+
+/// The segments of a closed polygon with these corners.
+pub(crate) fn ring_segments(corners: &[Vec2]) -> Vec<(Vec2, Vec2)> {
+    let n = corners.len();
+    (0..n)
+        .filter_map(|i| Some((*corners.get(i)?, *corners.get((i + 1) % n)?)))
+        .collect()
+}
+
+/// [`error`] for any outline given as segments (a polygon, or a figure that is not a shape's
+/// outline, such as the five chords of a star drawn in one stroke).
+pub(crate) fn error_segments(segs: &[(Vec2, Vec2)], trace: &Trace) -> f32 {
     if segs.is_empty() || trace.diag <= f32::EPSILON {
         return f32::INFINITY;
     }
-    let from_stroke: Vec<f32> = trace.pts.iter().map(|p| nearest(*p, &segs)).collect();
+    let from_stroke: Vec<f32> = trace.pts.iter().map(|p| nearest(*p, segs)).collect();
     // Points along the outline, about every 1/48 of the stroke's diagonal.
     let spacing = (trace.diag / 48.0).max(0.5);
     let mut from_outline = Vec::new();
-    for (a, b) in &segs {
+    for (a, b) in segs {
         let count = ((a.distance(*b) / spacing).ceil() as usize).clamp(1, 64);
         for k in 0..count {
             let p = *a + (*b - *a) * (k as f32 / count as f32);

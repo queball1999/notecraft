@@ -138,6 +138,27 @@ fn arrow_path(a: Vec2, b: Vec2, double: bool, flip: bool) -> Vec<Vec2> {
     path
 }
 
+const TAU_F: f32 = std::f32::consts::TAU;
+
+/// A rounded rectangle with corner radius `radius`, turned `rot` degrees.
+fn rounded_ring(c: Vec2, w: f32, h: f32, radius: f32, rot: f32) -> Vec<Vec2> {
+    let (hw, hh) = (w / 2.0, h / 2.0);
+    let corners = [
+        (v(hw - radius, -hh + radius), -90.0_f32),
+        (v(hw - radius, hh - radius), 0.0),
+        (v(-hw + radius, hh - radius), 90.0),
+        (v(-hw + radius, -hh + radius), 180.0),
+    ];
+    let mut out = Vec::new();
+    for (center, start) in corners {
+        for i in 0..=8 {
+            let a = (start + 90.0 * i as f32 / 8.0).to_radians();
+            out.push(c + turned(center + v(a.cos(), a.sin()) * radius, rot));
+        }
+    }
+    out
+}
+
 fn size_of(points: &[InkPoint]) -> f32 {
     let (mut lo, mut hi) = (v(f32::MAX, f32::MAX), v(f32::MIN, f32::MIN));
     for p in points {
@@ -163,10 +184,17 @@ enum Class {
     Diamond,
     Pentagon,
     Hexagon,
+    RoundedRectangle,
+    Star,
+    StarInOneStroke,
+    Cloud,
+    Parallelogram,
+    Trapezoid,
+    ScaleneTriangle,
 }
 
 impl Class {
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 20] = [
         Self::Line,
         Self::Arrow,
         Self::DoubleArrow,
@@ -180,6 +208,13 @@ impl Class {
         Self::Diamond,
         Self::Pentagon,
         Self::Hexagon,
+        Self::RoundedRectangle,
+        Self::Star,
+        Self::StarInOneStroke,
+        Self::Cloud,
+        Self::Parallelogram,
+        Self::Trapezoid,
+        Self::ScaleneTriangle,
     ];
 
     fn name(self) -> &'static str {
@@ -197,6 +232,22 @@ impl Class {
             Self::Diamond => "diamond",
             Self::Pentagon => "pentagon",
             Self::Hexagon => "hexagon",
+            Self::RoundedRectangle => "rounded rectangle",
+            Self::Star => "star (outline)",
+            Self::StarInOneStroke => "star (five chords)",
+            Self::Cloud => "cloud",
+            Self::Parallelogram => "parallelogram",
+            Self::Trapezoid => "trapezoid",
+            Self::ScaleneTriangle => "scalene triangle",
+        }
+    }
+
+    /// Whether `kind` is a right answer for this class: the preset triangles are the only
+    /// way to draw a scalene one, so either counts.
+    fn accepts(self, kind: ShapeKind) -> bool {
+        match self {
+            Self::ScaleneTriangle => matches!(kind, ShapeKind::Triangle | ShapeKind::RightTriangle),
+            _ => kind == self.kind(),
         }
     }
 
@@ -212,6 +263,12 @@ impl Class {
             Self::Diamond => ShapeKind::Diamond,
             Self::Pentagon => ShapeKind::Pentagon,
             Self::Hexagon => ShapeKind::Hexagon,
+            Self::RoundedRectangle => ShapeKind::RoundedRectangle,
+            Self::Star | Self::StarInOneStroke => ShapeKind::Star,
+            Self::Cloud => ShapeKind::Cloud,
+            Self::Parallelogram => ShapeKind::Parallelogram,
+            Self::Trapezoid => ShapeKind::Trapezoid,
+            Self::ScaleneTriangle => ShapeKind::Triangle,
         }
     }
 }
@@ -337,6 +394,80 @@ fn sample(class: Class, size: f32, noise: f32, k: usize, rng: &mut Rng) -> Vec<I
             ];
             closed_path(&ring_of(c, &local, 0.0), start % 6, ccw, close)
         }
+        Class::RoundedRectangle => {
+            let (w, h) = (size * 0.9, size * 0.6);
+            let factor = [0.25, 0.25, 0.3, 0.25][k % 4];
+            let radius = (h * factor).min(40.0 * [1.0, 1.0, 1.4, 1.0][k % 4]);
+            let ring = rounded_ring(c, w, h, radius, upright_or_turned(true));
+            closed_path(&ring, start * 9, ccw, close)
+        }
+        Class::Star => {
+            let inner = [0.382, 0.42, 0.45, 0.4][k % 4];
+            let local: Vec<Vec2> = (0..10)
+                .map(|i| {
+                    let r = if i % 2 == 0 { 0.5 } else { 0.5 * inner };
+                    let a = (-90.0 + 36.0 * i as f32).to_radians();
+                    v(a.cos() * size * r, a.sin() * size * r)
+                })
+                .collect();
+            let rot = [0.0, 20.0, -15.0, 36.0][k % 4] + (k / 4) as f32 * 72.0;
+            closed_path(&ring_of(c, &local, rot), start * 2, ccw, close)
+        }
+        Class::StarInOneStroke => {
+            let rot = [0.0, 20.0, -15.0, 36.0][k % 4] + (k / 4) as f32 * 72.0;
+            let tips: Vec<Vec2> = (0..5)
+                .map(|i| {
+                    let a = (-90.0 + 72.0 * i as f32).to_radians();
+                    v(a.cos() * size * 0.5, a.sin() * size * 0.5)
+                })
+                .collect();
+            let tips = ring_of(c, &tips, rot);
+            let mut order: Vec<Vec2> = [0, 2, 4, 1, 3, 0]
+                .iter()
+                .map(|i| tips[(i + start) % 5])
+                .collect();
+            if ccw {
+                order.reverse();
+            }
+            order
+        }
+        Class::Cloud => {
+            let lobes = [3.0_f32, 4.0, 5.0, 4.0][k % 4];
+            let depth = [0.2, 0.18, 0.25, 0.22][k % 4];
+            let stretch = [1.0, 1.3, 1.0, 1.15][k % 4];
+            let rot = [0.0, 25.0, 60.0, 90.0][k % 4];
+            let ring: Vec<Vec2> = (0..144)
+                .map(|i| {
+                    let t = TAU_F * i as f32 / 144.0;
+                    let r = 1.0 - depth + depth * (lobes * t).cos().abs();
+                    let p = v(size * 0.5 * stretch * r * t.cos(), size * 0.5 * r * t.sin());
+                    c + turned(p, rot)
+                })
+                .collect();
+            closed_path(&ring, start * 36, ccw, close)
+        }
+        Class::Parallelogram => {
+            let (hw, hh) = (size * 0.45, size * 0.26);
+            let local = [v(-hw / 2.0, -hh), v(hw, -hh), v(hw / 2.0, hh), v(-hw, hh)];
+            let rot = upright_or_turned(false);
+            closed_path(&ring_of(c, &local, rot), start, ccw, close)
+        }
+        Class::Trapezoid => {
+            let (hw, hh) = (size * 0.48, size * 0.3);
+            let local = [v(-hw * 0.6, -hh), v(hw * 0.6, -hh), v(hw, hh), v(-hw, hh)];
+            let rot = upright_or_turned(false);
+            closed_path(&ring_of(c, &local, rot), start, ccw, close)
+        }
+        Class::ScaleneTriangle => {
+            let off = [0.18, -0.24, 0.3, -0.15][k % 4] * size;
+            let local = [
+                v(off, -size * 0.4),
+                v(size * 0.5, size * 0.4),
+                v(-size * 0.5, size * 0.4),
+            ];
+            let rot = upright_or_turned(false);
+            closed_path(&ring_of(c, &local, rot), start % 3, ccw, close)
+        }
     };
     walk(&path, spacing, wobble, rng)
 }
@@ -393,17 +524,118 @@ fn negatives(rng: &mut Rng) -> Vec<(&'static str, Vec<InkPoint>)> {
             })
             .collect();
         out.push(("zigzag", walk(&zigzag, size / 40.0, size * 0.006, rng)));
-        let star: Vec<Vec2> = (0..10)
+        let six_point: Vec<Vec2> = (0..12)
             .map(|i| {
-                let r = if i % 2 == 0 { size / 2.0 } else { size * 0.2 };
-                let a = (-90.0 + 36.0 * i as f32).to_radians();
+                let r = if i % 2 == 0 { size / 2.0 } else { size * 0.27 };
+                let a = (-90.0 + 30.0 * i as f32).to_radians();
                 c + v(a.cos(), a.sin()) * r
             })
             .collect();
         out.push((
-            "star",
+            "six point star",
             walk(
-                &closed_path(&star, k, false, 0.02),
+                &closed_path(&six_point, k, false, 0.02),
+                size / 40.0,
+                size * 0.006,
+                rng,
+            ),
+        ));
+        let plus: Vec<Vec2> = [
+            (-0.15, -0.5),
+            (0.15, -0.5),
+            (0.15, -0.15),
+            (0.5, -0.15),
+            (0.5, 0.15),
+            (0.15, 0.15),
+            (0.15, 0.5),
+            (-0.15, 0.5),
+            (-0.15, 0.15),
+            (-0.5, 0.15),
+            (-0.5, -0.15),
+            (-0.15, -0.15),
+        ]
+        .iter()
+        .map(|(x, y)| c + v(*x, *y) * size)
+        .collect();
+        out.push((
+            "plus sign",
+            walk(
+                &closed_path(&plus, k, false, 0.02),
+                size / 40.0,
+                size * 0.006,
+                rng,
+            ),
+        ));
+        let blob: Vec<Vec2> = (0..96)
+            .map(|i| {
+                let t = TAU_F * i as f32 / 96.0;
+                c + v(t.cos(), t.sin()) * (size * 0.5 * (0.7 + 0.3 * (1.5 * t).cos().abs()))
+            })
+            .collect();
+        out.push((
+            "three lobe blob",
+            walk(
+                &closed_path(&blob, 0, false, 0.02),
+                size / 40.0,
+                size * 0.006,
+                rng,
+            ),
+        ));
+        let d_shape: Vec<Vec2> = {
+            let mut ring = vec![c + v(-0.4, -0.5) * size, c + v(0.0, -0.5) * size];
+            for i in 0..=16 {
+                let a = (-90.0 + 180.0 * i as f32 / 16.0).to_radians();
+                ring.push(c + v(a.cos() * 0.5, a.sin() * 0.5) * size);
+            }
+            ring.push(c + v(-0.4, 0.5) * size);
+            ring
+        };
+        out.push((
+            "d shape",
+            walk(
+                &closed_path(&d_shape, 0, false, 0.02),
+                size / 40.0,
+                size * 0.006,
+                rng,
+            ),
+        ));
+        let dart: Vec<Vec2> = [(-0.5, 0.4), (0.0, -0.5), (0.5, 0.4), (0.0, 0.1)]
+            .iter()
+            .map(|(x, y)| c + v(*x, *y) * size)
+            .collect();
+        out.push((
+            "dart",
+            walk(
+                &closed_path(&dart, 0, false, 0.02),
+                size / 40.0,
+                size * 0.006,
+                rng,
+            ),
+        ));
+        let sliver: Vec<Vec2> = [(-0.5, 0.05), (0.5, 0.0), (0.2, -0.12)]
+            .iter()
+            .map(|(x, y)| c + v(*x, *y) * size)
+            .collect();
+        out.push((
+            "sliver triangle",
+            walk(
+                &closed_path(&sliver, 0, false, 0.02),
+                size / 40.0,
+                size * 0.006,
+                rng,
+            ),
+        ));
+        let lumpy: Vec<Vec2> = (0..96)
+            .map(|i| {
+                let t = TAU_F * i as f32 / 96.0;
+                let r = 1.0 + 0.2 * (2.0 * t).sin() + 0.12 * (7.0 * t).sin();
+                c + v(t.cos(), t.sin()) * (size * 0.5 * r)
+            })
+            .collect();
+        out.push((
+            "lumpy circle",
+            walk(
+                &closed_path(&lumpy, 0, false, 0.02),
                 size / 40.0,
                 size * 0.006,
                 rng,
@@ -461,9 +693,8 @@ fn every_class_is_recognized_clean() {
             for k in 0..8 {
                 let points = sample(class, size, 0.0, k, &mut rng);
                 let found = recognize(&points);
-                assert_eq!(
-                    found.as_ref().map(|r| r.kind),
-                    Some(class.kind()),
+                assert!(
+                    found.as_ref().is_some_and(|r| class.accepts(r.kind)),
                     "{} size {size} variation {k}: {found:?}",
                     class.name()
                 );
@@ -502,7 +733,7 @@ fn accuracy_table() {
                     let cell = &mut cells[n];
                     cell.total += 1;
                     match recognize(&points) {
-                        Some(r) if r.kind == class.kind() => cell.right += 1,
+                        Some(r) if class.accepts(r.kind) => cell.right += 1,
                         Some(_) => {}
                         None => cell.ink += 1,
                     }
@@ -671,6 +902,143 @@ fn a_triangle_and_a_right_triangle_get_the_right_kind_and_turn() {
     .expect("upside down triangle");
     assert_eq!(r.kind, ShapeKind::Triangle);
     assert!(near(r.rot, 180.0, 1.0), "rot {}", r.rot);
+}
+
+#[test]
+fn a_turned_trapezoid_and_parallelogram_keep_their_turn() {
+    let mut rng = Rng(61);
+    let c = v(300.0, 300.0);
+    let trapezoid = [
+        v(-72.0, -60.0),
+        v(72.0, -60.0),
+        v(120.0, 60.0),
+        v(-120.0, 60.0),
+    ];
+    let path = closed_path(&ring_of(c, &trapezoid, 40.0), 0, false, 0.02);
+    let r = recognize(&walk(&path, 5.0, 0.0, &mut rng)).expect("trapezoid");
+    assert_eq!(r.kind, ShapeKind::Trapezoid);
+    assert!(near(r.rot, 40.0, 3.0), "rot {}", r.rot);
+    assert!(near(r.w, 240.0, 8.0) && near(r.h, 120.0, 8.0), "{r:?}");
+    // Upside down: the short side is at the bottom.
+    let path = closed_path(&ring_of(c, &trapezoid, 180.0), 1, true, 0.0);
+    let r = recognize(&walk(&path, 5.0, 0.0, &mut rng)).expect("upside down trapezoid");
+    assert_eq!(r.kind, ShapeKind::Trapezoid);
+    assert!(near(r.rot, 180.0, 1.0), "rot {}", r.rot);
+    let parallelogram = [
+        v(-60.0, -50.0),
+        v(120.0, -50.0),
+        v(60.0, 50.0),
+        v(-120.0, 50.0),
+    ];
+    let path = closed_path(&ring_of(c, &parallelogram, 65.0), 2, false, 0.02);
+    let r = recognize(&walk(&path, 5.0, 0.0, &mut rng)).expect("parallelogram");
+    assert_eq!(r.kind, ShapeKind::Parallelogram);
+}
+
+#[test]
+fn a_scalene_triangle_becomes_the_nearest_preset_and_a_sliver_stays_ink() {
+    let mut rng = Rng(71);
+    let c = v(300.0, 300.0);
+    let scalene = [v(40.0, -110.0), v(130.0, 110.0), v(-130.0, 110.0)];
+    let r = recognize(&walk(
+        &closed_path(&ring_of(c, &scalene, 0.0), 0, false, 0.02),
+        6.0,
+        0.0,
+        &mut rng,
+    ))
+    .expect("scalene triangle");
+    // Whichever side the preset takes for its base, it is a triangle on the stroke.
+    assert_eq!(r.kind, ShapeKind::Triangle);
+    assert!(r.confidence >= THRESHOLD, "{r:?}");
+    let sliver = [v(-200.0, 10.0), v(200.0, 0.0), v(80.0, -30.0)];
+    let found = recognize(&walk(
+        &closed_path(&ring_of(c, &sliver, 0.0), 0, false, 0.02),
+        6.0,
+        0.0,
+        &mut rng,
+    ));
+    assert!(found.is_none(), "{found:?}");
+}
+
+#[test]
+fn a_star_comes_out_with_a_tip_up_whichever_way_it_was_drawn() {
+    let mut rng = Rng(81);
+    let c = v(300.0, 300.0);
+    let tips: Vec<Vec2> = (0..5)
+        .map(|i| {
+            let a = (-90.0 + 72.0 * i as f32).to_radians();
+            v(a.cos() * 130.0, a.sin() * 130.0)
+        })
+        .collect();
+    // Five chords in one stroke, turned 20 degrees.
+    let ring = ring_of(c, &tips, 20.0);
+    let path: Vec<Vec2> = [0, 2, 4, 1, 3, 0].iter().map(|i| ring[*i]).collect();
+    let r = recognize(&walk(&path, 5.0, 0.0, &mut rng)).expect("star");
+    assert_eq!(r.kind, ShapeKind::Star);
+    assert!(near(r.rot, 20.0, 3.0), "rot {}", r.rot);
+    assert!(near(r.w, 247.0, 10.0), "{r:?}");
+    // The outline of an upright star.
+    let outline: Vec<Vec2> = (0..10)
+        .map(|i| {
+            let radius = if i % 2 == 0 { 130.0 } else { 50.0 };
+            let a = (-90.0 + 36.0 * i as f32).to_radians();
+            c + v(a.cos() * radius, a.sin() * radius)
+        })
+        .collect();
+    let r = recognize(&walk(
+        &closed_path(&outline, 3, true, 0.02),
+        5.0,
+        0.0,
+        &mut rng,
+    ))
+    .expect("outlined star");
+    assert_eq!(r.kind, ShapeKind::Star);
+    assert_eq!(r.rot, 0.0);
+}
+
+#[test]
+fn a_rounded_rectangle_keeps_its_turn_and_a_plain_one_stays_a_rectangle() {
+    let mut rng = Rng(91);
+    let c = v(300.0, 300.0);
+    let path = closed_path(&rounded_ring(c, 240.0, 150.0, 37.0, 25.0), 0, false, 0.02);
+    let r = recognize(&walk(&path, 5.0, 0.0, &mut rng)).expect("rounded rectangle");
+    assert_eq!(r.kind, ShapeKind::RoundedRectangle);
+    assert!(near(r.rot, 25.0, 3.0), "rot {}", r.rot);
+    assert!(near(r.w, 240.0, 8.0) && near(r.h, 150.0, 8.0), "{r:?}");
+    let sharp = closed_path(&rect_ring(c, 240.0, 150.0, 25.0), 0, false, 0.02);
+    let r = recognize(&walk(&sharp, 5.0, 0.0, &mut rng)).expect("rectangle");
+    assert_eq!(r.kind, ShapeKind::Rectangle);
+}
+
+#[test]
+fn a_cloud_needs_round_lobes_and_a_polygon_is_not_one() {
+    let mut rng = Rng(101);
+    let c = v(300.0, 300.0);
+    let lobes = |m: f32, depth: f32| -> Vec<Vec2> {
+        (0..144)
+            .map(|i| {
+                let t = TAU_F * i as f32 / 144.0;
+                let r = 1.0 - depth + depth * (m * t).cos().abs();
+                c + v(130.0 * r * t.cos(), 130.0 * r * t.sin())
+            })
+            .collect()
+    };
+    let r = recognize(&walk(
+        &closed_path(&lobes(4.0, 0.2), 0, false, 0.02),
+        5.0,
+        0.0,
+        &mut rng,
+    ))
+    .expect("cloud");
+    assert_eq!(r.kind, ShapeKind::Cloud);
+    // Barely scalloped is a circle.
+    let r = recognize(&walk(
+        &closed_path(&lobes(4.0, 0.02), 0, false, 0.02),
+        5.0,
+        0.0,
+        &mut rng,
+    ));
+    assert!(r.is_none_or(|r| r.kind == ShapeKind::Ellipse));
 }
 
 #[test]

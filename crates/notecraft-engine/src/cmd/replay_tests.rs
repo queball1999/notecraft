@@ -227,3 +227,110 @@ fn leaving_the_page_ends_the_replay() {
     ok(&mut s, "nav.page.select", json!({ "id": "p1" }));
     assert!(s.replay().is_none(), "a replay of another page is dropped");
 }
+
+#[test]
+fn the_speed_scales_the_clock_and_is_kept_between_replays() {
+    let mut s = with_page();
+    three(&mut s);
+    let out = ok(&mut s, "draw.ink_replay", Value::Null);
+    assert_eq!(out["speed"], 1.0);
+    let out = ok(&mut s, "replay.speed", json!({ "speed": 2 }));
+    assert_eq!(
+        (out["speed"].as_f64(), out["time"].as_f64()),
+        (Some(2.0), Some(0.0))
+    );
+    ok(&mut s, "replay.advance", json!({ "seconds": 0.5 }));
+    assert_eq!(state(&s), (true, 1.0));
+    // Half speed: half a second of the clock is a quarter of a second of drawing.
+    ok(&mut s, "replay.speed", json!({ "speed": 0.5 }));
+    ok(&mut s, "replay.advance", json!({ "seconds": 0.5 }));
+    assert_eq!(state(&s), (true, 1.25));
+    // Four times as fast reaches the end and stops there.
+    ok(&mut s, "replay.speed", json!({ "speed": 4 }));
+    ok(&mut s, "replay.advance", json!({ "seconds": 1.0 }));
+    assert_eq!(state(&s), (false, 4.0));
+    // Changing the speed leaves the time and the pause alone.
+    ok(&mut s, "replay.speed", json!({ "speed": 1 }));
+    assert_eq!(state(&s), (false, 4.0));
+    // The speed is kept for the next replay, and can be given when starting.
+    ok(&mut s, "replay.speed", json!({ "speed": 2 }));
+    ok(&mut s, "draw.ink_replay", json!({ "enabled": false }));
+    let out = ok(&mut s, "draw.ink_replay", json!({ "enabled": true }));
+    assert_eq!(out["speed"], 2.0);
+    let out = ok(
+        &mut s,
+        "draw.ink_replay",
+        json!({ "enabled": true, "speed": 0.5 }),
+    );
+    assert_eq!(out["speed"], 0.5);
+    ok(&mut s, "replay.pause", Value::Null);
+    let out = ok(&mut s, "replay.play", json!({ "speed": 4 }));
+    assert_eq!(
+        (out["speed"].as_f64(), out["playing"].as_bool()),
+        (Some(4.0), Some(true))
+    );
+}
+
+#[test]
+fn a_speed_out_of_range_is_kept_in_range_and_a_wrong_one_is_refused() {
+    let mut s = with_page();
+    three(&mut s);
+    ok(&mut s, "draw.ink_replay", Value::Null);
+    assert_eq!(
+        ok(&mut s, "replay.speed", json!({ "speed": 100 }))["speed"],
+        8.0
+    );
+    assert_eq!(
+        ok(&mut s, "replay.speed", json!({ "speed": 0 }))["speed"],
+        0.25
+    );
+    assert_eq!(
+        ok(&mut s, "replay.speed", json!({ "speed": -3 }))["speed"],
+        0.25
+    );
+    assert!(run(&mut s, "replay.speed", Value::Null).is_err());
+    assert!(run(&mut s, "replay.speed", json!({ "speed": "fast" })).is_err());
+    assert!(run(&mut s, "replay.play", json!({ "speed": "fast" })).is_err());
+    assert!(run(&mut s, "draw.ink_replay", json!({ "speed": true })).is_err());
+    // With no replay running the speed is still remembered and nothing fails.
+    ok(&mut s, "replay.close", Value::Null);
+    assert_eq!(
+        ok(&mut s, "replay.speed", json!({ "speed": 2 }))["active"],
+        false
+    );
+    assert_eq!(ok(&mut s, "draw.ink_replay", Value::Null)["speed"], 2.0);
+}
+
+#[test]
+fn replay_from_a_stroke_starts_as_that_stroke_begins() {
+    let mut s = with_page();
+    three(&mut s);
+    let out = ok(&mut s, "draw.ink_replay", json!({ "from": "s2" }));
+    assert_eq!(
+        (out["playing"].as_bool(), out["time"].as_f64()),
+        (Some(true), Some(1.25))
+    );
+    // The first stroke is whole, the second has just begun.
+    let at = s.replay_strokes().unwrap();
+    assert_eq!(at.len(), 2);
+    assert_eq!(at[0].points.last().unwrap().x, 400.0);
+    let out = ok(
+        &mut s,
+        "draw.ink_replay",
+        json!({ "enabled": true, "from": "s3" }),
+    );
+    assert_eq!(out["time"], 2.0);
+    // An id the page does not have starts at the beginning.
+    let out = ok(
+        &mut s,
+        "draw.ink_replay",
+        json!({ "enabled": true, "from": "nope" }),
+    );
+    assert_eq!(out["time"], 0.0);
+    assert!(run(
+        &mut s,
+        "draw.ink_replay",
+        json!({ "enabled": true, "from": 4 })
+    )
+    .is_err());
+}

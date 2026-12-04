@@ -1,6 +1,6 @@
 //! Ink Replay in the session (PR 3.2): the replay state and the strokes to draw at its time.
 
-use notecraft_canvas::ink::replay::ReplayPlan;
+use notecraft_canvas::ink::replay::{clamp_speed, ReplayPlan};
 use notecraft_core::Stroke;
 
 use super::Session;
@@ -17,13 +17,23 @@ impl Session {
     /// Start a replay of the page shown now from the first stroke, playing. Returns false,
     /// changing nothing, when there is no page or it has no ink.
     pub fn replay_start(&mut self) -> bool {
+        self.replay_start_from(None)
+    }
+
+    /// [`Session::replay_start`] from the stroke `from` (its id): the strokes before it are
+    /// already drawn, and the replay begins as that stroke starts. An id the page does not
+    /// have starts at the first stroke.
+    pub fn replay_start_from(&mut self, from: Option<&str>) -> bool {
         let Some(page) = self.selection.page.clone() else {
             return false;
         };
         let Some(layer) = self.ink.layer(&page).filter(|layer| !layer.is_empty()) else {
             return false;
         };
-        let replay = Replay::new(&page, ReplayPlan::for_layer(layer));
+        let mut replay = Replay::new(&page, ReplayPlan::for_layer(layer), self.ink.replay_speed);
+        if let Some(start) = from.and_then(|id| replay.plan.start_of(id)) {
+            replay.seek(start);
+        }
         self.ink.replay = Some(replay);
         self.mark_changed();
         true
@@ -57,9 +67,9 @@ impl Session {
         let Some(replay) = self.ink.replay.as_mut() else {
             return false;
         };
-        let before = (replay.time, replay.playing);
+        let before = (replay.time, replay.playing, replay.speed);
         change(replay);
-        if (replay.time, replay.playing) != before {
+        if (replay.time, replay.playing, replay.speed) != before {
             self.mark_changed();
         }
         true
@@ -77,13 +87,22 @@ impl Session {
         };
         self.replay_edit(|replay| {
             if replay.playing {
-                replay.seek(replay.time + step);
+                replay.seek(replay.time + step * replay.speed);
                 if replay.at_end() {
                     replay.playing = false;
                 }
             }
         });
         self.replay().is_some_and(Replay::playing)
+    }
+
+    /// Set how fast the replay runs (and how fast the next one starts): 1 is the drawing
+    /// speed, 2 twice as fast. Kept between 0.25 and 8. Returns the speed in force.
+    pub fn replay_set_speed(&mut self, speed: f32) -> f32 {
+        let speed = clamp_speed(speed);
+        self.ink.replay_speed = speed;
+        self.replay_edit(|replay| replay.speed = speed);
+        speed
     }
 
     /// The strokes to draw now for the running replay: those begun, each cut to the part

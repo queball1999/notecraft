@@ -11,7 +11,9 @@ use notecraft_core::ShapeKind;
 use serde_json::json;
 
 use crate::app_shell::AppShell;
-use crate::replay_bar::{close, pause, play, position, rewind, skip_back, skip_forward};
+use crate::replay_bar::{
+    close, pause, play, position, rewind, skip_back, skip_forward, speed_label,
+};
 
 type Harness = egui_kittest::Harness<'static, AppShell>;
 
@@ -377,4 +379,44 @@ fn playing_to_the_end_pauses_and_leaves_the_whole_page() {
     harness.run();
     assert!(harness.query_by_label(&play()).is_some());
     assert_eq!(strokes(&harness), 3);
+}
+
+// --- Replay speed --------------------------------------------------------------------------
+
+fn replay_speed(harness: &Harness) -> f32 {
+    session(harness)
+        .replay()
+        .expect("a replay is running")
+        .speed()
+}
+
+#[test]
+fn the_speed_buttons_set_the_speed_and_the_clock_follows() {
+    let mut harness = harness();
+    three_strokes(&mut harness);
+    command_and_frames(&mut harness, "draw.ink_replay", serde_json::Value::Null);
+    for speed in [0.5_f32, 1.0, 2.0, 4.0] {
+        assert!(
+            harness.query_by_label(&speed_label(speed)).is_some(),
+            "{speed}"
+        );
+    }
+    assert_eq!(replay_speed(&harness), 1.0);
+    harness.get_by_label(&speed_label(4.0)).click();
+    harness.run_steps(2);
+    assert_eq!(replay_speed(&harness), 4.0);
+    harness.get_by_label(&speed_label(0.5)).click();
+    harness.run_steps(2);
+    assert_eq!(replay_speed(&harness), 0.5);
+    // Rewind and compare how far a few frames get at each speed.
+    let frames = |harness: &mut Harness, speed: f32| {
+        command(harness, "replay.rewind", serde_json::Value::Null);
+        command(harness, "replay.speed", json!({ "speed": speed }));
+        command(harness, "replay.play", serde_json::Value::Null);
+        harness.run_steps(6);
+        replay_state(harness).1
+    };
+    let slow = frames(&mut harness, 0.5);
+    let fast = frames(&mut harness, 4.0);
+    assert!(fast > slow * 2.0, "slow {slow} fast {fast}");
 }
