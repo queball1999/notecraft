@@ -1,0 +1,17 @@
+[package]
+name = "notecraft-onenote"
+description = "NoteCraft L2: read OneNote .one, .onetoc2, and .onepkg files from bytes into an in-memory tree (no file I/O)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+# No dependencies on purpose: the reader is written from the published
+# specifications only (docs/onenote-import.md), and the CAB and MSZIP code is
+# our own (RFC 1951 inflate with a history window kept across blocks).
+[dependencies]

@@ -1,6 +1,6 @@
 # OneNote import: design for the file reader (PR 3.16) and the import (PR 3.17)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-09. Last updated: 2026-12-04. Change: maintainer decisions on all open questions (section 9); earlier: verified every spec reference, section number, name, and constant against the published specs; answered the ink, equation, `.onex`, and OneNote 2007 questions from them; corrected the mapping table and estimates (branch docs/onenote-import-design), awaiting maintainer review before any crate code.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-09. Last updated: 2026-12-04. Change: section 10 (new): the reader as built (PR 3.16, feat/onenote-reader); earlier: maintainer decisions on all open questions (section 9); earlier: verified every spec reference, section number, name, and constant against the published specs; answered the ink, equation, `.onex`, and OneNote 2007 questions from them; corrected the mapping table and estimates (branch docs/onenote-import-design), awaiting maintainer review before any crate code.
 
 This doc is the design review step of PR 3.16 (build_plan/05-phase-3-polish-parity.md). It fixes the scope, the spec sections the reader implements (checked against the specs, section 0.1), the reader architecture, the mapping table PR 3.17 implements, the test corpus the maintainer builds in OneNote, and the testing plan. No crate code exists yet. The maintainer reviews this doc first.
 
@@ -438,6 +438,98 @@ Still open:
 12. Page color and rule lines, merged cells, crop and rotation, file printouts: absent from [MS-ONE]. Accept that these are reported as "not readable" rather than imported, with a docs/gaps.md note?
 13. Spec inconsistencies (0.1): confirm the plan to follow [MS-ONESTORE] over [MS-ONE] when their FileNodeIDs differ, and to let corpus files decide the packaging header type.
 
+## 10. As built (PR 3.16, branch feat/onenote-reader)
+
+Written 2026-12-04, after the code landed. Sections 0 to 9 stay as the approved design; this section says what was built, which specification section each part implements, where the code differs from the design, and what waits for the maintainer's corpus (`crates/notecraft-onenote/tests/corpus/`, not committed yet).
+
+### 10.1 What exists
+
+Crate `notecraft-onenote` (L2, `pub const LAYER: u8 = 2`). It has no dependencies at all, not even `notecraft-core` or `notecraft-model` (the tree uses its own small types; PR 3.17 maps to the model), no file I/O, no `unsafe`, and builds for wasm32 (`cargo xtask wasm`). Decision 6 (CAB): the `cab` crate and `flate2` were not used. MSZIP needs the history window kept across blocks ([MS-MCI] 2), which `flate2`'s pure-Rust backend cannot carry between separate raw deflate streams, so the Cabinet reader and the RFC 1951 inflate are our own (about 800 lines with tests, fuzzed, bounded). No new dependency, so no license entry.
+
+| Module | Holds |
+|---|---|
+| `error` | `ReadError { kind, offset, context, hint }`, `ReadErrorKind`, `Limit`, `WarnKind`, `ReadWarning`, `Read<T>`, `Limits` (section 4.5 and decision 5), `ReadOptions`, a capped `Warnings` sink |
+| `cursor`, `guid` | Bounds checked little endian reader with absolute offsets; `Guid` in the persisted order and `ExGuid` |
+| `header` | Header, file chunk references, `sniff`, the GUID constants |
+| `txlog` | Transaction log: committed node count per file node list |
+| `nodelist` | File node list fragments and file nodes, the FileNodeID table |
+| `propset` | ObjectSpaceObjectPropSet, PropertySet, property values, WzInAtom strings |
+| `store` | Object spaces, revisions (dependency chains, contexts, roles), object groups, global identification tables, object declarations, file data store, `View` of the active revision |
+| `fsshttpb` | The packaged layout: compact integers, extended GUIDs, stream object headers, data elements, assembly of the same `Store` |
+| `pid` | PropertyIDs and JCIDs of [MS-ONE] 2.1.12 and 2.1.13 as constants, `shape_is_checkable` |
+| `tree`, `model`, `read` | The OneNote tree, the object model walk, `read_section` |
+| `inflate`, `cab` | RFC 1951 inflate with history, Cabinet reading, entry path checks |
+| `notebook` | `read_toc`, `read_notebook`, `read_package`, the `Folder` trait |
+
+Entry points (all take bytes, none touches the file system):
+
+- `sniff(bytes) -> FileKind`: by content, never by extension: `Section`, `TableOfContents`, `PackagedSection`, `PackagedTableOfContents`, `Cab`, `Unknown`.
+- `read_section(bytes, files: &dyn Files, opts) -> Result<Read<Section>>`: either layout. `Files::read(name)` is asked for `{GUID}.onebin` (the name after `<file>`, 2.5.27); the caller maps it into `<section>_onefiles/`. A closure works as `Files`; `NoFiles` supplies nothing.
+- `read_toc(bytes, opts) -> Result<Read<Toc>>`.
+- `read_notebook(toc_bytes, folder: &dyn Folder, opts) -> Result<Read<Notebook>>`: `Folder` has `read(path)` and `list()` (relative paths with `/`); it finds sections, their `_onefiles` folders, and subfolders with their own `.onetoc2` (section groups, decision 7: ordered by name, no color). A section that fails is a `Skipped` entry plus a `SkippedSection` warning.
+- `read_package(bytes, opts) -> Result<Read<Notebook>>`: unpacks the Cabinet in memory and uses the shallowest `.onetoc2` as the notebook table of contents; entries that are not sections, tables of contents, or `.onebin` files are counted in one warning. Without a table of contents, sections are read in name order.
+
+### 10.2 Specification sections used
+
+| Part | Section |
+|---|---|
+| Header, file type by guidFileType and guidFileFormat, version rule | [MS-ONESTORE] 2.3.1, 1.6, 3.1 |
+| File chunk references, nil and zero | 2.2.4 to 2.2.4.4 |
+| Transaction log | 2.3.3, 2.3.3.1, 2.3.3.2 |
+| File node list fragments, header, footer, terminator, committed count | 2.4, 2.4.1, 2.4.2, 3.2 |
+| File nodes and their chunk references (compressed stp and cb) | 2.4.3, 2.2.4.2 |
+| Root file node list, object space manifest lists, revision manifest lists | 2.1.14, 2.1.6, 2.1.10 |
+| Revision manifests, contexts, roles, dependencies, root objects | 2.1.7 to 2.1.12, 2.5.1 to 2.5.8, 2.5.15 to 2.5.18 |
+| Global identification table and CompactID | 2.1.3, 2.2.2, 2.5.9 to 2.5.12 |
+| Object groups and object declarations | 2.1.13, 2.1.5, 2.5.13, 2.5.14, 2.5.23 to 2.5.32, 2.6.15, 2.6.16, 2.6.14 (JCID) |
+| Encryption marker | 2.5.19 (reported, not read) |
+| File data store and `<file>`, `<ifndf>`, `<invfdo>` references | 2.5.21, 2.5.22, 2.5.27, 2.5.28, 2.6.13 |
+| Property sets and all property types | 2.6.1 to 2.6.9, 2.1.1 |
+| Packaged layout | 2.8, 2.8.1, 2.7.1 to 2.7.8, 3.5; [MS-FSSHTTPB] 2.2.1.1, 2.2.1.2, 2.2.1.3, 2.2.1.5, 2.2.1.7, 2.2.1.9, 2.2.1.10, 2.2.1.11, 2.2.1.12 and 2.2.1.12.1 to 2.2.1.12.8 |
+| Object model | [MS-ONE] 2.1.5, 2.1.8, 2.1.9, 2.1.10, 2.1.12, 2.1.13, 2.1.14, 2.1.15, 2.1.16, 2.2.1 to 2.2.97, 2.3.x simple types, 3.1 |
+| Cabinet | Microsoft Cabinet Format documentation: CFHEADER, CFFOLDER, CFFILE, CFDATA, the checksum method (`CSUMCompute`), UTF names |
+| MSZIP | [MS-MCI] 1.3 and 2; RFC 1951 3.2.1 to 3.2.7 |
+
+### 10.3 What the reader does for each content type
+
+Sections: display name (SectionDisplayName), creation time, page series in order, pages in order. Pages: title (CachedTitleString, else the title outline text), level (PageLevel, else first of a series is 1 and the rest 2), created (TopologyCreationTimeStamp, FILETIME to Unix seconds), modified (LastModifiedTime, Time32 to Unix seconds, 1980 epoch), author, size and margins (half inches), orientation, deleted, conflict, encrypted. Content: title block outlines, outlines with position and width, outline elements and groups (indent levels), rich text with runs (TextRunIndex and TextRunFormatting; bold, italic, underline, strikethrough, super and subscript, font, size in half points, color, highlight, hidden, language, charset, math, hyperlink flags), paragraph style name and the style's own formatting, alignment and spacing, lists (NumberListFormat with the numbering character and format character, restart, font), tables (rows, columns, widths, borders, cell shading, cell content), pictures (bytes through the file data store or the onefiles lookup, format by signature, alt text, file name, link, size, position, background flag), embedded files (name, source path, extension, bytes, icon bytes, audio or video kind), and note tags with state (shape, action item type, label, colors, created, completed, due, checkable by the table of 2.3.86, task tags 100 to 105). Text comes from RichEditTextUnicode, else TextExtendedAscii decoded as Windows-1252.
+
+Warnings (`WarnKind`), on the page where they arise unless noted:
+
+| Case | Warning |
+|---|---|
+| Object whose JCID [MS-ONE] 2.1.13 does not list (ink, shapes, printouts) | `UnknownObject` and `NotReadable` |
+| Property id not in 2.1.12 (once per section and JCID) | `UnknownProperty`; on a page node, table, or picture also a `NotReadable` note naming page color and rule lines, merged cells, or crop and rotation |
+| Text run flagged Hyperlink | `LinkTargetDropped` (decision 9) |
+| `IsDeletedGraphSpaceContent`, conflict page | `DeletedPage`, `ConflictPage` (the page is still read) |
+| Encrypted page object space | `EncryptedSpace` (the page is not read); an encrypted root object space is the error `Encrypted` |
+| Missing `.onebin`, bad data store reference | `MissingFileData` |
+| Caps (depth, visits, strings, blobs) | `LimitReached`, `LimitedString` |
+| Charset other than ANSI or default in extended ASCII | `BadText` |
+| Header writer versions, legacy fields, footers, sequence numbers, lengths | `NewerWriter`, `SpecMismatch`, `TruncatedFile` |
+| Unknown FileNodeID | `UnknownFileNode` |
+| Package entry with an unsafe or duplicate name | `UnsafePath` |
+
+Page warnings are on `Page::warnings`; section level ones on `Section::warnings`; file level ones (header, transaction log, lists) in `Read::warnings`.
+
+### 10.4 Differences from the design
+
+1. Own Cabinet and MSZIP code, no `cab` or `flate2` (10.1). The compression ratio cap (200:1) applies only above 64 MiB of output, so small highly compressible entries pass.
+2. `max_total_objects` (5,000,000) is checked against the object declarations of the whole file as well as against the objects visited by the walk.
+3. The table of contents reader finds entries by structure, because the specifications give no PropertyID for `TOCEntryIndex_OidIndex`, `NotebookColor`, `FolderChildFilename`, and `NotebookElementOrderingID` (section 2.1.12 does not list them; only `FileIdentityGuid`, 0x1C001D94, appears, in [MS-ONESTORE] 2.7.2). Section order is the order of the entry array. Consequence: no section color and no notebook color are read (`Section::color` and `Notebook::color` stay `None`; the `NotebookColor` of `jcidSectionMetaData` is not read either). Section and notebook colors therefore join the content that the published specifications do not let us read, until the corpus shows the ids (a docs/gaps.md note).
+4. `jcidParagraphStyleObject` and `jcidParagraphStyleObjectForText` share JCID 0x0012004D; the reader tells them apart by the property that references them (section 0.1). Properties are matched by their 26 bit id, which also covers the NoteTagStates type that 2.1.12 prints wrongly.
+5. Version history pages and `jcidVersionProxy` objects are not read (a PR 3.5 and 3.17 concern); `HasVersionPages` is not exposed.
+6. Hashed chunk lists, free chunk lists, ObjectInfoDependencyOverrides (reference counts), and data signature groups are skipped, as section 3.1 said ("not needed to read").
+7. `.onex` is not handled specially: `sniff` returns `Unknown` for anything that is not a revision store, a packaging structure, or a Cabinet, and the error is `NotARevisionStore` with a hint. The File > Open decision waits for the corpus (section 2.4).
+
+### 10.5 What waits for the corpus
+
+`crates/notecraft-onenote/tests/README.md` lists 15 assertions to re-check against real files. The main ones: the packaged layout (the two specifications disagree about the Packaging Start header; the pairing of declarations with data, and of cell IDs with object space and context references, is built from the structure definitions only); the real PropertyIDs of the table of contents and section color properties; whether `.onebin` files wrap their data; the file names inside a `.onepkg`; where text link targets are stored; and which properties and JCIDs ink, shapes, page color, rule lines, merged cells, crop, rotation, and printouts use (the reader only reports that something it cannot read is there). FM-09 and FM-10 stay as they are; PR 3.17 finishes them.
+
+### 10.6 Tests
+
+Unit tests per primitive (cursor, GUIDs, compact integers, extended GUIDs, stream object headers, file node references, property sets, inflate, CSUMCompute, path checks, time conversions). Integration tests build spec made inputs byte by byte (`tests/common/`): sections after the [MS-ONE] 3.1 example, every content type, both layouts (the packaged file reads the same tree as the desktop file), notebooks, packages, truncation at every offset, flipped bytes, a fragment cycle, every limit, and the Cabinet name and size caps. [MS-ONESTORE] section 3 prints its example values as parsed fields, not as bytes, so only the Header example and the file node header example are reproduced. Fuzz targets `onenote_section`, `onenote_toc`, and `onenote_package` (`fuzz/`) share their checks with the stable mutation tests in `tests/fuzz_props.rs`; a 120,000 case run of each came back clean.
+
 ## Revision history
 
 | Date | Phase | Change |
@@ -445,3 +537,4 @@ Still open:
 | 2026-11-07 | 3 | Created: design for PR 3.16 and PR 3.17 (scope, file types, reader architecture, mapping table, corpus plan, test plan, estimate check, open questions). |
 | 2026-11-09 | 3 | Verified against the published specs: all section numbers, structure and property names, GUIDs, and constants marked (V) with their sections; added the transaction log, file node ids, onefiles lookup, packaged layout GUIDs, CAB details; answered ink, equations, `.onex`, OneNote 2007, and file type GUID questions from the specs; corrected the mapping table (versions, section groups, page size, pictures, tags, tables) and marked what the specs do not contain; updated the estimates and open questions. |
 | 2026-12-04 | 3 | Section 9: the maintainer's decisions on all 13 open questions; the questions move to 9a. |
+| 2026-12-04 | 3 | Section 10 (new): As built for PR 3.16 (crate, entry points, specification sections used, warnings, differences from the design, what waits for the corpus, tests). |

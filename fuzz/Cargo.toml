@@ -17,6 +17,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 notecraft-core = { path = "../crates/notecraft-core" }
 notecraft-markdown = { path = "../crates/notecraft-markdown" }
+notecraft-onenote = { path = "../crates/notecraft-onenote" }
 notecraft-storage = { path = "../crates/notecraft-storage" }
 tempfile = "3"
 
@@ -65,6 +66,27 @@ bench = false
 [[bin]]
 name = "recovery_journal"
 path = "fuzz_targets/recovery_journal.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "onenote_section"
+path = "fuzz_targets/onenote_section.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "onenote_toc"
+path = "fuzz_targets/onenote_toc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "onenote_package"
+path = "fuzz_targets/onenote_package.rs"
 test = false
 doc = false
 bench = false

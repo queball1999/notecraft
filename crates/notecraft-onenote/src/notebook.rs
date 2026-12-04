@@ -1,0 +1,470 @@
+//! `read_toc`, `read_notebook`, and `read_package`: the notebook level entry points
+//! (docs/onenote-import.md sections 4.1 and 4.3).
+
+use crate::cab::{read_cab, CabEntry};
+use crate::error::{Read, ReadError, ReadErrorKind, ReadOptions, Result, WarnKind, Warnings};
+use crate::guid::ExGuid;
+use crate::header::{sniff, FileKind};
+use crate::model::Files;
+use crate::pid::{jcid, prop};
+use crate::propset::PropValue;
+use crate::read::{open_store, read_section};
+use crate::store::ROLE_ACTIVE;
+use crate::tree::{Notebook, NotebookEntry, SectionGroup, SkippedSection, Toc, TocSection};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+const MAX_GROUP_DEPTH: usize = 16;
+
+/// Read a `.onetoc2` table of contents: the notebook color and the section entries.
+///
+/// The specification lists NotebookColor, TOCEntryIndex_OidIndex, FolderChildFilename, and
+/// NotebookElementOrderingID by name but not by PropertyID, so the entries are found by
+/// structure: the root object's array of references to table of contents objects, in array
+/// order; the section file name is the string property of an entry; the identity is
+/// FileIdentityGuid (PropertyID 0x1C001D94, [MS-ONESTORE] 2.7.2). The corpus pins the rest.
+pub fn read_toc(bytes: &[u8], opts: &ReadOptions) -> Result<Read<Toc>> {
+    let mut warnings = Warnings::new(opts.limits.max_warnings);
+    let store = open_store(bytes, true, opts, &mut warnings)?;
+    let limits = &opts.limits;
+    let mut toc = Toc {
+        guid_file: store.guid_file.to_string(),
+        ..Toc::default()
+    };
+    let Some(space) = store.space(store.root_space) else {
+        return Err(ReadError::new(
+            ReadErrorKind::BadReference,
+            0,
+            "root object space is not declared",
+        ));
+    };
+    if let Some(e) = &space.error {
+        return Err(e.clone().clamp_to(bytes.len()));
+    }
+    let Some(view) = space.active_view(limits, &mut warnings) else {
+        return Err(ReadError::new(
+            ReadErrorKind::BadReference,
+            0,
+            "table of contents has no active revision",
+        ));
+    };
+    let root: Option<ExGuid> = view.roots.get(&ROLE_ACTIVE).copied();
+    let Some(root) = root else {
+        warnings.push(
+            WarnKind::DanglingObjectReference,
+            0,
+            "table of contents has no default content root",
+        );
+        return Ok(Read {
+            value: toc,
+            warnings: warnings.finish(),
+        });
+    };
+    let Some(root_obj) = view.objects.get(&root).copied() else {
+        warnings.push(
+            WarnKind::DanglingObjectReference,
+            0,
+            "table of contents root object is not declared",
+        );
+        return Ok(Read {
+            value: toc,
+            warnings: warnings.finish(),
+        });
+    };
+    if root_obj.jcid & jcid::MASK != jcid::TOC {
+        warnings.push(
+            WarnKind::UnknownObject,
+            root_obj.decl.offset,
+            "table of contents root is not a jcidPersistablePropertyContainerForTOC",
+        );
+    }
+    let ps = store.propset(&root_obj, limits, &mut warnings)?;
+    toc.enable_history = ps.bool(prop::ENABLE_HISTORY);
+    let mut found_entries = false;
+    for p in &ps.props {
+        let PropValue::Oids(list) = &p.value else {
+            continue;
+        };
+        let mut entries = Vec::new();
+        for oid in list {
+            let Some(vo) = view.objects.get(oid).copied() else {
+                continue;
+            };
+            if vo.jcid & jcid::MASK != jcid::TOC {
+                continue;
+            }
+            let Ok(eps) = store.propset(&vo, limits, &mut warnings) else {
+                continue;
+            };
+            entries.push(toc_entry(&eps, entries.len() as u32, limits, &mut warnings));
+        }
+        if !entries.is_empty() && !found_entries {
+            toc.sections = entries;
+            found_entries = true;
+        }
+    }
+    if !found_entries {
+        warnings.push(
+            WarnKind::Other,
+            0,
+            "no section entries found in the table of contents",
+        );
+    }
+    warnings.push(
+        WarnKind::UnknownProperty,
+        root_obj.decl.offset,
+        "the table of contents properties NotebookColor, FolderChildFilename, and NotebookElementOrderingID have no PropertyID in the specifications; entries are found by structure",
+    );
+    Ok(Read {
+        value: toc,
+        warnings: warnings.finish(),
+    })
+}
+
+fn toc_entry(
+    eps: &crate::propset::PropSet,
+    order: u32,
+    limits: &crate::error::Limits,
+    warnings: &mut Warnings,
+) -> TocSection {
+    let guid = eps
+        .guid(prop::FILE_IDENTITY_GUID)
+        .map(|g| g.to_string())
+        .unwrap_or_default();
+    let mut file_name = String::new();
+    for p in &eps.props {
+        if p.id == prop::FILE_IDENTITY_GUID {
+            continue;
+        }
+        if let PropValue::Bytes(b) = &p.value {
+            if b.len() >= 4 && b.len() % 2 == 0 {
+                let s = crate::propset::decode_wz(b, limits, warnings);
+                if !s.is_empty() && !s.chars().any(|c| c.is_control()) {
+                    file_name = s;
+                    break;
+                }
+            }
+        }
+    }
+    TocSection {
+        guid,
+        file_name,
+        color: None,
+        order,
+    }
+}
+
+/// Reaches files by path relative to one folder: sections, their onefiles folders, and
+/// nested tables of contents.
+pub trait Folder {
+    /// Bytes of a file by relative path using `/` separators.
+    fn read(&self, path: &str) -> Option<Vec<u8>>;
+    /// Every relative path that exists (empty when the caller cannot list).
+    fn list(&self) -> Vec<String>;
+}
+
+/// Adapter: the onefiles lookup of one section inside a folder.
+struct OneFiles<'a> {
+    folder: &'a dyn Folder,
+    dir: &'a str,
+    stem: &'a str,
+}
+
+impl Files for OneFiles<'_> {
+    fn read(&self, name: &str) -> Option<Vec<u8>> {
+        let rel = if self.dir.is_empty() {
+            format!("{}_onefiles/{name}", self.stem)
+        } else {
+            format!("{}/{}_onefiles/{name}", self.dir, self.stem)
+        };
+        self.folder.read(&rel)
+    }
+}
+
+fn join(dir: &str, name: &str) -> String {
+    if dir.is_empty() {
+        name.to_string()
+    } else {
+        format!("{dir}/{name}")
+    }
+}
+
+fn stem(name: &str) -> &str {
+    name.rsplit_once('.').map(|(s, _)| s).unwrap_or(name)
+}
+
+/// Read a notebook folder: the table of contents and the section files it names, found through
+/// `folder`. Sections that fail become `Skipped` entries.
+pub fn read_notebook(
+    toc_bytes: &[u8],
+    folder: &dyn Folder,
+    opts: &ReadOptions,
+) -> Result<Read<Notebook>> {
+    let mut warnings = Warnings::new(opts.limits.max_warnings);
+    let toc = read_toc(toc_bytes, opts)?;
+    warnings.extend(toc.warnings.clone());
+    let all = folder.list();
+    let (entries, groups) = assemble(Some(&toc.value), "", &all, folder, opts, &mut warnings, 0);
+    Ok(Read {
+        value: Notebook {
+            name: None,
+            color: toc.value.color,
+            entries,
+            groups,
+        },
+        warnings: warnings.finish(),
+    })
+}
+
+/// Sections of one folder (in table of contents order, then any others by name) and its
+/// section groups (subfolders with their own table of contents, ordered by name).
+fn assemble(
+    toc: Option<&Toc>,
+    dir: &str,
+    all: &[String],
+    folder: &dyn Folder,
+    opts: &ReadOptions,
+    warnings: &mut Warnings,
+    depth: usize,
+) -> (Vec<NotebookEntry>, Vec<SectionGroup>) {
+    let prefix = if dir.is_empty() {
+        String::new()
+    } else {
+        format!("{dir}/")
+    };
+    // Files directly in this folder.
+    let here: BTreeSet<&str> = all
+        .iter()
+        .filter_map(|p| p.strip_prefix(prefix.as_str()))
+        .filter(|rest| !rest.contains('/'))
+        .collect();
+    let mut used: BTreeSet<String> = BTreeSet::new();
+    let mut entries = Vec::new();
+    if let Some(toc) = toc {
+        for s in &toc.sections {
+            let candidates = [s.file_name.clone(), format!("{}.one", s.file_name)];
+            let found = candidates
+                .iter()
+                .find(|c| !c.is_empty() && (here.contains(c.as_str()) || here.is_empty()));
+            let mut chosen: Option<(String, Vec<u8>)> = None;
+            if let Some(name) = found {
+                if let Some(b) = folder.read(&join(dir, name)) {
+                    chosen = Some((name.clone(), b));
+                }
+            }
+            match chosen {
+                Some((name, bytes)) => {
+                    used.insert(name.clone());
+                    entries.push(read_one(&bytes, dir, &name, folder, opts, warnings));
+                }
+                None => entries.push(NotebookEntry::Skipped(SkippedSection {
+                    name: s.file_name.clone(),
+                    error: ReadError::new(
+                        ReadErrorKind::BadReference,
+                        0,
+                        "section file named by the table of contents was not supplied",
+                    ),
+                })),
+            }
+        }
+    }
+    // Sections the table of contents did not list.
+    for name in &here {
+        if !name.to_lowercase().ends_with(".one") || used.contains(*name) {
+            continue;
+        }
+        if toc.is_some() {
+            warnings.push(
+                WarnKind::Other,
+                0,
+                format!("section file {name} is not in the table of contents; added at the end"),
+            );
+        }
+        if let Some(bytes) = folder.read(&join(dir, name)) {
+            entries.push(read_one(&bytes, dir, name, folder, opts, warnings));
+        }
+    }
+    // Section groups: subfolders that hold their own table of contents.
+    let mut groups = Vec::new();
+    if depth < MAX_GROUP_DEPTH {
+        let mut subdirs: BTreeMap<String, ()> = BTreeMap::new();
+        for p in all {
+            let Some(rest) = p.strip_prefix(prefix.as_str()) else {
+                continue;
+            };
+            if let Some((first, tail)) = rest.split_once('/') {
+                if !tail.contains('/') && tail.to_lowercase().ends_with(".onetoc2") {
+                    subdirs.insert(first.to_string(), ());
+                }
+            }
+        }
+        for name in subdirs.keys() {
+            let sub = join(dir, name);
+            let toc_path = all
+                .iter()
+                .find(|p| {
+                    p.strip_prefix(format!("{sub}/").as_str())
+                        .is_some_and(|t| !t.contains('/') && t.to_lowercase().ends_with(".onetoc2"))
+                })
+                .cloned();
+            let sub_toc = toc_path
+                .and_then(|p| folder.read(&p))
+                .and_then(|b| read_toc(&b, opts).ok())
+                .map(|r| {
+                    warnings.extend(r.warnings);
+                    r.value
+                });
+            let (e, g) = assemble(
+                sub_toc.as_ref(),
+                &sub,
+                all,
+                folder,
+                opts,
+                warnings,
+                depth + 1,
+            );
+            groups.push(SectionGroup {
+                name: name.clone(),
+                // Decision 7: groups keep the default color; the report lists them.
+                color: None,
+                entries: e,
+                groups: g,
+            });
+        }
+    }
+    (entries, groups)
+}
+
+fn read_one(
+    bytes: &[u8],
+    dir: &str,
+    name: &str,
+    folder: &dyn Folder,
+    opts: &ReadOptions,
+    warnings: &mut Warnings,
+) -> NotebookEntry {
+    let files = OneFiles {
+        folder,
+        dir,
+        stem: stem(name),
+    };
+    match read_section(bytes, &files, opts) {
+        Ok(r) => {
+            warnings.extend(r.warnings);
+            NotebookEntry::Section(Box::new(r.value))
+        }
+        Err(e) => {
+            warnings.push(
+                WarnKind::SkippedSection,
+                e.offset,
+                format!("section {name} could not be read: {e}"),
+            );
+            NotebookEntry::Skipped(SkippedSection {
+                name: name.to_string(),
+                error: e,
+            })
+        }
+    }
+}
+
+struct PackageFolder {
+    files: HashMap<String, Vec<u8>>,
+}
+
+impl Folder for PackageFolder {
+    fn read(&self, path: &str) -> Option<Vec<u8>> {
+        self.files.get(path).cloned()
+    }
+
+    fn list(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.files.keys().cloned().collect();
+        v.sort();
+        v
+    }
+}
+
+/// Read a `.onepkg`: unpack the cabinet in memory, find the notebook table of contents by
+/// content, and read the notebook (docs/onenote-import.md sections 4.1 and 4.3).
+pub fn read_package(bytes: &[u8], opts: &ReadOptions) -> Result<Read<Notebook>> {
+    let mut warnings = Warnings::new(opts.limits.max_warnings);
+    if sniff(bytes) != FileKind::Cab {
+        return Err(ReadError::new(
+            ReadErrorKind::BadCab,
+            0,
+            "package is not a Cabinet file",
+        ));
+    }
+    let entries: Vec<CabEntry> = read_cab(bytes, &opts.limits, &mut warnings)?;
+    let mut files: HashMap<String, Vec<u8>> = HashMap::new();
+    for e in entries {
+        files.insert(e.path, e.data);
+    }
+    let folder = PackageFolder { files };
+    let all = folder.list();
+    // The root notebook folder holds the shallowest table of contents.
+    let root_toc = all
+        .iter()
+        .filter(|p| p.to_lowercase().ends_with(".onetoc2"))
+        .min_by_key(|p| (p.matches('/').count(), (*p).clone()))
+        .cloned();
+    let (dir, toc) = match &root_toc {
+        Some(p) => {
+            let dir = p
+                .rsplit_once('/')
+                .map(|(d, _)| d.to_string())
+                .unwrap_or_default();
+            let toc = folder.read(p).and_then(|b| match read_toc(&b, opts) {
+                Ok(r) => {
+                    warnings.extend(r.warnings);
+                    Some(r.value)
+                }
+                Err(e) => {
+                    warnings.push(
+                        WarnKind::SkippedSection,
+                        e.offset,
+                        format!("table of contents {p} could not be read: {e}"),
+                    );
+                    None
+                }
+            });
+            (dir, toc)
+        }
+        None => {
+            warnings.push(
+                WarnKind::Other,
+                0,
+                "the package has no table of contents; sections are read in name order",
+            );
+            (String::new(), None)
+        }
+    };
+    // Entries that are neither sections nor tables of contents are listed as skipped.
+    let skipped = all
+        .iter()
+        .filter(|p| {
+            let l = p.to_lowercase();
+            !l.ends_with(".one") && !l.ends_with(".onetoc2") && !l.ends_with(".onebin")
+        })
+        .count();
+    if skipped > 0 {
+        warnings.push(
+            WarnKind::SkippedSection,
+            0,
+            format!("{skipped} package entries are not sections or tables of contents"),
+        );
+    }
+    let name = if dir.is_empty() {
+        None
+    } else {
+        dir.rsplit('/').next().map(str::to_string)
+    };
+    let (entries, groups) = assemble(toc.as_ref(), &dir, &all, &folder, opts, &mut warnings, 0);
+    Ok(Read {
+        value: Notebook {
+            name,
+            color: toc.as_ref().and_then(|t| t.color),
+            entries,
+            groups,
+        },
+        warnings: warnings.finish(),
+    })
+}
