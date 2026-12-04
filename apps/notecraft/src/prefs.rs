@@ -26,10 +26,125 @@ pub struct Prefs {
     pub draw: DrawPrefs,
     pub tags: TagPrefs,
     pub links: LinkPrefs,
+    pub history: HistoryPrefs,
     pub snap: SnapPrefs,
     pub spelling: SpellingPrefs,
     pub quick_access: QuickAccessPrefs,
     pub whats_new: WhatsNewPrefs,
+}
+
+/// Page versions (`[history]` in `config.toml`): how many versions NoteCraft keeps per page, how
+/// often it keeps one, and the name recorded as the author of what you save. A value of the
+/// wrong type is read as the default; a number outside the bounds is moved into them.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[serde(default)]
+pub struct HistoryPrefs {
+    /// Versions kept per page, 1 to 500 (default 50).
+    #[serde(deserialize_with = "lenient_keep")]
+    pub keep: u32,
+    /// Minutes between two versions of one page, 1 to 1440 (default 10).
+    #[serde(deserialize_with = "lenient_interval")]
+    pub interval_minutes: u32,
+    /// The name shown as the author of your versions. Empty (the default) uses the name of
+    /// the signed-in operating system user.
+    #[serde(deserialize_with = "lenient_text")]
+    pub author: String,
+}
+
+/// Versions kept per page unless the settings say otherwise.
+pub const DEFAULT_KEEP: u32 = 50;
+/// Minutes between two versions of a page unless the settings say otherwise.
+pub const DEFAULT_INTERVAL_MINUTES: u32 = 10;
+
+impl Default for HistoryPrefs {
+    fn default() -> Self {
+        Self {
+            keep: DEFAULT_KEEP,
+            interval_minutes: DEFAULT_INTERVAL_MINUTES,
+            author: String::new(),
+        }
+    }
+}
+
+/// An integer from a settings value, or `None` for anything else.
+fn lenient_number<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Any {
+        Number(i64),
+        Other(serde::de::IgnoredAny),
+    }
+    Ok(match Any::deserialize(deserializer)? {
+        Any::Number(n) => Some(n),
+        Any::Other(_) => None,
+    })
+}
+
+fn lenient_keep<'de, D>(deserializer: D) -> Result<u32, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(lenient_number(deserializer)?.map_or(DEFAULT_KEEP, |n| n.clamp(1, 500) as u32))
+}
+
+fn lenient_interval<'de, D>(deserializer: D) -> Result<u32, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(lenient_number(deserializer)?.map_or(DEFAULT_INTERVAL_MINUTES, |n| n.clamp(1, 1440) as u32))
+}
+
+fn lenient_text<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Any {
+        Text(String),
+        Other(serde::de::IgnoredAny),
+    }
+    Ok(match Any::deserialize(deserializer)? {
+        Any::Text(text) => text,
+        Any::Other(_) => String::new(),
+    })
+}
+
+impl HistoryPrefs {
+    /// Seconds between two versions of one page.
+    pub fn interval_secs(&self) -> i64 {
+        i64::from(self.interval_minutes) * 60
+    }
+
+    /// The author name to record: the one set here, else `os_user` (the name of the signed-in
+    /// operating system user), else none.
+    pub fn author_name(&self, os_user: Option<&str>) -> Option<String> {
+        let set = self.author.trim();
+        if !set.is_empty() {
+            return Some(set.to_owned());
+        }
+        os_user
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned)
+    }
+}
+
+/// The name of the signed-in operating system user, from `USER` (macOS and Linux) or
+/// `USERNAME` (Windows).
+pub fn os_user() -> Option<String> {
+    os_user_from(|key| std::env::var(key).ok())
+}
+
+fn os_user_from(var: impl Fn(&str) -> Option<String>) -> Option<String> {
+    ["USER", "USERNAME"]
+        .iter()
+        .filter_map(|key| var(key))
+        .map(|name| name.trim().to_owned())
+        .find(|name| !name.is_empty())
 }
 
 /// Snapping while objects are dragged (View > Snap to Grid and Alignment Guides). A value of
@@ -706,6 +821,59 @@ impl ThemePrefs {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn history_settings_default_clamp_and_ignore_bad_values() {
+        let none: Prefs = toml::from_str("").unwrap();
+        assert_eq!(none.history, HistoryPrefs::default());
+        assert_eq!((none.history.keep, none.history.interval_minutes), (50, 10));
+        let set: Prefs = toml::from_str(
+            "[history]\nkeep = 120\ninterval_minutes = 30\nauthor = \"Sam Rivera\"\n",
+        )
+        .unwrap();
+        assert_eq!(set.history.keep, 120);
+        assert_eq!(set.history.interval_secs(), 1800);
+        assert_eq!(
+            set.history.author_name(Some("sam")).as_deref(),
+            Some("Sam Rivera")
+        );
+        // Out of range moves into 1 to 500 and 1 to 1440.
+        let wild: Prefs =
+            toml::from_str("[history]\nkeep = 99999\ninterval_minutes = 0\n").unwrap();
+        assert_eq!((wild.history.keep, wild.history.interval_minutes), (500, 1));
+        let low: Prefs =
+            toml::from_str("[history]\nkeep = -4\ninterval_minutes = 99999\n").unwrap();
+        assert_eq!((low.history.keep, low.history.interval_minutes), (1, 1440));
+        // The wrong type is the default.
+        let odd: Prefs =
+            toml::from_str("[history]\nkeep = \"lots\"\ninterval_minutes = true\nauthor = 7\n")
+                .unwrap();
+        assert_eq!(odd.history, HistoryPrefs::default());
+        // It survives a round trip.
+        let text = toml::to_string(&set).unwrap();
+        assert_eq!(toml::from_str::<Prefs>(&text).unwrap().history, set.history);
+    }
+
+    #[test]
+    fn the_author_is_the_setting_or_the_os_user() {
+        let blank = HistoryPrefs::default();
+        assert_eq!(blank.author_name(Some("  ada ")).as_deref(), Some("ada"));
+        assert_eq!(blank.author_name(Some("  ")), None);
+        assert_eq!(blank.author_name(None), None);
+        let named = HistoryPrefs {
+            author: " Grace ".to_owned(),
+            ..HistoryPrefs::default()
+        };
+        assert_eq!(named.author_name(Some("ada")).as_deref(), Some("Grace"));
+        // USER first, then USERNAME; empty values are skipped.
+        let env = |key: &str| match key {
+            "USER" => Some(String::new()),
+            "USERNAME" => Some("win user".to_owned()),
+            _ => None,
+        };
+        assert_eq!(os_user_from(env).as_deref(), Some("win user"));
+        assert_eq!(os_user_from(|_| None), None);
+    }
+
     use super::*;
 
     #[test]

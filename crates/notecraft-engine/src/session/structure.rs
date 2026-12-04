@@ -620,10 +620,14 @@ impl Session {
     /// the report says so.
     fn commit_renaming(
         &mut self,
-        plan: Plan,
+        mut plan: Plan,
         label: &str,
         renames: &[(String, String)],
     ) -> Result<(), EditError> {
+        // A `.md` page has no `notecraft.id`, so its versions are filed under a key made from
+        // its path; the folder is renamed in this same step, so one undo restores it too.
+        let rekeys = self.history_rekeys(plan.id(), &plan.root, renames);
+        plan.ops.extend(rekeys);
         if let Some(fix) = self.link_fix(plan.id(), renames) {
             if !fix.ops.is_empty() {
                 let mut ops = fix.ops;
@@ -664,8 +668,8 @@ impl Session {
     pub fn create_page(&mut self, section: &str, title: Option<&str>) -> Result<String, EditError> {
         // A section can name a template its new pages start from (ST-11).
         if title.is_none_or(|t| t.trim().is_empty()) {
-            if let Some(body) = self.default_template_body(section) {
-                return self.create_page_with(section, None, &|_| body.clone());
+            if let Some(template) = self.default_template_body(section) {
+                return self.create_page_from_text(section, None, &template);
             }
         }
         self.create_page_with(section, title, &|_| String::new())
@@ -679,18 +683,38 @@ impl Session {
         title: Option<&str>,
         body: &dyn Fn(&str) -> String,
     ) -> Result<String, EditError> {
+        self.create_page_full(section, title, "md", body, &[])
+    }
+
+    /// [`Self::create_page_with`] for a page of kind `ext` (`md` or `notecraft`), which also
+    /// copies `files` (a name and the file to copy) into the `attachments` folder of the
+    /// section, skipping a name already there. The copies are part of the one undo step.
+    pub(super) fn create_page_full(
+        &mut self,
+        section: &str,
+        title: Option<&str>,
+        ext: &str,
+        body: &dyn Fn(&str) -> String,
+        files: &[(String, PathBuf)],
+    ) -> Result<String, EditError> {
         let mut plan = Plan::owning(self, section)?;
         let Some(target) = plan.notebook.section(section).cloned() else {
             return fail(tr("edit-no-section-with-that-id"));
         };
         let dir = plan.rel(section).to_owned();
         let title = title.map(str::trim).filter(|t| !t.is_empty());
-        let wanted = page_file_name(title.unwrap_or(NEW_PAGE_TITLE), "md");
-        let stem = wanted.strip_suffix(".md").unwrap_or(&wanted);
+        let wanted = page_file_name(title.unwrap_or(NEW_PAGE_TITLE), ext);
+        let stem = wanted.strip_suffix(&format!(".{ext}")).unwrap_or(&wanted);
         let taken = names_on_disk(&plan.root.join(&dir));
         let taken: Vec<&str> = taken.iter().map(String::as_str).collect();
-        let file = unique_file_name(stem, "md", &taken);
+        let file = unique_file_name(stem, ext, &taken);
         let rel = join(&dir, &file);
+        for (name, source) in files {
+            let copy = join(&join(&dir, "attachments"), name);
+            if !plan.root.join(&copy).exists() {
+                plan.create(&copy, Content::CopyFrom(source.clone()));
+            }
+        }
         // Always Create Pages with Rule Lines: the page starts with the default rule style,
         // written to its frontmatter. A template that sets its own paper keeps it.
         let body_text = body(&rel);

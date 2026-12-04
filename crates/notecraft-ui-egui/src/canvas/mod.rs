@@ -23,6 +23,7 @@ pub(crate) mod paper;
 pub mod perf;
 mod picture_ui;
 pub(crate) mod pictures;
+pub(crate) mod preview;
 mod rawtext;
 mod ruler_ui;
 mod select_ui;

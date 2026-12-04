@@ -306,6 +306,8 @@ fn main() -> eframe::Result<()> {
     let tag_set = store.get().tags.tag_set();
     let default_rules = store.get().draw.default_rules().to_owned();
     let update_links = store.get().links.update_on_rename;
+    let history = store.get().history.clone();
+    let author = history.author_name(prefs::os_user().as_deref());
     let ink_to_shape = store.get().draw.ink_to_shape;
     let draw_with_touch = store.get().draw.draw_with_touch;
     let snap = store.get().snap.clone();
@@ -379,6 +381,11 @@ fn main() -> eframe::Result<()> {
             shell.set_templates_dir(store.dir().map(|dir| dir.join("templates")));
             shell.set_default_rule_lines(&default_rules);
             shell.set_link_update_on_rename(update_links);
+            shell.set_history(
+                history.keep as usize,
+                history.interval_secs(),
+                author.as_deref(),
+            );
             shell.set_ink_to_shape(ink_to_shape);
             shell.set_draw_with_touch(draw_with_touch);
             shell.set_snap(snap.grid, snap.guides);

@@ -379,3 +379,234 @@ fn the_pane_lists_selects_previews_and_deletes() {
     run(&mut s, "history.versions.close", json!({}));
     assert!(!s.versions().open);
 }
+
+/// The page whose id ends with `rel`.
+fn id_of_rel(s: &Session, rel: &str) -> String {
+    s.notebooks()
+        .iter()
+        .flat_map(|nb| nb.all_sections())
+        .flat_map(|sec| sec.pages.iter())
+        .find(|p| p.id.ends_with(rel))
+        .unwrap_or_else(|| panic!("no page {rel}"))
+        .id
+        .clone()
+}
+
+/// The texts of the versions of `page`, newest first.
+fn texts_of(session: &Session, page: &str) -> Vec<String> {
+    let (root, key, _) = session.version_target(page).unwrap();
+    session
+        .page_versions(page)
+        .iter()
+        .map(|v| read_version(&root, &key, &v.file).unwrap())
+        .collect()
+}
+
+#[test]
+fn each_version_records_who_saved_the_text_it_holds() {
+    let dir = notebook(&[("Sec/A.md", "one\n")]);
+    let (mut s, secs) = open(&dir);
+    let id = current(&s);
+    s.set_author(Some("  Ada  "));
+    assert_eq!(s.author(), Some("Ada"));
+    // The file as it stood was written by whoever saved it last: nobody is recorded yet, so
+    // the first snapshot is taken to be this author's.
+    append(&mut s, "two\n");
+    save(&mut s);
+    assert_eq!(s.page_versions(&id)[0].author.as_deref(), Some("Ada"));
+
+    // Another person saves later; the snapshot of Ada's text still names Ada.
+    s.set_author(Some("Grace"));
+    secs.store(T0 + 12 * MIN, Ordering::Relaxed);
+    append(&mut s, "three\n");
+    save(&mut s);
+    let list = s.page_versions(&id);
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].author.as_deref(), Some("Ada"), "text Ada saved");
+    assert_eq!(list[1].author.as_deref(), Some("Ada"));
+    secs.store(T0 + 24 * MIN, Ordering::Relaxed);
+    append(&mut s, "four\n");
+    save(&mut s);
+    assert_eq!(
+        s.page_versions(&id)[0].author.as_deref(),
+        Some("Grace"),
+        "the text Grace saved is Grace's"
+    );
+    // The pane's rows and the command carry the author.
+    let out = run(&mut s, "history.page_versions", json!({}));
+    assert_eq!(out["versions"][0]["author"], "Grace");
+    assert_eq!(s.versions().rows[0].author.as_deref(), Some("Grace"));
+}
+
+#[test]
+fn old_snapshots_without_an_author_read_as_none_and_no_author_writes_no_sidecar() {
+    let dir = notebook(&[("Sec/A.md", "one\n")]);
+    let key = history_key(None, "Sec/A.md");
+    // A snapshot kept before authors existed.
+    notecraft_storage::versions::write_version(dir.path(), &key, "md", T0 - 3600, "old\n", 50)
+        .unwrap();
+    let (mut s, secs) = open(&dir);
+    let id = current(&s);
+    assert_eq!(s.page_versions(&id)[0].author, None);
+    // No author set: nothing is recorded, and saving still works.
+    secs.store(T0 + 20 * MIN, Ordering::Relaxed);
+    append(&mut s, "two\n");
+    assert_eq!(save(&mut s), SaveOutcome::Saved);
+    assert!(s.page_versions(&id).iter().all(|v| v.author.is_none()));
+    let folder = notecraft_storage::versions::history_dir(dir.path(), &key);
+    let names: Vec<String> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert!(names.iter().all(|n| !n.ends_with(".author")), "{names:?}");
+    s.set_author(Some("  \n "));
+    assert_eq!(s.author(), None);
+}
+
+#[test]
+fn the_keep_count_and_the_interval_have_bounds() {
+    let dir = notebook(&[("Sec/A.md", "start\n")]);
+    let (mut s, secs) = open(&dir);
+    assert_eq!((s.versions_keep(), s.versions_interval_secs()), (50, 600));
+    s.set_versions_keep(100_000);
+    assert_eq!(s.versions_keep(), 500);
+    s.set_versions_keep(0);
+    assert_eq!(s.versions_keep(), 1);
+    s.set_versions_interval_secs(0);
+    assert_eq!(s.versions_interval_secs(), 60);
+    s.set_versions_interval_secs(10_000_000);
+    assert_eq!(s.versions_interval_secs(), 86_400);
+
+    // A shorter interval keeps a version every two minutes.
+    s.set_versions_keep(50);
+    s.set_versions_interval_secs(120);
+    let id = current(&s);
+    for n in 0..4 {
+        secs.store(T0 + n * 2 * MIN, Ordering::Relaxed);
+        append(&mut s, "x");
+        save(&mut s);
+    }
+    assert_eq!(s.page_versions(&id).len(), 4);
+    // A longer one keeps fewer.
+    s.set_versions_interval_secs(3600);
+    secs.store(T0 + 20 * MIN, Ordering::Relaxed);
+    append(&mut s, "y");
+    save(&mut s);
+    assert_eq!(s.page_versions(&id).len(), 4, "inside the hour");
+    secs.store(T0 + 70 * MIN, Ordering::Relaxed);
+    append(&mut s, "z");
+    save(&mut s);
+    assert_eq!(s.page_versions(&id).len(), 5);
+}
+
+#[test]
+fn a_markdown_pages_versions_follow_a_rename_a_move_and_a_section_rename_and_undo() {
+    let dir = notebook(&[("Aaa/A.md", "one\n"), ("Zzz/B.md", "b\n")]);
+    let (mut s, _) = open(&dir);
+    let id = current(&s);
+    append(&mut s, "two\n");
+    save(&mut s);
+    assert_eq!(s.page_versions(&id).len(), 1);
+    let old_key = history_key(None, "Aaa/A.md");
+    let history = |key: &str| notecraft_storage::versions::history_dir(dir.path(), key);
+    assert!(history(&old_key).is_dir());
+
+    // Rename: one undo step brings the folder back as well.
+    let renamed = s.rename_page(&id, "Renamed").unwrap();
+    assert_eq!(
+        s.page_versions(&renamed).len(),
+        1,
+        "versions follow a rename"
+    );
+    let new_key = history_key(None, "Aaa/Renamed.md");
+    assert!(!history(&old_key).exists());
+    assert!(history(&new_key).is_dir());
+    assert_eq!(texts_of(&s, &renamed), ["one\n"]);
+    assert!(s.undo().is_some());
+    assert_eq!(s.page_versions(&id).len(), 1, "and an undo");
+    assert!(history(&old_key).is_dir());
+    assert!(!history(&new_key).exists());
+    assert!(s.redo().is_some());
+    assert_eq!(s.page_versions(&renamed).len(), 1);
+
+    // Move to another section.
+    let other = s
+        .notebooks()
+        .iter()
+        .flat_map(|nb| nb.all_sections())
+        .find(|sec| sec.id.ends_with("Zzz"))
+        .unwrap()
+        .id
+        .clone();
+    let moved = s.move_page_to(&renamed, &other, 0).unwrap();
+    assert!(moved.ends_with("Zzz/Renamed.md"), "{moved}");
+    assert_eq!(s.page_versions(&moved).len(), 1, "versions follow a move");
+    assert!(s.undo().is_some());
+    assert_eq!(s.page_versions(&renamed).len(), 1);
+    assert!(s.redo().is_some());
+
+    // Rename the section the page is in: every page below follows.
+    s.rename_section(&other, "Elsewhere").unwrap();
+    let after = id_of_rel(&s, "Elsewhere/Renamed.md");
+    assert_eq!(
+        s.page_versions(&after).len(),
+        1,
+        "versions follow a section"
+    );
+    assert!(s.undo().is_some());
+    assert_eq!(s.page_versions(&id_of_rel(&s, "Zzz/Renamed.md")).len(), 1);
+}
+
+#[test]
+fn a_taken_history_folder_is_never_overwritten_by_a_rename() {
+    let dir = notebook(&[("Sec/A.md", "one\n")]);
+    let (mut s, _) = open(&dir);
+    let id = current(&s);
+    append(&mut s, "two\n");
+    save(&mut s);
+    // Another page's old history sits at the new name's key.
+    let taken = history_key(None, "Sec/Z.md");
+    notecraft_storage::versions::write_version(dir.path(), &taken, "md", 5, "stale\n", 50).unwrap();
+    let renamed = s.rename_page(&id, "Z").unwrap();
+    assert!(renamed.ends_with("Sec/Z.md"));
+    // The rename still happens; the stale folder is kept as it was.
+    assert_eq!(
+        read_version(dir.path(), &taken, "5.md").as_deref(),
+        Some("stale\n")
+    );
+    let old = history_key(None, "Sec/A.md");
+    assert!(notecraft_storage::versions::history_dir(dir.path(), &old).is_dir());
+}
+
+#[test]
+fn selecting_a_version_reads_it_as_a_page_with_ink_shapes_and_places() {
+    let dir = notebook(&[("Sec/B.notecraft", BASIC)]);
+    let (mut s, secs) = open(&dir);
+    let id = current(&s);
+    run(&mut s, "draw.pen", json!({}));
+    run(
+        &mut s,
+        "ink.add_stroke",
+        json!({ "points": [[1, 2], [30, 40]] }),
+    );
+    save(&mut s);
+    secs.store(T0 + 20 * MIN, Ordering::Relaxed);
+    let file = s.page_versions(&id)[0].file.clone();
+    run(&mut s, "history.page_versions", json!({}));
+    run(&mut s, "history.versions.select", json!({ "file": file }));
+    let view = s.versions().view.clone().expect("a version view");
+    assert_eq!(view.ink.as_ref().map(|l| l.strokes().len()), Some(2));
+    assert_eq!(view.shapes.as_ref().map(|l| l.shapes().len()), Some(1));
+    assert_eq!(view.container("c1").pos.map(|p| p.x), Some(48.0));
+    assert!(view.text.contains("Budget review"));
+    assert_eq!(
+        view.style.rule_lines,
+        notecraft_canvas::RuleLines::College,
+        "the style the version had"
+    );
+    // Reading it changed nothing on the page, and deleting it clears the view.
+    assert!(!s.is_page_dirty(&id));
+    assert_eq!(s.ink().layer(&id).map(|l| l.strokes().len()), Some(3));
+    run(&mut s, "history.versions.delete", json!({ "file": file }));
+    assert!(s.versions().view.is_none());
+}

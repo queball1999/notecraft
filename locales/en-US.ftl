@@ -996,7 +996,8 @@ history-delete-it-for-good = Delete it for good
 history-select-a-page-to-see-its = Select a page to see its earlier versions.
 history-no-earlier-versions-yet-notecraft-keeps = No earlier versions yet. NoteCraft keeps a copy of a page before it saves over it, at most once every 10 minutes.
 history-select-a-version-to-read-it = Select a version to read it here.
-history-read-only-preview-text-only = Read-only preview (text only)
+history-read-only-view = Read-only view of this version. Nothing here can be edited.
+history-version-view = Page as it was in this version
 history-this-version-has-no-text = This version has no text.
 history-deleted-pages-and-sections-are-kept = Deleted pages and sections are kept here for 60 days.
 history-the-recycle-bin-is-empty = The Recycle Bin is empty.
@@ -1012,7 +1013,7 @@ templates-templates = Templates
 templates-click-a-template-to-add-a = Click a template to add a page made from it.
 templates-save-current-page-as-a-template = Save current page as a template
 templates-your-own-templates-need-a-settings = Your own templates need a settings folder.
-templates-text-is-kept-ink-and-positions = Text is kept; ink and positions are not.
+templates-the-whole-page-is-kept = The whole page is kept: text, ink, shapes, pictures, and positions.
 templates-default-template-for-new-pages-in = Default template for new pages in this section
 templates-default-template-for-new-pages = Default template for new pages
 tags-summary-refresh-results = Refresh Results
@@ -1058,6 +1059,8 @@ history-versions-count = { $count ->
    *[other] { $count } earlier versions of this page
 }
 history-version-name = Version { $when }
+history-version-name-by = Version { $when } by { $author }
+history-version-by = By { $author }
 history-notebook-recycle-bin = Notebook Recycle Bin
 history-confirm-empty = { $count ->
     [one] Delete { $count } item for good? This cannot be undone.
@@ -1109,6 +1112,7 @@ tags-summary-notes-count = { $count ->
 }
 templates-default-suffix = { $name } (default)
 templates-use-name = Use template { $name }
+templates-preview-of = Preview of { $name }
 templates-delete-name = Delete template { $name }
 customize-tags-title = Customize Tags
 customize-tags-move-up = Move Up
@@ -1418,6 +1422,7 @@ edit-no-page-is-shown = no page is shown
 edit-give-the-template-a-name = give the template a name
 edit-this-page-cannot-be-saved-as = this page cannot be saved as a template now
 edit-this-page-is-too-large-to = this page is too large to be a template
+edit-this-page-has-too-many-pictures = this page has too many or too large pictures to keep in a template
 edit-only-your-own-templates-can-be = only your own templates can be deleted
 edit-a-default-template-is-set-on = a default template is set on a section, not a section group
 edit-the-default-template-could-not-be = the default template could not be set; nothing was changed

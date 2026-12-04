@@ -20,8 +20,9 @@ use std::collections::BTreeMap;
 
 use notecraft_markdown::parse_frontmatter;
 use notecraft_storage::versions::{
-    delete_version, history_key, list_versions, read_version, write_version, Snapshot, Version,
-    DEFAULT_KEEP, MIN_INTERVAL_SECS,
+    clean_author, delete_version, history_key, list_versions, read_version, saver, set_saver,
+    write_version_by, Snapshot, Version, DEFAULT_KEEP, MAX_INTERVAL_SETTING_SECS, MAX_KEEP,
+    MIN_INTERVAL_SECS, MIN_INTERVAL_SETTING_SECS,
 };
 use notecraft_storage::{find_canvas_block, read_canvas};
 
@@ -40,6 +41,10 @@ pub(super) struct SnapshotState {
     /// Seconds of the newest snapshot, by `<notebook id>/<history key>`.
     last: BTreeMap<String, i64>,
     keep: usize,
+    /// Seconds between two snapshots of one page.
+    interval: i64,
+    /// Who is editing: recorded on the snapshots this session keeps.
+    author: Option<String>,
 }
 
 impl Default for SnapshotState {
@@ -47,6 +52,8 @@ impl Default for SnapshotState {
         Self {
             last: BTreeMap::new(),
             keep: DEFAULT_KEEP,
+            interval: MIN_INTERVAL_SECS,
+            author: None,
         }
     }
 }
@@ -60,6 +67,11 @@ fn extension(rel: &str) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// True when `op` moves the history folder of `key` (so two pages cannot move one folder).
+fn is_move_from(op: &Op, key: &str) -> bool {
+    matches!(op, Op::Fs(crate::undo::FsOp::Move { from, .. }) if from.ends_with(&format!("/{key}")))
 }
 
 fn id_of(text: &str) -> Option<String> {
@@ -84,9 +96,30 @@ impl Session {
         self.snapshots.keep
     }
 
-    /// Keep this many snapshots per page (at least 1; the default is 50).
+    /// Keep this many snapshots per page (1 to 500; the default is 50).
     pub fn set_versions_keep(&mut self, keep: usize) {
-        self.snapshots.keep = keep.max(1);
+        self.snapshots.keep = keep.clamp(1, MAX_KEEP);
+    }
+
+    /// Seconds between two snapshots of one page (the default is 600).
+    pub fn versions_interval_secs(&self) -> i64 {
+        self.snapshots.interval
+    }
+
+    /// Keep at most one snapshot per page in this many seconds (60 to 86,400; the default is
+    /// 600).
+    pub fn set_versions_interval_secs(&mut self, secs: i64) {
+        self.snapshots.interval = secs.clamp(MIN_INTERVAL_SETTING_SECS, MAX_INTERVAL_SETTING_SECS);
+    }
+
+    /// The name recorded as the author of what this session saves (`[history] author`).
+    pub fn author(&self) -> Option<&str> {
+        self.snapshots.author.as_deref()
+    }
+
+    /// Set the author name (`None` or a blank name records none).
+    pub fn set_author(&mut self, name: Option<&str>) {
+        self.snapshots.author = name.and_then(clean_author);
     }
 
     /// The Page Versions pane state.
@@ -141,9 +174,72 @@ impl Session {
 
     /// The save path is about to replace `old` (what the file holds) with `new`: keep `old` as
     /// a version unless one was kept in the last ten minutes. Never fails the save.
+    ///
+    /// The author of `old` is whoever saved the file last, which the history folder records
+    /// (`saver.author`); a page with no record yet is taken to be the current author's. The
+    /// current author then becomes the recorded saver of the file this save writes.
     pub(super) fn snapshot_before_overwrite(&mut self, page_id: &str, old: &str, new: &str) {
         let id = id_of(new).or_else(|| id_of(old));
-        self.take_snapshot(page_id, old, id, false);
+        let place = self.history_place(page_id, id.as_deref());
+        let by = place
+            .as_ref()
+            .and_then(|(root, key, _)| saver(root, key))
+            .or_else(|| self.snapshots.author.clone());
+        self.take_snapshot(page_id, old, id, false, by);
+        if let (Some((root, key, _)), Some(me)) = (place, self.snapshots.author.as_deref()) {
+            if let Err(err) = set_saver(&root, &key, me) {
+                tracing::warn!(page = %page_id, "cannot record who saved the page: {err}");
+            }
+        }
+    }
+
+    /// The history folder moves that keep the versions of `.md` pages through a step that
+    /// renames or moves files (`renames`: old path to new path, a file or a folder). A `.md`
+    /// page has no `notecraft.id`, so its history key is a hash of its path; when the path
+    /// changes, `.notecraft/history/<old key>` becomes `<new key>` in the same undo step. A
+    /// folder already at the new key is left alone (it holds the history of another page).
+    /// A `.notecraft` page is keyed by its id and needs nothing.
+    pub(super) fn history_rekeys(
+        &self,
+        notebook: &str,
+        root: &std::path::Path,
+        renames: &[(String, String)],
+    ) -> Vec<Op> {
+        let mut ops = Vec::new();
+        for page in self.plan_pages(notebook, renames, false) {
+            if page.old == page.new || extension(&page.new) != Some("md") {
+                continue;
+            }
+            let from = history_key(None, &page.old);
+            let to = history_key(None, &page.new);
+            if from == to || ops.iter().any(|op| is_move_from(op, &from)) {
+                continue;
+            }
+            let dir = |key: &str| format!(".notecraft/history/{key}");
+            if root.join(dir(&from)).is_dir() && !root.join(dir(&to)).exists() {
+                ops.push(Op::Fs(crate::undo::FsOp::Move {
+                    notebook: notebook.to_owned(),
+                    from: dir(&from),
+                    to: dir(&to),
+                }));
+            }
+        }
+        ops
+    }
+
+    /// The notebook folder, history key, and extension for page `page_id` whose `notecraft.id`
+    /// is `id`, or `None` for a page that keeps no versions (opened on its own, or of a kind
+    /// that is neither `.md` nor `.notecraft`).
+    fn history_place(
+        &self,
+        page_id: &str,
+        id: Option<&str>,
+    ) -> Option<(std::path::PathBuf, String, &'static str)> {
+        let (notebook, root, rel) = self.page_location(page_id)?;
+        if self.loose.contains_key(&notebook) {
+            return None;
+        }
+        Some((root, history_key(id, &rel), extension(&rel)?))
     }
 
     /// Keep `text` as a version of `page_id`. With `force`, the ten minute rule is skipped.
@@ -154,6 +250,7 @@ impl Session {
         text: &str,
         id: Option<String>,
         force: bool,
+        author: Option<String>,
     ) -> bool {
         let Some((notebook, root, rel)) = self.page_location(page_id) else {
             return false;
@@ -175,12 +272,13 @@ impl Session {
                 Some(taken) => Some(*taken),
                 None => list_versions(&root, &key, ext).first().map(|v| v.taken),
             };
-            if last.is_some_and(|taken| now.saturating_sub(taken) < MIN_INTERVAL_SECS) {
+            if last.is_some_and(|taken| now.saturating_sub(taken) < self.snapshots.interval) {
                 self.snapshots.last.insert(slot, last.unwrap_or(now));
                 return false;
             }
         }
-        match write_version(&root, &key, ext, now, text, self.snapshots.keep) {
+        let keep = self.snapshots.keep;
+        match write_version_by(&root, &key, ext, now, text, keep, author.as_deref()) {
             Ok(Snapshot::Written(_) | Snapshot::Duplicate) => {
                 self.snapshots.last.insert(slot, now);
                 self.versions.generation = self.versions.generation.wrapping_add(1);
@@ -237,6 +335,7 @@ impl Session {
         if state.page != page {
             state.selected = None;
             state.preview = None;
+            state.view = None;
         }
         if state
             .selected
@@ -245,6 +344,7 @@ impl Session {
         {
             state.selected = None;
             state.preview = None;
+            state.view = None;
         }
         state.page = page;
         state.rows = rows;
@@ -271,6 +371,7 @@ impl Session {
         };
         self.versions.selected = Some(file.to_owned());
         self.versions.preview = Some(preview_of(&text));
+        self.versions.view = Some(std::sync::Arc::new(super::PageView::from_text(&text)));
         self.mark_changed();
         Ok(())
     }
@@ -323,7 +424,8 @@ impl Session {
         }
         // Keep what the page holds now, so the restore can be undone from the list as well.
         let id = id_of(&before);
-        self.take_snapshot(&page, &before, id, true);
+        let me = self.snapshots.author.clone();
+        self.take_snapshot(&page, &before, id, true, me);
         let tx =
             Transaction::new(Scope::Page(page.clone()), "Restore version").with(Op::SetPageFile {
                 page: page.clone(),
@@ -337,6 +439,7 @@ impl Session {
         }
         self.versions.selected = None;
         self.versions.preview = None;
+        self.versions.view = None;
         self.versions.generation = self.versions.generation.wrapping_add(1);
         Ok(())
     }
@@ -352,6 +455,7 @@ impl Session {
         if self.versions.selected.as_deref() == Some(file) {
             self.versions.selected = None;
             self.versions.preview = None;
+            self.versions.view = None;
         }
         self.versions.generation = self.versions.generation.wrapping_add(1);
         self.refresh_versions();

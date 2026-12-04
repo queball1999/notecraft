@@ -124,7 +124,7 @@ impl Session {
 
     /// The pages of `notebook` as the planner sees them. `back` is true when the pages are
     /// already at their new paths and `renames` say how to find the old ones.
-    fn plan_pages(
+    pub(super) fn plan_pages(
         &self,
         notebook: &str,
         renames: &[(String, String)],
