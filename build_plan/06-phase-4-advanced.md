@@ -1,6 +1,6 @@
 # Phase 4: advanced (post-1.0)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-05. Change: release numbering stays on 0.0.x until the plan is complete (v0.1.0; maintainer decision); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: OneNote import of every OneNote file type (`.one`, `.onex`, `.onetoc2`, `.onepkg`) moved into Phase 3 with full fidelity (PR 3.16, 3.17; maintainer decision, 2026-10-16); PR 4.1 note from the WordCraft ink survey; PR 4.5 finishes the `make server` placeholder in the new root Makefile.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-12-04. Change: PR 4.3 detects password-protected sections instead of decrypting them (maintainer decision); earlier: release numbering stays on 0.0.x until the plan is complete (v0.1.0; maintainer decision); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: OneNote import of every OneNote file type (`.one`, `.onex`, `.onetoc2`, `.onepkg`) moved into Phase 3 with full fidelity (PR 3.16, 3.17; maintainer decision, 2026-10-16); PR 4.1 note from the WordCraft ink survey; PR 4.5 finishes the `make server` placeholder in the new root Makefile.
 
 
 Goal: the remaining OneNote features, which are large and independent of each other: handwriting recognition and ink search, the OneNote import of content that needs these features (the reader and full import are in Phase 3), a browser build (OneNote has a web version), sync research, docked window, right-to-left layout, translations, OCR (copy text from picture), audio and video recording, and password-protected sections. Together with v0.0.5 these complete full OneNote parity, released as v0.1.0. Order by user demand.
@@ -59,7 +59,7 @@ Commits:
 
 The OneNote reader and full-fidelity import land in Phase 3 (PR 3.16, 3.17). This PR adds the content that needs Phase 4 features, under the same clean-room rule (published specs only, cited in comments).
 
-Steps: add corpus files made in OneNote for each item; import password-protected sections (ask for the password, then decrypt as the spec describes; a wrong password leaves the section out and says so in the report); import audio and video recordings, keeping the links between notes and recording times; import recognized handwriting text and text OneNote found in pictures, so search works on them at once. Each part can land with its feature PR instead of all at once.
+Steps: add corpus files made in OneNote for each item; detect password-protected sections and show a clear message (unlock the section in OneNote, then import again; the published specs identify an encrypted object space but do not describe the cipher or the key derivation, so no decryption is built: maintainer decision, 2026-12-04); import audio and video recordings, keeping the links between notes and recording times; import recognized handwriting text and text OneNote found in pictures, so search works on them at once. Each part can land with its feature PR instead of all at once.
 
 Commits:
 
@@ -226,3 +226,4 @@ Follow 00-conventions.md section 6 whenever the chosen subset is done; release 0
 | 2026-10-18 | 1 | Stage line: Phase 1 merged into main (#55); the v0.0.2 alpha is next. |
 | 2026-11-05 | 2 | Phase 2 close: reviewed (Last reviewed bumped), stage line set to Phase 2 closed. |
 | 2026-11-05 | 2 | Version numbering: v0.0.4 beta, v0.0.5 after beta hardening, 0.0.x through Phase 4, and v0.1.0 when the plan is complete (maintainer decision); replaces v0.9.0, v1.0.0, and 1.x. |
+| 2026-12-04 | 3 | PR 4.3: password-protected sections are detected with a clear message, not decrypted (the specs do not describe the cipher; maintainer decision). |
