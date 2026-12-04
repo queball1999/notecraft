@@ -451,7 +451,9 @@ impl Layout<'_> {
         let bytes = self.env.pictures.original(&self.page.id, link).ok()?;
         let embeddable = bytes.starts_with(&[0x89, b'P', b'N', b'G'])
             || bytes.starts_with(&[0xFF, 0xD8, 0xFF])
-            || (bytes.len() > 12 && bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"));
+            || (bytes.len() > 12
+                && bytes.starts_with(b"RIFF")
+                && bytes.get(8..12) == Some(b"WEBP"));
         let left = self.env.original_budget.get();
         if !embeddable || bytes.len() > MAX_ORIGINAL_BYTES || bytes.len() > left {
             return None;

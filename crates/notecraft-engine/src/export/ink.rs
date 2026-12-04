@@ -240,11 +240,12 @@ fn render_texture(
                     None => [texel[0], texel[1], texel[2]],
                 };
                 let at = (y * w + x) * 4;
-                if let Some(px) = rgba.get_mut(at..at + 4) {
-                    px[0] = color[0].round().clamp(0.0, 255.0) as u8;
-                    px[1] = color[1].round().clamp(0.0, 255.0) as u8;
-                    px[2] = color[2].round().clamp(0.0, 255.0) as u8;
-                    px[3] = (alpha * 255.0).round() as u8;
+                if let Some([pr, pg, pb, pa]) = rgba.get_mut(at..at + 4) {
+                    let byte = |v: f32| v.round().clamp(0.0, 255.0) as u8;
+                    *pr = byte(color[0]);
+                    *pg = byte(color[1]);
+                    *pb = byte(color[2]);
+                    *pa = byte(alpha * 255.0);
                 }
             }
         }
@@ -278,13 +279,8 @@ fn sample(image: &TextureImage, anchor: Anchor, u: f32, v: f32) -> [f32; 4] {
         };
         let at = (py * w + px) * 4;
         match image.rgba.get(at..at + 4) {
-            Some(t) => [
-                f32::from(t[0]),
-                f32::from(t[1]),
-                f32::from(t[2]),
-                f32::from(t[3]),
-            ],
-            None => [0.0; 4],
+            Some([r, g, b, a]) => [f32::from(*r), f32::from(*g), f32::from(*b), f32::from(*a)],
+            _ => [0.0; 4],
         }
     };
     let (a, b, c, d) = (
@@ -293,13 +289,15 @@ fn sample(image: &TextureImage, anchor: Anchor, u: f32, v: f32) -> [f32; 4] {
         fetch(x0, y0 + 1.0),
         fetch(x0 + 1.0, y0 + 1.0),
     );
-    let mut out = [0.0; 4];
-    for (k, slot) in out.iter_mut().enumerate() {
-        let top = a[k] + (b[k] - a[k]) * fx;
-        let bottom = c[k] + (d[k] - c[k]) * fx;
-        *slot = top + (bottom - top) * fy;
-    }
-    out
+    let lerp = |p: [f32; 4], q: [f32; 4], t: f32| -> [f32; 4] {
+        [
+            p[0] + (q[0] - p[0]) * t,
+            p[1] + (q[1] - p[1]) * t,
+            p[2] + (q[2] - p[2]) * t,
+            p[3] + (q[3] - p[3]) * t,
+        ]
+    };
+    lerp(lerp(a, b, fx), lerp(c, d, fx), fy)
 }
 
 #[cfg(test)]
@@ -377,11 +375,9 @@ mod tests {
         assert!(colors.len() > 20, "{} colors", colors.len());
         // Without textures (the preview) and for plain pens there is no fill.
         assert!(shapes(&[rainbow], false)[0].texture.is_none());
-        assert!(
-            shapes(&[stroke(InkTool::Pen, InkColor::BLACK)], true)[0]
-                .texture
-                .is_none()
-        );
+        assert!(shapes(&[stroke(InkTool::Pen, InkColor::BLACK)], true)[0]
+            .texture
+            .is_none());
     }
 
     #[test]

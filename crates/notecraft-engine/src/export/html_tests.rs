@@ -259,8 +259,12 @@ fn attachments_over_the_caps_stay_icon_and_name_and_are_counted() {
     assert_eq!(out.files_embedded, 2);
     assert_eq!(out.files_left_out, 2);
     assert!(!out.html.contains("download=\"big.bin\""));
-    assert!(out.html.contains("<div class=\"file\" title=\"attachments/big.bin\"><svg"));
-    assert!(out.html.contains("attached file(s) are shown as an icon and name only"));
+    assert!(out
+        .html
+        .contains("<div class=\"file\" title=\"attachments/big.bin\"><svg"));
+    assert!(out
+        .html
+        .contains("attached file(s) are shown as an icon and name only"));
     // A small total cap keeps the first file and leaves the second out.
     let tight = run_with(
         std::slice::from_ref(&page),
@@ -380,9 +384,7 @@ fn ink_and_shapes_are_one_inline_svg_in_paint_order() {
 
 /// The points of one path's ribbon before its first arc: the left side of the stroke.
 fn left_side(html: &str, color: &str) -> Vec<(f32, f32)> {
-    let at = html
-        .find(&format!("fill=\"{color}\""))
-        .expect("the stroke");
+    let at = html.find(&format!("fill=\"{color}\"")).expect("the stroke");
     let start = html[..at].rfind("<path d=\"").expect("a path") + "<path d=\"".len();
     let d = &html[start..start + html[start..].find('"').expect("end of d")];
     let ribbon = &d[..d.find('A').expect("a cap")];

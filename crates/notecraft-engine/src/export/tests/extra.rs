@@ -149,10 +149,7 @@ fn file_attachments_are_embedded_in_the_pdf_and_still_drawn_as_icon_and_name() {
             ("attachments/budget.xlsx", b"spreadsheet bytes".to_vec()),
             ("attachments/notes.txt", b"plain notes".to_vec()),
             ("other/notes.txt", b"same name, other file".to_vec()),
-            (
-                "attachments/huge.bin",
-                vec![1u8; MAX_ATTACHMENT_BYTES + 1],
-            ),
+            ("attachments/huge.bin", vec![1u8; MAX_ATTACHMENT_BYTES + 1]),
         ]),
     };
     let text = "[budget.xlsx](attachments/budget.xlsx)\n\n[notes.txt](attachments/notes.txt)\n\n[notes.txt](other/notes.txt)\n\n[huge.bin](attachments/huge.bin)\n\n[gone.doc](attachments/gone.doc)\n\n[budget again](attachments/budget.xlsx)\n";
@@ -197,6 +194,23 @@ fn the_total_size_of_embedded_attachments_is_bounded() {
     assert_eq!(made.out.files_embedded, 4);
     assert_eq!(made.out.files_left_out, 2);
     assert!(embedded_files(&made.doc).len() == 4);
+}
+
+#[test]
+fn kerned_and_ligated_words_stay_selectable_text() {
+    // "office", "affair", and "fifty" use ligatures in the built-in font; "AVATAR" is kerned.
+    // Text extraction goes through the ToUnicode map, so a ligature glyph reads back as its
+    // letters.
+    let made = export(&[page(
+        "nb/k.md",
+        "Kerning",
+        "The office affair, fifty AVATAR waves.\n",
+    )]);
+    let text = squash(&made.all_text());
+    assert!(
+        text.contains("The office affair, fifty AVATAR waves."),
+        "{text}"
+    );
 }
 
 #[test]
