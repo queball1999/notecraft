@@ -240,6 +240,7 @@ pub(super) fn interact(
             layer
                 .and_then(|l| l.topmost_at(map.page(screen), reach))
                 .filter(|shape| !picked.contains(&ObjectRef::Shape(shape.id.clone())))
+                .filter(|shape| !snap.blocked_by_above(&ObjectRef::Shape(shape.id.clone())))
                 .cloned()
         };
         if response.drag_started_by(PointerButton::Primary) {
@@ -490,29 +491,19 @@ pub(crate) fn paint_shape(painter: &Painter, map: PageToScreen, shape: &Shape) {
     }
 }
 
-/// Paint the page's shapes that touch `visible`, the shape being drawn, and the selected
-/// shape's frame and handles.
-pub(super) fn paint(
-    ui: &egui::Ui,
-    map: PageToScreen,
-    visible: Aabb,
-    session: &Session,
-    state: &ShapeUi,
-    tokens: &ThemeTokens,
-) {
-    paint_shapes(ui, map, visible, session, state, None);
-    paint_overlay(ui, map, session, state, tokens);
-}
-
 /// Paint the page's shapes that touch `visible`: all of them, or only the ones with the ids in
-/// `only` (one run of the page's paint order, docs/markdown.md section 3.4).
+/// `only` (one run of the page's paint order, docs/markdown.md section 3.4), without the ones in
+/// `skip` (drawn moving by another pass).
 pub(super) fn paint_shapes(
     ui: &egui::Ui,
     map: PageToScreen,
     visible: Aabb,
     session: &Session,
     state: &ShapeUi,
-    only: Option<&std::collections::HashSet<String>>,
+    (only, skip): (
+        Option<&std::collections::HashSet<String>>,
+        Option<&std::collections::HashSet<String>>,
+    ),
 ) {
     let painter = ui.painter();
     let editing = state
@@ -521,7 +512,9 @@ pub(super) fn paint_shapes(
         .map(|edit| (edit.orig.id.clone(), edit.preview()));
     if let Some(layer) = session.current_shapes() {
         for shape in layer.shapes_in(visible) {
-            if only.is_some_and(|set| !set.contains(&shape.id)) {
+            if only.is_some_and(|set| !set.contains(&shape.id))
+                || skip.is_some_and(|set| set.contains(&shape.id))
+            {
                 continue;
             }
             match &editing {

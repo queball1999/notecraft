@@ -49,7 +49,10 @@ fn class(object: &ObjectRef) -> u8 {
 
 /// The plan for `order` (back to front), or `None` when it is the default order.
 pub(super) fn plan_for(order: &[ObjectRef]) -> Option<Plan> {
-    let sorted = order.windows(2).all(|w| class(&w[0]) <= class(&w[1]));
+    let sorted = order
+        .iter()
+        .zip(order.iter().skip(1))
+        .all(|(a, b)| class(a) <= class(b));
     if sorted {
         return None;
     }

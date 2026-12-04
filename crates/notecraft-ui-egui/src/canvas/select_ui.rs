@@ -9,6 +9,9 @@
 //! `select.delete`, `select.clear`, and `space.insert`. Pictures, files, and note containers are
 //! measured by the page layout, so their boxes travel with the commands.
 
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
 use egui::{Color32, CursorIcon, Painter, PointerButton, Pos2, Rect, Stroke};
 use notecraft_canvas::snap::{snap_move, Axis, Grid, Guide, Snapped, SNAP_REACH_POINTS};
 use notecraft_core::{Aabb, Vec2};
@@ -45,19 +48,98 @@ struct MoveDrag {
     start: Vec2,
     /// The displacement after snapping.
     delta: Vec2,
+    /// The pictures, files, and containers of the selection where they were when the drag
+    /// started (the page layout shows them moved while the drag lasts, and the command that
+    /// ends it needs where they were).
+    starts: Arc<Vec<LayoutBox>>,
+    /// Where each of `starts` began (its top left corner).
+    places: Arc<HashMap<ObjectRef, Vec2>>,
+    /// The selected strokes and shapes, when there are few enough to draw them moving.
+    ink: Option<Arc<InkSets>>,
+}
+
+/// The strokes and shapes that move live in a drag, by id.
+#[derive(Debug, Default)]
+pub(super) struct InkSets {
+    pub strokes: Arc<HashSet<String>>,
+    pub shapes: Arc<HashSet<String>>,
+}
+
+/// Most strokes and shapes drawn moving live in one drag; with more, a selection drag shows
+/// translucent copies of the first few and Insert Space shows its band only.
+const MAX_LIVE_INK: usize = 5_000;
+
+/// The strokes and shapes of a drag, shown moved by `delta` (a second pass drawn with the
+/// page shifted, while the first skips them).
+#[derive(Clone, Debug)]
+pub(super) struct LiveInk {
+    pub delta: Vec2,
+    pub sets: Arc<InkSets>,
+}
+
+/// Most pictures, files, and containers that move live with a dragged selection; a bigger
+/// selection moves them only when the drag ends (the outline still follows).
+const MAX_LIVE: usize = 2_000;
+
+/// The live preview of a drag of the selection (CV-07): the page layout puts the selected
+/// pictures, files, and containers where the drag would leave them, so they move as the pointer
+/// does instead of showing a ghost box.
+#[derive(Clone, Debug)]
+pub(super) struct LiveMove {
+    delta: Vec2,
+    places: Arc<HashMap<ObjectRef, Vec2>>,
+}
+
+impl LiveMove {
+    /// Where `object` is shown now: where it started plus the drag, kept on the page.
+    pub(super) fn pos_of(&self, object: &ObjectRef) -> Option<Vec2> {
+        let start = self.places.get(object)?;
+        Some(Vec2::new(
+            (start.x + self.delta.x).max(0.0),
+            (start.y + self.delta.y).max(0.0),
+        ))
+    }
+
+    /// True when the layout shows `object` moved already.
+    fn shows(&self, object: &ObjectRef) -> bool {
+        self.places.contains_key(object)
+    }
 }
 
 /// An Insert Space drag.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct SpaceDrag {
     start: Vec2,
     now: Vec2,
+    /// The pictures, files, and containers where the drag started: the page shows them moved
+    /// while it lasts, and the command that ends it needs where they were.
+    starts: Arc<Vec<LayoutBox>>,
+    /// What moves and how far, worked out each frame (`None` for a page too full to show it).
+    live: Option<SpaceLive>,
+}
+
+/// What an Insert Space drag moves now.
+#[derive(Clone, Debug)]
+struct SpaceLive {
+    delta: Vec2,
+    places: Arc<HashMap<ObjectRef, Vec2>>,
+    ink: Arc<InkSets>,
 }
 
 impl SpaceDrag {
+    /// A drag that starts at `at` over the layout `boxes`.
+    fn new(at: Vec2, boxes: Vec<LayoutBox>) -> Self {
+        Self {
+            start: at,
+            now: at,
+            starts: Arc::new(boxes),
+            live: None,
+        }
+    }
+
     /// The axis and the signed distance: a mostly vertical drag pushes content down, a mostly
     /// horizontal one pushes it right.
-    fn plan(self) -> (Axis, f32, f32) {
+    fn plan(&self) -> (Axis, f32, f32) {
         let (dx, dy) = (self.now.x - self.start.x, self.now.y - self.start.y);
         if dy.abs() >= dx.abs() {
             (Axis::Y, self.start.y, dy)
@@ -80,6 +162,39 @@ pub(crate) struct SelectUi {
     space: Option<SpaceDrag>,
 }
 
+impl SelectUi {
+    /// The drag in progress (of the selection, or Insert Space), for the page layout to show
+    /// the pictures, files, and containers it moves already.
+    pub(super) fn live_move(&self) -> Option<LiveMove> {
+        if let Some(m) = &self.moving {
+            return Some(LiveMove {
+                delta: m.delta,
+                places: m.places.clone(),
+            });
+        }
+        let live = self.space.as_ref()?.live.as_ref()?;
+        Some(LiveMove {
+            delta: live.delta,
+            places: live.places.clone(),
+        })
+    }
+
+    /// The strokes and shapes the drag in progress moves, to draw them moving.
+    pub(super) fn live_ink(&self) -> Option<LiveInk> {
+        if let Some(m) = &self.moving {
+            return Some(LiveInk {
+                delta: m.delta,
+                sets: m.ink.clone()?,
+            });
+        }
+        let live = self.space.as_ref()?.live.as_ref()?;
+        Some(LiveInk {
+            delta: live.delta,
+            sets: live.ink.clone(),
+        })
+    }
+}
+
 fn guide_id() -> egui::Id {
     egui::Id::new("notecraft.canvas.snap_guides")
 }
@@ -91,15 +206,26 @@ pub(super) fn set_guides(ctx: &egui::Context, guides: Vec<Guide>) {
 }
 
 /// What dragged objects snap to: the page's rule lines (View > Snap to Grid), and the edges
-/// and centers of the other objects (View > Alignment Guides). Alt, or Command on macOS,
-/// held during the drag turns snapping off.
+/// and centers of the other objects (View > Alignment Guides): shapes, pictures, files,
+/// containers, and the ink strokes on screen. Alt, or Command on macOS, held during the drag
+/// turns snapping off.
 pub(super) struct SnapContext<'a> {
     session: &'a Session,
     flow: Option<&'a Flow>,
     runs: &'a [ContainerRun],
     zoom: f32,
     off: bool,
+    /// The part of the page on screen, in page units: the ink that can be lined up with.
+    view: Aabb,
+    /// Where the pointer is (or went down), in page units.
+    pointer: Option<Vec2>,
+    /// The objects that have a place in the paint order, back to front, and which of them are
+    /// under the pointer (worked out when first asked).
+    above: std::cell::OnceCell<Vec<ObjectRef>>,
 }
+
+/// Most ink strokes a drag lines up with.
+const MAX_INK_TARGETS: usize = 1_000;
 
 impl<'a> SnapContext<'a> {
     pub(super) fn new(
@@ -107,7 +233,8 @@ impl<'a> SnapContext<'a> {
         session: &'a Session,
         flow: Option<&'a Flow>,
         runs: &'a [ContainerRun],
-        zoom: f32,
+        (zoom, view): (f32, Aabb),
+        pointer: Option<Vec2>,
     ) -> Self {
         let off = ui.input(|input| {
             input.modifiers.alt || (cfg!(target_os = "macos") && input.modifiers.command)
@@ -118,7 +245,68 @@ impl<'a> SnapContext<'a> {
             runs,
             zoom,
             off,
+            view,
+            pointer,
+            above: std::cell::OnceCell::new(),
         }
+    }
+
+    /// The objects with a place in the paint order that are under the pointer, back to front.
+    fn under_pointer(&self) -> &[ObjectRef] {
+        self.above.get_or_init(|| {
+            let (Some(at), Some(page)) = (self.pointer, self.session.selection().page.as_deref())
+            else {
+                return Vec::new();
+            };
+            let reach = INK_REACH / self.zoom.max(0.01);
+            let boxes = self
+                .flow
+                .map(|flow| layout_boxes(flow, self.runs))
+                .unwrap_or_default();
+            self.session
+                .paint_order_of(page)
+                .into_iter()
+                .filter(|object| match object {
+                    ObjectRef::Stroke(id) => self
+                        .session
+                        .current_ink()
+                        .and_then(|layer| layer.get(id))
+                        .is_some_and(|s| notecraft_canvas::ink::stroke_distance(s, at) <= reach),
+                    ObjectRef::Shape(id) => self
+                        .session
+                        .current_shapes()
+                        .and_then(|layer| layer.get(id))
+                        .is_some_and(|s| notecraft_canvas::shape::hit_test(s, at, reach)),
+                    _ => boxes
+                        .iter()
+                        .any(|b| &b.object == object && b.rect.contains(at)),
+                })
+                .collect()
+        })
+    }
+
+    /// True when an object painted above `own` is under the pointer, so the pointer is not
+    /// `own`'s (hit testing picks the topmost, docs/markdown.md section 3.4). A page in the
+    /// default order has none: the kinds sort themselves and nothing is looked up. A picture
+    /// and a file never block each other.
+    pub(super) fn blocked_by_above(&self, own: &ObjectRef) -> bool {
+        let Some(page) = self.session.selection().page.as_deref() else {
+            return false;
+        };
+        if self.session.page_z(page).is_empty() || self.pointer.is_none() {
+            return false;
+        }
+        let order = self.session.paint_order_of(page);
+        let rank = |o: &ObjectRef| order.iter().position(|x| x == o);
+        // An object the text flows is under everything that has a place in the order.
+        let own_rank = rank(own).map(|r| r as isize).unwrap_or(-1);
+        let both_placed = |o: &ObjectRef| {
+            matches!(own, ObjectRef::Picture { .. } | ObjectRef::File { .. })
+                && matches!(o, ObjectRef::Picture { .. } | ObjectRef::File { .. })
+        };
+        self.under_pointer()
+            .iter()
+            .any(|o| !both_placed(o) && rank(o).is_some_and(|r| r as isize > own_rank) && o != own)
     }
 
     /// Snap a drag of the box `start` by `delta`, ignoring the objects in `exclude`. Shows the
@@ -149,10 +337,26 @@ impl<'a> SnapContext<'a> {
         delta
     }
 
-    /// The boxes of the objects a drag may line up with: shapes, pictures, files, and
-    /// containers (ink is left out; there is too much of it, and it has no clean edges).
+    /// The boxes of the objects a drag may line up with: shapes, pictures, files, containers,
+    /// and the ink strokes on screen (their bounding boxes; at most [`MAX_INK_TARGETS`]).
     fn others(&self, exclude: &[ObjectRef]) -> Vec<Aabb> {
         let mut out = Vec::new();
+        if let Some(layer) = self.session.current_ink() {
+            let skip: std::collections::HashSet<&str> = exclude
+                .iter()
+                .filter_map(|o| match o {
+                    ObjectRef::Stroke(id) => Some(id.as_str()),
+                    _ => None,
+                })
+                .collect();
+            out.extend(
+                layer
+                    .strokes_in(self.view)
+                    .filter(|s| !skip.contains(s.id.as_str()))
+                    .filter_map(|s| s.bounds())
+                    .take(MAX_INK_TARGETS),
+            );
+        }
         if let Some(shapes) = self.session.current_shapes() {
             for shape in shapes.shapes() {
                 if !exclude.contains(&ObjectRef::Shape(shape.id.clone())) {
@@ -169,6 +373,12 @@ impl<'a> SnapContext<'a> {
         }
         out
     }
+}
+
+/// The part of the page on screen, in page units.
+pub(super) fn view_box(ui: &egui::Ui, map: PageToScreen) -> Aabb {
+    let clip = ui.clip_rect();
+    Aabb::new(map.page(clip.min), map.page(clip.max))
 }
 
 fn aabb(rect: Rect) -> Aabb {
@@ -281,13 +491,16 @@ fn picked(session: &Session, flow: &Flow, runs: &[ContainerRun]) -> Picked {
     let items = session.selected_objects();
     let all = layout_boxes(flow, runs);
     // Only the selected layout objects, and only those the layout still has.
+    let measured: std::collections::HashSet<&ObjectRef> = all.iter().map(|b| &b.object).collect();
     let items: Vec<ObjectRef> = items
         .into_iter()
-        .filter(|item| !item.is_layout() || all.iter().any(|b| &b.object == item))
+        .filter(|item| !item.is_layout() || measured.contains(item))
         .collect();
+    let picked_set: std::collections::HashSet<&ObjectRef> = items.iter().collect();
     let boxes: Vec<LayoutBox> = all
-        .into_iter()
-        .filter(|b| items.contains(&b.object))
+        .iter()
+        .filter(|b| picked_set.contains(&b.object))
+        .cloned()
         .collect();
     let bounds = session.bounds_of(&items, &boxes);
     Picked {
@@ -343,7 +556,15 @@ pub(super) fn interact(
         state.lasso = None;
         state.rubber = None;
         state.moving = None;
-        space_tool(ui, response, map, flow, runs, state, escape, clicked);
+        space_tool(
+            ui,
+            response,
+            map,
+            (session, flow, runs),
+            state,
+            escape,
+            clicked,
+        );
         return true;
     }
     state.space = None;
@@ -386,10 +607,40 @@ pub(super) fn interact(
             .map(|o| map.page(o));
         if let Some(origin) = origin {
             if let (Some(bounds), true) = (sel.bounds, inside_selection(origin)) {
+                let starts: Vec<LayoutBox> = sel.boxes.iter().take(MAX_LIVE).cloned().collect();
+                let places = starts
+                    .iter()
+                    .map(|b| (b.object.clone(), b.rect.min))
+                    .collect();
+                let strokes: HashSet<String> = sel
+                    .items
+                    .iter()
+                    .filter_map(|o| match o {
+                        ObjectRef::Stroke(id) => Some(id.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                let shapes: HashSet<String> = sel
+                    .items
+                    .iter()
+                    .filter_map(|o| match o {
+                        ObjectRef::Shape(id) => Some(id.clone()),
+                        _ => None,
+                    })
+                    .collect();
+                let ink = (strokes.len() + shapes.len() <= MAX_LIVE_INK).then(|| {
+                    Arc::new(InkSets {
+                        strokes: Arc::new(strokes),
+                        shapes: Arc::new(shapes),
+                    })
+                });
                 state.moving = Some(MoveDrag {
                     bounds,
                     start: origin,
                     delta: Vec2::ZERO,
+                    starts: Arc::new(sel.boxes.clone()),
+                    places: Arc::new(places),
+                    ink,
                 });
                 took = true;
             } else if tool == DrawTool::Lasso {
@@ -411,7 +662,14 @@ pub(super) fn interact(
             ctx.request_repaint();
             if let Some(moving) = state.moving.as_mut() {
                 let raw = Vec2::new(now.x - moving.start.x, now.y - moving.start.y);
-                let snap = SnapContext::new(ui, session, Some(flow), runs, map.zoom);
+                let snap = SnapContext::new(
+                    ui,
+                    session,
+                    Some(flow),
+                    runs,
+                    (map.zoom, view_box(ui, map)),
+                    Some(now),
+                );
                 moving.delta = snap.snap(ctx, moving.bounds, raw, &sel.items);
                 // Keep the selection on the page.
                 moving.delta = Vec2::new(
@@ -438,7 +696,8 @@ pub(super) fn interact(
                 let mut args = Map::new();
                 args.insert("dx".to_owned(), json!(tenth(d.x)));
                 args.insert("dy".to_owned(), json!(tenth(d.y)));
-                args.insert("boxes".to_owned(), boxes_json(&sel.boxes));
+                // Where they started: the layout has shown them moved since.
+                args.insert("boxes".to_owned(), boxes_json(&moving.starts));
                 clicked.push(command(ids::SELECT_MOVE, Value::Object(args)));
             }
             set_guides(ctx, Vec::new());
@@ -472,10 +731,20 @@ pub(super) fn interact(
     // A click: on ink it selects the stroke; elsewhere it ends the selection.
     if response.clicked_by(PointerButton::Primary) && !response.double_clicked() {
         if let Some(at) = response.interact_pointer_pos().map(|at| map.page(at)) {
+            let at = Vec2::new(at.x, at.y);
             let reach = INK_REACH / map.zoom.max(0.01);
+            let snap = SnapContext::new(
+                ui,
+                session,
+                Some(flow),
+                runs,
+                (map.zoom, view_box(ui, map)),
+                Some(at),
+            );
             let stroke = session
                 .current_ink()
                 .and_then(|layer| layer.topmost_at(Vec2::new(at.x, at.y), reach))
+                .filter(|id| !snap.blocked_by_above(&ObjectRef::Stroke((*id).to_owned())))
                 .map(str::to_owned);
             match stroke {
                 Some(id) => {
@@ -529,8 +798,7 @@ fn space_tool(
     ui: &egui::Ui,
     response: &egui::Response,
     map: PageToScreen,
-    flow: &Flow,
-    runs: &[ContainerRun],
+    (session, flow, runs): (&Session, &Flow, &[ContainerRun]),
     state: &mut SelectUi,
     escape: bool,
     clicked: &mut Vec<Clicked>,
@@ -549,10 +817,7 @@ fn space_tool(
             .input(|input| input.pointer.press_origin())
             .map(|o| map.page(o))
         {
-            state.space = Some(SpaceDrag {
-                start: origin,
-                now: origin,
-            });
+            state.space = Some(SpaceDrag::new(origin, layout_boxes(flow, runs)));
         }
     }
     let Some(drag) = state.space.as_mut() else {
@@ -562,6 +827,8 @@ fn space_tool(
         if let Some(now) = response.interact_pointer_pos().map(|at| map.page(at)) {
             drag.now = now;
         }
+        // What the drag moves, so the page shows it moving (the band and distance too).
+        drag.live = space_preview(session, drag);
         ctx.request_repaint();
     }
     if !response.drag_stopped_by(PointerButton::Primary) {
@@ -579,10 +846,79 @@ fn space_tool(
         );
         args.insert("at".to_owned(), json!(tenth(at)));
         args.insert("amount".to_owned(), json!(tenth(amount)));
-        args.insert("boxes".to_owned(), boxes_json(&layout_boxes(flow, runs)));
+        // Where they started: the layout has shown them moved since.
+        args.insert("boxes".to_owned(), boxes_json(&drag.starts));
         clicked.push(command(ids::SPACE_INSERT, Value::Object(args)));
     }
     clicked.push(command(ids::DRAW_TYPE, Value::Null));
+}
+
+/// What an Insert Space drag moves: the strokes, shapes, pictures, files, and containers wholly
+/// beyond the line, and how far (a pull is limited to the empty gap). `None` when nothing moves
+/// or the page holds more strokes and shapes than are drawn moving.
+fn space_preview(session: &Session, drag: &SpaceDrag) -> Option<SpaceLive> {
+    let (axis, at, amount) = drag.plan();
+    let strokes = session.current_ink().map_or(&[][..], |l| l.strokes());
+    let shapes = session.current_shapes().map_or(&[][..], |l| l.shapes());
+    if strokes.len() + shapes.len() > MAX_LIVE_INK {
+        return None;
+    }
+    let mut all: Vec<(ObjectRef, Aabb)> = Vec::new();
+    for stroke in strokes {
+        if let Some(b) = stroke.bounds() {
+            all.push((ObjectRef::Stroke(stroke.id.clone()), b));
+        }
+    }
+    for shape in shapes {
+        all.push((
+            ObjectRef::Shape(shape.id.clone()),
+            notecraft_canvas::shape::bounds(shape),
+        ));
+    }
+    all.extend(
+        drag.starts
+            .iter()
+            .filter(|b| b.object.is_layout())
+            .map(|b| (b.object.clone(), b.rect)),
+    );
+    let rects: Vec<Aabb> = all.iter().map(|(_, r)| *r).collect();
+    let plan = notecraft_canvas::space::plan(axis, at, amount, &rects);
+    if plan.amount == 0.0 {
+        return None;
+    }
+    let delta = match axis {
+        Axis::X => Vec2::new(plan.amount, 0.0),
+        Axis::Y => Vec2::new(0.0, plan.amount),
+    };
+    let mut places: HashMap<ObjectRef, Vec2> = HashMap::new();
+    let mut stroke_ids: HashSet<String> = HashSet::new();
+    let mut shape_ids: HashSet<String> = HashSet::new();
+    for ((object, rect), moves) in all.into_iter().zip(&plan.moves) {
+        if !*moves {
+            continue;
+        }
+        match object {
+            ObjectRef::Stroke(id) => {
+                stroke_ids.insert(id);
+            }
+            ObjectRef::Shape(id) => {
+                shape_ids.insert(id);
+            }
+            layout => {
+                if places.len() < MAX_LIVE {
+                    places.insert(layout, rect.min);
+                }
+            }
+        }
+    }
+    Some(SpaceLive {
+        delta,
+        places: Arc::new(places),
+        ink: Arc::new(InkSets {
+            strokes: Arc::new(stroke_ids),
+            shapes: Arc::new(shape_ids),
+        }),
+    })
 }
 
 fn with_alpha(color: Color32, alpha: u8) -> Color32 {
@@ -605,8 +941,12 @@ pub(super) fn paint(
     let painter = ui.painter();
     let accent = tokens.accent;
     if let Some(flow) = flow {
+        let live = state.live_move();
         let sel = picked(session, flow, runs);
-        if let Some(bounds) = sel.bounds {
+        // While a drag lasts the box is where the selection started plus the drag: the layout
+        // shows the pictures, files, and containers moved already.
+        let start_bounds = state.moving.as_ref().map(|m| m.bounds).or(sel.bounds);
+        if let Some(bounds) = start_bounds {
             let shift = state.moving.as_ref().map_or(Vec2::ZERO, |m| m.delta);
             let moved = Aabb::new(bounds.min + shift, bounds.max + shift);
             for (n, item) in sel.items.iter().enumerate() {
@@ -619,7 +959,12 @@ pub(super) fn paint(
                     session.object_bounds(item)
                 };
                 if let Some(own) = own {
-                    let shifted = Aabb::new(own.min + shift, own.max + shift);
+                    let by = if live.as_ref().is_some_and(|l| l.shows(item)) {
+                        Vec2::ZERO
+                    } else {
+                        shift
+                    };
+                    let shifted = Aabb::new(own.min + by, own.max + by);
                     painter.rect_stroke(
                         screen_rect(map, shifted),
                         1.0,
@@ -628,7 +973,7 @@ pub(super) fn paint(
                     );
                 }
             }
-            if state.moving.is_some() {
+            if state.moving.as_ref().is_some_and(|m| m.ink.is_none()) {
                 ghost(painter, map, session, &sel.items, shift, accent);
             }
             let rect = screen_rect(map, moved).expand(4.0);
@@ -681,7 +1026,7 @@ pub(super) fn paint(
             egui::StrokeKind::Inside,
         );
     }
-    if let Some(drag) = state.space {
+    if let Some(drag) = &state.space {
         paint_space(painter, map, drag, visible, tokens);
     }
     paint_guides(ui, map);
@@ -728,7 +1073,7 @@ fn ghost(
 fn paint_space(
     painter: &Painter,
     map: PageToScreen,
-    drag: SpaceDrag,
+    drag: &SpaceDrag,
     visible: Rect,
     tokens: &ThemeTokens,
 ) {
@@ -808,20 +1153,15 @@ mod tests {
 
     #[test]
     fn a_vertical_drag_pushes_down_and_a_horizontal_one_pushes_right() {
-        let down = SpaceDrag {
-            start: Vec2::new(100.0, 200.0),
-            now: Vec2::new(110.0, 260.0),
+        let drag = |start: Vec2, now: Vec2| SpaceDrag {
+            now,
+            ..SpaceDrag::new(start, Vec::new())
         };
+        let down = drag(Vec2::new(100.0, 200.0), Vec2::new(110.0, 260.0));
         assert_eq!(down.plan(), (Axis::Y, 200.0, 60.0));
-        let up = SpaceDrag {
-            start: Vec2::new(100.0, 200.0),
-            now: Vec2::new(90.0, 150.0),
-        };
+        let up = drag(Vec2::new(100.0, 200.0), Vec2::new(90.0, 150.0));
         assert_eq!(up.plan(), (Axis::Y, 200.0, -50.0));
-        let right = SpaceDrag {
-            start: Vec2::new(100.0, 200.0),
-            now: Vec2::new(180.0, 210.0),
-        };
+        let right = drag(Vec2::new(100.0, 200.0), Vec2::new(180.0, 210.0));
         assert_eq!(right.plan(), (Axis::X, 100.0, 80.0));
     }
 
