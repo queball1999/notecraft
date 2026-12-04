@@ -29,6 +29,7 @@ mod ruler_ui;
 mod select_ui;
 mod shape_ui;
 mod spell_ui;
+mod stroke_menu;
 mod tag_view;
 mod textures;
 mod title;
@@ -98,6 +99,8 @@ pub struct CanvasUi {
     edit: editing::EditUi,
     /// Spell checking results and the suggestion menu.
     spell: spell_ui::SpellUi,
+    /// The menu of an ink stroke (Replay from Here).
+    stroke_menu: stroke_menu::StrokeMenu,
     /// The stroke being drawn and the stroke mesh cache.
     ink: ink::InkUi,
     /// Touch gestures and palm rejection (PR 3.10).
@@ -147,6 +150,7 @@ impl Default for CanvasUi {
             parsed: None,
             edit: editing::EditUi::default(),
             spell: spell_ui::SpellUi::default(),
+            stroke_menu: stroke_menu::StrokeMenu::default(),
             ink: ink::InkUi::default(),
             touch: touch_ui::TouchUi::default(),
             pictures: pictures::PictureCache::default(),

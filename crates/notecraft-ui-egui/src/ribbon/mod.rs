@@ -98,6 +98,8 @@ pub struct Look<'a> {
     pub can_forward: bool,
     /// The command ids on the Quick Access Toolbar, in order.
     pub quick_access: &'a [String],
+    /// The Quick Access Toolbar is shown below the ribbon instead of above it.
+    pub quick_access_below: bool,
     /// The page shown is a `.notecraft` page that can be converted to markdown; the File Info
     /// page then offers the Convert to Markdown button.
     pub can_convert: bool,
@@ -383,12 +385,30 @@ impl Ribbon {
             None => {}
         }
 
+        // The toolbar strip sits above the tabs, or below the body (below the tabs when the
+        // ribbon is collapsed to its tabs); the ribbon takes the same height either way.
         let full = ui.max_rect();
-        let qat_strip = Rect::from_min_size(full.min, egui::vec2(full.width(), qat::HEIGHT));
-        let strip = Rect::from_min_size(
-            egui::pos2(full.min.x, qat_strip.max.y),
-            egui::vec2(full.width(), TAB_STRIP_HEIGHT),
-        );
+        let strip_size = |height: f32| egui::vec2(full.width(), height);
+        let (qat_strip, strip) = if look.quick_access_below {
+            let strip = Rect::from_min_size(full.min, strip_size(TAB_STRIP_HEIGHT));
+            let qat_top = if collapsed {
+                strip.max.y
+            } else {
+                full.max.y - qat::HEIGHT
+            };
+            let qat_strip =
+                Rect::from_min_size(egui::pos2(full.min.x, qat_top), strip_size(qat::HEIGHT));
+            (qat_strip, strip)
+        } else {
+            let qat_strip = Rect::from_min_size(full.min, strip_size(qat::HEIGHT));
+            let strip = Rect::from_min_size(
+                egui::pos2(full.min.x, qat_strip.max.y),
+                strip_size(TAB_STRIP_HEIGHT),
+            );
+            (qat_strip, strip)
+        };
+        // The bottom of what shows when only the tabs do.
+        let chrome = strip.union(qat_strip);
         let selected = (!collapsed || self.peek).then_some(self.selected);
         let tab_tips = self.keytips.mode == Mode::Tabs;
         if let Some(event) = tab::show_strip(ui, strip, selected, tab_tips, look) {
@@ -414,12 +434,20 @@ impl Ribbon {
             press,
         };
         if !collapsed {
-            let body = Rect::from_min_max(egui::pos2(full.min.x, strip.max.y), full.max);
+            let bottom = if look.quick_access_below {
+                qat_strip.min.y
+            } else {
+                full.max.y
+            };
+            let body = Rect::from_min_max(
+                egui::pos2(full.min.x, strip.max.y),
+                egui::pos2(full.max.x, bottom),
+            );
             self.body(ui, body, look, &keys, &mut out);
         } else if self.peek {
             let area = egui::Area::new(Id::new("ribbon_peek"))
                 .order(Order::Foreground)
-                .fixed_pos(strip.left_bottom())
+                .fixed_pos(chrome.left_bottom())
                 .show(&ctx, |ui| {
                     let body = Rect::from_min_size(
                         ui.max_rect().min,
@@ -428,7 +456,7 @@ impl Ribbon {
                     self.body(ui, body, look, &keys, &mut out);
                     ui.allocate_rect(body, Sense::hover());
                 });
-            let inside = area.response.rect.union(strip);
+            let inside = area.response.rect.union(chrome);
             let clicked_outside = ctx.input(|input| {
                 input.pointer.any_pressed()
                     && input
@@ -442,7 +470,7 @@ impl Ribbon {
             }
         }
         ui.advance_cursor_after_rect(if collapsed {
-            Rect::from_min_max(full.min, strip.max)
+            Rect::from_min_max(full.min, chrome.max)
         } else {
             full
         });

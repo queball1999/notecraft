@@ -44,10 +44,13 @@ pub enum AttachError {
 impl fmt::Display for AttachError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::NotAFile => f.write_str("the file does not exist or is not a file"),
-            Self::TooLarge => f.write_str("the file is too large"),
-            Self::NoFreeName => f.write_str("no free name in the attachments folder"),
-            Self::Io(err) => write!(f, "the file could not be copied: {err}"),
+            Self::NotAFile => f.write_str(&notecraft_i18n::t("attach-not-a-file")),
+            Self::TooLarge => f.write_str(&notecraft_i18n::t("attach-too-large")),
+            Self::NoFreeName => f.write_str(&notecraft_i18n::t("attach-no-free-name")),
+            Self::Io(err) => f.write_str(&notecraft_i18n::t_args(
+                "attach-io",
+                &[("error", err.to_string().into())],
+            )),
         }
     }
 }

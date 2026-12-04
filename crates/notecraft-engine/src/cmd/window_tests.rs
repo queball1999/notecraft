@@ -265,6 +265,95 @@ fn qat_commands_add_remove_and_reset() {
 }
 
 #[test]
+fn qat_move_reorders_and_refuses_what_is_not_there() {
+    let mut session = Session::new();
+    assert_eq!(
+        run(
+            &mut session,
+            "qat.move",
+            json!({ "command": "nav.back", "to": 0 })
+        )["moved"],
+        true
+    );
+    assert_eq!(
+        session.quick_access().commands(),
+        ["nav.back", "edit.undo", "edit.redo"]
+    );
+    assert_eq!(
+        run(
+            &mut session,
+            "qat.move",
+            json!({ "command": "nav.back", "to": 0 })
+        )["moved"],
+        false
+    );
+    run(
+        &mut session,
+        "qat.move",
+        json!({ "command": "nav.back", "to": 99 }),
+    );
+    assert_eq!(session.quick_access().commands(), DEFAULTS);
+    assert!(try_run(
+        &mut session,
+        "qat.move",
+        json!({ "command": "page.new", "to": 0 })
+    )
+    .is_err());
+    assert!(try_run(
+        &mut session,
+        "qat.move",
+        json!({ "command": "nav.back", "to": -1 })
+    )
+    .is_err());
+    assert!(try_run(&mut session, "qat.move", json!({ "command": "nav.back" })).is_err());
+}
+
+#[test]
+fn qat_position_puts_the_toolbar_above_or_below_and_reset_keeps_it() {
+    let mut session = Session::new();
+    assert!(!session.quick_access().below());
+    assert_eq!(
+        run(&mut session, "qat.position", json!({ "position": "below" }))["changed"],
+        true
+    );
+    assert!(session.quick_access().below());
+    assert_eq!(
+        run(&mut session, "qat.position", json!({ "position": "below" }))["changed"],
+        false
+    );
+    run(&mut session, "qat.add", json!({ "command": "page.new" }));
+    run(&mut session, "qat.reset", json!({}));
+    assert!(session.quick_access().below());
+    // Restoring the list from the settings keeps the position already read.
+    session.set_quick_access(Some(vec!["page.new".into()]));
+    assert!(session.quick_access().below());
+    assert!(try_run(&mut session, "qat.position", json!({ "position": "left" })).is_err());
+    assert!(try_run(&mut session, "qat.position", json!({})).is_err());
+    run(&mut session, "qat.position", json!({ "position": "above" }));
+    assert!(!session.quick_access().below());
+}
+
+#[test]
+fn a_control_can_stand_on_the_toolbar() {
+    let mut session = Session::new();
+    assert_eq!(
+        run(
+            &mut session,
+            "qat.add",
+            json!({ "command": "control:font_size" })
+        )["added"],
+        true
+    );
+    assert!(session.quick_access().contains("control:font_size"));
+    assert!(try_run(
+        &mut session,
+        "qat.add",
+        json!({ "command": "control:no_such" })
+    )
+    .is_err());
+}
+
+#[test]
 fn the_toolbar_is_capped() {
     let mut session = Session::new();
     let all: Vec<&str> = crate::cmd::ids::ALL.iter().map(|id| id.as_str()).collect();

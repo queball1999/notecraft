@@ -2,7 +2,7 @@
 //! page from one, Save current page as a template, and the default template of the section
 //! shown. It reads the session and returns commands.
 
-use crate::i18n::{tr, tr_args};
+use crate::i18n::{template_category, template_name, tr, tr_args};
 use egui::{RichText, Ui};
 use notecraft_engine::cmd::ids;
 use notecraft_engine::templates::CATEGORIES;
@@ -100,13 +100,18 @@ pub(crate) fn show(
                 if items.is_empty() {
                     continue;
                 }
-                egui::CollapsingHeader::new(RichText::new(category).strong().color(t.sidebar_text))
-                    .id_salt(("template_category", category))
-                    .default_open(true)
-                    .show(ui, |ui| {
-                        for template in items {
-                            ui.horizontal(|ui| {
-                                let thumb = state
+                egui::CollapsingHeader::new(
+                    RichText::new(template_category(category))
+                        .strong()
+                        .color(t.sidebar_text),
+                )
+                .id_salt(("template_category", category))
+                .default_open(true)
+                .show(ui, |ui| {
+                    for template in items {
+                        ui.horizontal(|ui| {
+                            let thumb =
+                                state
                                     .previews
                                     .entry(template.id.clone())
                                     .or_insert_with(|| Thumb {
@@ -115,73 +120,72 @@ pub(crate) fn show(
                                             .map(std::sync::Arc::new),
                                         ui: crate::canvas::preview::PreviewUi::default(),
                                     });
-                                if let Some(view) = thumb.view.clone() {
-                                    let drawn = thumb.ui.show_thumbnail(
-                                        ui,
-                                        &template.id,
-                                        &view,
-                                        THUMB,
-                                        t,
-                                        session,
-                                    );
-                                    drawn.widget_info(|| {
-                                        egui::WidgetInfo::labeled(
-                                            egui::WidgetType::Other,
-                                            true,
-                                            tr_args(
-                                                "templates-preview-of",
-                                                &[("name", template.name.as_str().into())],
-                                            ),
-                                        )
-                                    });
-                                }
-                                ui.vertical(|ui| {
-                                    let is_default =
-                                        default.as_deref() == Some(template.id.as_str());
-                                    let label = if is_default {
+                            if let Some(view) = thumb.view.clone() {
+                                let drawn = thumb.ui.show_thumbnail(
+                                    ui,
+                                    &template.id,
+                                    &view,
+                                    THUMB,
+                                    t,
+                                    session,
+                                );
+                                drawn.widget_info(|| {
+                                    egui::WidgetInfo::labeled(
+                                        egui::WidgetType::Other,
+                                        true,
                                         tr_args(
-                                            "templates-default-suffix",
-                                            &[("name", template.name.as_str().into())],
-                                        )
-                                    } else {
-                                        template.name.clone()
-                                    };
-                                    let button = named(
-                                        ui.button(label).on_hover_text(tr(
-                                            "templates-add-a-page-from-this-template",
+                                            "templates-preview-of",
+                                            &[("name", template_name(template).into())],
+                                        ),
+                                    )
+                                });
+                            }
+                            ui.vertical(|ui| {
+                                let is_default = default.as_deref() == Some(template.id.as_str());
+                                let label = if is_default {
+                                    tr_args(
+                                        "templates-default-suffix",
+                                        &[("name", template_name(template).into())],
+                                    )
+                                } else {
+                                    template_name(template)
+                                };
+                                let button = named(
+                                    ui.button(label).on_hover_text(tr(
+                                        "templates-add-a-page-from-this-template",
+                                    )),
+                                    tr_args(
+                                        "templates-use-name",
+                                        &[("name", template_name(template).into())],
+                                    ),
+                                );
+                                if button.clicked() {
+                                    out.push(command(
+                                        ids::INSERT_PAGE_TEMPLATE,
+                                        &[("template", &template.id)],
+                                    ));
+                                }
+                                if template.user {
+                                    let delete = named(
+                                        ui.small_button(tr("dialog-delete")).on_hover_text(tr(
+                                            "templates-delete-this-template-for-good",
                                         )),
                                         tr_args(
-                                            "templates-use-name",
-                                            &[("name", template.name.as_str().into())],
+                                            "templates-delete-name",
+                                            &[("name", template_name(template).into())],
                                         ),
                                     );
-                                    if button.clicked() {
+                                    if delete.clicked() {
                                         out.push(command(
-                                            ids::INSERT_PAGE_TEMPLATE,
+                                            ids::INSERT_PAGE_TEMPLATE_DELETE,
                                             &[("template", &template.id)],
                                         ));
                                     }
-                                    if template.user {
-                                        let delete = named(
-                                            ui.small_button(tr("dialog-delete")).on_hover_text(tr(
-                                                "templates-delete-this-template-for-good",
-                                            )),
-                                            tr_args(
-                                                "templates-delete-name",
-                                                &[("name", template.name.as_str().into())],
-                                            ),
-                                        );
-                                        if delete.clicked() {
-                                            out.push(command(
-                                                ids::INSERT_PAGE_TEMPLATE_DELETE,
-                                                &[("template", &template.id)],
-                                            ));
-                                        }
-                                    }
-                                });
+                                }
                             });
-                        }
-                    });
+                        });
+                    }
+                });
             }
             ui.separator();
             ui.label(
@@ -242,7 +246,7 @@ pub(crate) fn show(
             let current = default
                 .as_deref()
                 .and_then(|id| all.iter().find(|t| t.id == id))
-                .map_or_else(|| tr("dialog-none"), |t| t.name.clone());
+                .map_or_else(|| tr("dialog-none"), template_name);
             egui::ComboBox::from_id_salt("template_default")
                 .selected_text(current)
                 .width(ui.available_width().max(120.0))
@@ -258,7 +262,10 @@ pub(crate) fn show(
                     }
                     for template in &all {
                         let chosen = default.as_deref() == Some(template.id.as_str());
-                        if ui.selectable_label(chosen, &template.name).clicked() {
+                        if ui
+                            .selectable_label(chosen, template_name(template))
+                            .clicked()
+                        {
                             out.push(command(
                                 ids::INSERT_PAGE_TEMPLATE_DEFAULT,
                                 &[("section", &section), ("template", &template.id)],

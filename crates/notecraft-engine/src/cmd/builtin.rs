@@ -965,6 +965,23 @@ const QAT_COMMAND_ARGS: &[ArgSpec] = &[ArgSpec::required(
     ArgKind::String,
     "The id of the command.",
 )];
+const QAT_MOVE_ARGS: &[ArgSpec] = &[
+    ArgSpec::required(
+        "command",
+        ArgKind::String,
+        "The id of the command or control on the toolbar.",
+    ),
+    ArgSpec::required(
+        "to",
+        ArgKind::Integer,
+        "The new place, from 0; past the end means last.",
+    ),
+];
+const QAT_POSITION_ARGS: &[ArgSpec] = &[ArgSpec::required(
+    "position",
+    ArgKind::String,
+    "above or below the ribbon.",
+)];
 const LINKS_UPDATE_ON_RENAME_ARGS: &[ArgSpec] = &[ArgSpec::optional(
     "enabled",
     ArgKind::Bool,
@@ -2834,6 +2851,20 @@ pub(super) static SPECS: &[CommandSpec] = &[
     )
     .ready(),
     CommandSpec::new(
+        ids::QAT_MOVE,
+        "Move on Quick Access Toolbar",
+        "Move a command of the Quick Access Toolbar to another place.",
+    )
+    .args(QAT_MOVE_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::QAT_POSITION,
+        "Quick Access Toolbar Position",
+        "Show the Quick Access Toolbar above or below the ribbon.",
+    )
+    .args(QAT_POSITION_ARGS)
+    .ready(),
+    CommandSpec::new(
         ids::LINK_PICKER_OPEN,
         "Link to Page",
         "Open the list of pages to link to, as typing double brackets does.",
@@ -3108,6 +3139,8 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (ids::QAT_ADD, window::qat_add),
     (ids::QAT_REMOVE, window::qat_remove),
     (ids::QAT_RESET, window::qat_reset),
+    (ids::QAT_MOVE, window::qat_move),
+    (ids::QAT_POSITION, window::qat_position),
     (ids::LINK_PICKER_OPEN, links::picker_open),
     (ids::LINK_PICKER_CHOOSE, links::picker_choose),
     (ids::LINK_PICKER_MOVE, links::picker_move),

@@ -193,9 +193,24 @@ pub struct QuickAccessPrefs {
         skip_serializing_if = "Option::is_none"
     )]
     pub commands: Option<Vec<String>>,
+    /// `below_ribbon = true`: the toolbar is shown below the ribbon. Off (above) by default; a
+    /// value of the wrong type is read as off.
+    #[serde(deserialize_with = "lenient_false", skip_serializing_if = "is_false")]
+    pub below_ribbon: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 impl QuickAccessPrefs {
+    /// Record where the toolbar is shown; leaves the setting alone when nothing changed.
+    pub fn observe_below(&mut self, below: bool) {
+        if self.below_ribbon != below {
+            self.below_ribbon = below;
+        }
+    }
+
     /// The saved list for the session's toolbar; `None` when it is the default one.
     pub fn observe(&mut self, commands: &[String]) {
         let default = notecraft_engine::quick_access::DEFAULTS;
@@ -927,6 +942,38 @@ mod tests {
             mixed.quick_access.commands,
             Some(vec!["page.new".to_owned(), "edit.redo".to_owned()])
         );
+        // Control items (a box or color picker) are plain ids in the list and survive.
+        let controls = vec!["control:font_size".to_owned(), "edit.undo".to_owned()];
+        prefs.quick_access.observe(&controls);
+        let back: Prefs = toml::from_str(&toml::to_string(&prefs).unwrap()).unwrap();
+        assert_eq!(
+            back.quick_access.commands.as_deref(),
+            Some(controls.as_slice())
+        );
+    }
+
+    #[test]
+    fn the_toolbar_position_round_trips_and_a_bad_value_reads_as_above() {
+        let mut prefs = Prefs::default();
+        assert!(!prefs.quick_access.below_ribbon);
+        assert!(!toml::to_string(&prefs).unwrap().contains("below_ribbon"));
+        prefs.quick_access.observe_below(true);
+        let back: Prefs = toml::from_str(&toml::to_string(&prefs).unwrap()).unwrap();
+        assert!(back.quick_access.below_ribbon);
+        prefs.quick_access.observe_below(false);
+        let back: Prefs = toml::from_str(&toml::to_string(&prefs).unwrap()).unwrap();
+        assert!(!back.quick_access.below_ribbon);
+        for text in [
+            "[quick_access]\nbelow_ribbon = 3\n",
+            "[quick_access]\nbelow_ribbon = \"yes\"\n",
+            "[quick_access]\n",
+        ] {
+            let bad: Prefs = toml::from_str(text).unwrap();
+            assert!(!bad.quick_access.below_ribbon, "{text}");
+        }
+        let on: Prefs = toml::from_str("[quick_access]\nbelow_ribbon = true\n").unwrap();
+        assert!(on.quick_access.below_ribbon);
+        assert_eq!(on.quick_access.commands, None);
     }
 
     #[test]

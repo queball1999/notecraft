@@ -38,12 +38,12 @@ pub enum PictureError {
 
 impl fmt::Display for PictureError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Missing => "the file is missing",
-            Self::TooLarge => "the picture is too large",
-            Self::Unsupported => "not a PNG, JPEG, WebP, or SVG picture",
-            Self::Damaged => "the picture is damaged",
-        })
+        f.write_str(&notecraft_i18n::t(match self {
+            Self::Missing => "canvas-picture-missing",
+            Self::TooLarge => "canvas-picture-too-large",
+            Self::Unsupported => "canvas-picture-unsupported",
+            Self::Damaged => "canvas-picture-damaged",
+        }))
     }
 }
 
@@ -208,6 +208,24 @@ mod tests {
             Err(PictureError::TooLarge)
         );
         assert!(decode_with(&png, 64, 64 * 64).is_ok());
+    }
+
+    #[test]
+    fn error_text_comes_from_the_string_table() {
+        use notecraft_i18n::{with_locale, Locale};
+        for (err, english) in [
+            (PictureError::Missing, "the file is missing"),
+            (PictureError::TooLarge, "the picture is too large"),
+            (
+                PictureError::Unsupported,
+                "not a PNG, JPEG, WebP, or SVG picture",
+            ),
+            (PictureError::Damaged, "the picture is damaged"),
+        ] {
+            assert_eq!(err.to_string(), english);
+            let pseudo = with_locale(Locale::Pseudo, || err.to_string());
+            assert_ne!(pseudo, english, "{english} is not in the table");
+        }
     }
 
     #[test]

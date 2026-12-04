@@ -5,7 +5,7 @@
 //! The build details are gathered by the app (layer 7) and passed in as an [`AppInfo`], so
 //! this crate stays testable with fake values.
 
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_args};
 use egui::{CollapsingHeader, Frame, Grid, Margin, RichText, ScrollArea, Stroke, Ui};
 use notecraft_engine::cmd::{ids, Value};
 
@@ -95,26 +95,29 @@ impl Default for AppInfo {
     }
 }
 
-fn or_unknown(text: &str) -> &str {
+fn or_unknown(text: &str) -> String {
     if text.trim().is_empty() {
-        "unknown"
+        tr("about-unknown")
     } else {
-        text.trim()
+        text.trim().to_owned()
     }
 }
 
 impl AppInfo {
     /// The plain-text block the Copy button puts on the clipboard, for bug reports.
     pub fn plain_text(&self) -> String {
-        format!(
-            "NoteCraft {}\nCommit: {}\nBuilt: {}\nProfile: {}\nTarget: {}\nOS: {}\n",
-            or_unknown(&self.version),
-            or_unknown(&self.commit),
-            or_unknown(&self.build_date),
-            or_unknown(&self.profile),
-            or_unknown(&self.target),
-            or_unknown(&self.os),
-        )
+        let line = |id: &str, value: &str| {
+            let mut text = tr_args(id, &[("value", or_unknown(value).into())]);
+            text.push('\n');
+            text
+        };
+        let mut text = line("about-diagnostics-title", &self.version);
+        text.push_str(&line("about-diagnostics-commit", &self.commit));
+        text.push_str(&line("about-diagnostics-built", &self.build_date));
+        text.push_str(&line("about-diagnostics-profile", &self.profile));
+        text.push_str(&line("about-diagnostics-target", &self.target));
+        text.push_str(&line("about-diagnostics-os", &self.os));
+        text
     }
 }
 
@@ -178,12 +181,22 @@ pub(crate) fn show(ui: &mut Ui, t: &ThemeTokens, info: &AppInfo, out: &mut Vec<C
                 .num_columns(2)
                 .spacing([24.0, 6.0])
                 .show(ui, |ui| {
-                    row(ui, &tr("about-version"), or_unknown(&info.version), t);
-                    row(ui, &tr("about-commit"), or_unknown(&info.commit), t);
-                    row(ui, &tr("about-build-date"), or_unknown(&info.build_date), t);
-                    row(ui, &tr("about-build-profile"), or_unknown(&info.profile), t);
-                    row(ui, &tr("about-target"), or_unknown(&info.target), t);
-                    row(ui, &tr("about-system"), or_unknown(&info.os), t);
+                    row(ui, &tr("about-version"), &or_unknown(&info.version), t);
+                    row(ui, &tr("about-commit"), &or_unknown(&info.commit), t);
+                    row(
+                        ui,
+                        &tr("about-build-date"),
+                        &or_unknown(&info.build_date),
+                        t,
+                    );
+                    row(
+                        ui,
+                        &tr("about-build-profile"),
+                        &or_unknown(&info.profile),
+                        t,
+                    );
+                    row(ui, &tr("about-target"), &or_unknown(&info.target), t);
+                    row(ui, &tr("about-system"), &or_unknown(&info.os), t);
                     row(ui, &tr("about-app-id"), APP_ID, t);
                     row(ui, &tr("about-copyright"), COPYRIGHT, t);
                 });
@@ -389,6 +402,26 @@ mod tests {
                 .query_all_by_label_contains("Permission is hereby granted")
                 .count()
                 > 0
+        );
+    }
+
+    #[test]
+    fn the_copied_details_are_labeled_from_the_string_table() {
+        let text = fake().plain_text();
+        assert_eq!(
+            text,
+            "NoteCraft 1.2.3\nCommit: abc123def456\nBuilt: 2026-10-15\nProfile: release\nTarget: x86_64-pc-windows-msvc\nOS: windows x86_64\n"
+        );
+        let pseudo = notecraft_i18n::with_locale(notecraft_i18n::Locale::Pseudo, || {
+            AppInfo {
+                commit: String::new(),
+                ..fake()
+            }
+            .plain_text()
+        });
+        assert!(
+            !pseudo.contains("Commit:") && !pseudo.contains("unknown"),
+            "{pseudo}"
         );
     }
 

@@ -14,6 +14,7 @@ const DYNAMIC_PREFIXES: &[&str] = &[
     "search-sort-",
     "tags-summary-group-",
     "trash-kind-",
+    "template-",
 ];
 
 /// Calls whose first argument is a message id.

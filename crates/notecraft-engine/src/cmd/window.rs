@@ -137,3 +137,48 @@ pub(super) fn qat_reset(
         value: json!({ "changed": changed }),
     })
 }
+
+/// `qat.move { command, to }`: move an item of the toolbar to place `to` (0 is first; a place
+/// past the end means last). Returns `{ moved }`.
+pub(super) fn qat_move(
+    session: &mut Session,
+    args: &Map<String, Value>,
+) -> Result<CommandOutput, CommandError> {
+    let id = ids::QAT_MOVE;
+    let command = command_arg(id, args)?;
+    let to = args
+        .get("to")
+        .and_then(Value::as_u64)
+        .ok_or_else(|| invalid(id, "to must be a place from 0"))?;
+    let to = usize::try_from(to).unwrap_or(usize::MAX);
+    let Some(moved) = session.quick_access_mut().move_to(command, to) else {
+        return Err(invalid(id, "that command is not on the toolbar"));
+    };
+    if moved {
+        session.mark_changed();
+    }
+    Ok(CommandOutput {
+        value: json!({ "moved": moved }),
+    })
+}
+
+/// `qat.position { position }`: show the toolbar `above` or `below` the ribbon. Returns
+/// `{ changed }`.
+pub(super) fn qat_position(
+    session: &mut Session,
+    args: &Map<String, Value>,
+) -> Result<CommandOutput, CommandError> {
+    let id = ids::QAT_POSITION;
+    let below = match args.get("position").and_then(Value::as_str).map(str::trim) {
+        Some("above") => false,
+        Some("below") => true,
+        _ => return Err(invalid(id, "position must be above or below")),
+    };
+    let changed = session.quick_access_mut().set_below(below);
+    if changed {
+        session.mark_changed();
+    }
+    Ok(CommandOutput {
+        value: json!({ "changed": changed }),
+    })
+}

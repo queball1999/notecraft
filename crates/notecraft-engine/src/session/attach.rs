@@ -86,7 +86,7 @@ fn fail(text: &str) -> InsertError {
 impl From<AttachError> for InsertError {
     fn from(err: AttachError) -> Self {
         Self(match err {
-            AttachError::NotAFile => "that file could not be found.".to_owned(),
+            AttachError::NotAFile => notecraft_i18n::t("attach-not-found"),
             other => format!("{other}."),
         })
     }

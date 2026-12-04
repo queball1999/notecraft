@@ -3361,6 +3361,7 @@ dependencies = [
  "criterion",
  "image",
  "notecraft-core",
+ "notecraft-i18n",
  "notecraft-markdown",
  "notecraft-model",
  "resvg",

@@ -620,6 +620,10 @@ cmd-qat-remove-label = Remove from Quick Access Toolbar
 cmd-qat-remove-desc = Take a command off the Quick Access Toolbar.
 cmd-qat-reset-label = Reset Quick Access Toolbar
 cmd-qat-reset-desc = Put the Quick Access Toolbar back to Undo, Redo, and Back.
+cmd-qat-move-label = Move on Quick Access Toolbar
+cmd-qat-move-desc = Move a command of the Quick Access Toolbar to another place.
+cmd-qat-position-label = Quick Access Toolbar Position
+cmd-qat-position-desc = Show the Quick Access Toolbar above or below the ribbon.
 cmd-replay-advance-label = Advance Replay
 cmd-replay-advance-desc = Let time pass in the ink replay.
 cmd-replay-close-label = Close Replay
@@ -884,6 +888,15 @@ ribbon-show-always = Always show Ribbon
 ribbon-qat-remove = Remove from Quick Access Toolbar
 ribbon-qat-add = Add to Quick Access Toolbar
 ribbon-qat-reset = Reset to Default
+ribbon-qat-show-below = Show Quick Access Toolbar Below the Ribbon
+ribbon-qat-show-above = Show Quick Access Toolbar Above the Ribbon
+ribbon-qat-order = Order
+ribbon-qat-move-up = Move Up
+ribbon-qat-move-down = Move Down
+ribbon-qat-move-up-item = Move Up: { $name }
+ribbon-qat-move-down-item = Move Down: { $name }
+ribbon-qat-remove-item = Remove: { $name }
+ribbon-qat-pen-color = Pen Color
 ribbon-gallery-more = More { $name }
 ribbon-picker-hue = Hue
 ribbon-picker-transparency = Transparency
@@ -1112,6 +1125,31 @@ tags-summary-notes-count = { $count ->
     [one] { $count } note
    *[other] { $count } notes
 }
+
+## Built-in templates: names and categories (shown in the Page Templates pane)
+template-blank-name = Blank
+template-blank-lined-name = Lined Page
+template-blank-grid-name = Grid Page
+template-blank-cream-name = Cream Lined Page
+template-blank-blue-name = Blue Grid Page
+template-lecture-name = Simple Lecture Notes
+template-lecture-detailed-name = Detailed Lecture Notes
+template-meeting-name = Simple Meeting Notes
+template-meeting-detailed-name = Detailed Meeting Notes
+template-project-name = Project Overview
+template-decor-journal-name = Garden Journal
+template-decor-night-name = Night Sky
+template-decor-header-name = Accent Header
+template-todo-name = To Do List
+template-todo-prioritized-name = Prioritized To Do List
+template-weekly-name = Weekly Planner
+template-category-blank = Blank
+template-category-academic = Academic
+template-category-business = Business
+template-category-decorative = Decorative
+template-category-planners = Planners
+template-category-my-templates = My Templates
+
 templates-default-suffix = { $name } (default)
 templates-use-name = Use template { $name }
 templates-preview-of = Preview of { $name }
@@ -1157,6 +1195,7 @@ canvas-no-pages-match = No pages match.
 canvas-opens-the-linked-notecraft-page = Opens the linked NoteCraft page
 canvas-more-than-one-page-matches-opens = More than one page matches. Opens the closest:
 canvas-ignore-all = Ignore All
+canvas-replay-from-here = Replay from Here
 canvas-add-to-dictionary = Add to Dictionary
 
 ## About page
@@ -1186,6 +1225,13 @@ about-links = Links
 about-source-code = Source code
 about-report-an-issue = Report an issue
 about-releases = Releases
+about-unknown = unknown
+about-diagnostics-title = NoteCraft { $value }
+about-diagnostics-commit = Commit: { $value }
+about-diagnostics-built = Built: { $value }
+about-diagnostics-profile = Profile: { $value }
+about-diagnostics-target = Target: { $value }
+about-diagnostics-os = OS: { $value }
 
 ## Question bars
 bar-recovery = { $count ->
@@ -1347,6 +1393,11 @@ picker-title-export-zip = Export Notebook as Zip
 picker-title-file-printout = Insert File Printout
 picker-title-insert-picture = Insert Picture
 picker-title-attach-file = Attach File
+attach-not-a-file = the file does not exist or is not a file
+attach-too-large = the file is too large
+attach-no-free-name = no free name in the attachments folder
+attach-io = the file could not be copied: { $error }
+attach-not-found = that file could not be found.
 picker-title-print-pdf = Print to PDF File
 
 ## Print dialog
@@ -1393,6 +1444,9 @@ canvas-attachment-open = Open { $name }
 canvas-pictures-too-many = too many pictures on this page
 canvas-picture-not-found = not a picture file in this notebook
 canvas-picture-missing = the file is missing
+canvas-picture-too-large = the picture is too large
+canvas-picture-unsupported = not a PNG, JPEG, WebP, or SVG picture
+canvas-picture-damaged = the picture is damaged
 canvas-no-spelling-suggestions = (No spelling suggestions)
 history-size-bytes = { $bytes } bytes
 history-size-kb = { $size } KB
