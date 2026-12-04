@@ -252,11 +252,11 @@ Hours are summed bottom-up from every PR in [build_plan/](build_plan/README.md);
 | 0 | UI shell | 284-474 | 9-16 weeks | internal 0.0.1 |
 | 1 | Core engine | 456-776 | 15-26 weeks | v0.0.2 alpha |
 | 2 | Page links, search, note tags | 134-230 | 4-8 weeks | v0.0.3 |
-| 3 | Polish and parity | 664-1,126 | 22-38 weeks | v0.0.4 beta |
+| 3 | Polish and parity | 984-1,686 | 33-56 weeks | v0.0.4 beta |
 | Hardening | Beta hardening | 80-160 | 3-6 weeks | v0.0.5 |
 | 4 | Remaining parity | 508-952 | 17-32 weeks | full OneNote parity, v0.1.0 (plan complete) |
-| Total to hardening (v0.0.5) | | 1,673-2,864 | 56-95 weeks | |
-| Total to full parity (v0.1.0) | | 2,181-3,816 | 73-127 weeks | |
+| Total to hardening (v0.0.5) | | 1,993-3,424 | 66-114 weeks | |
+| Total to full parity (v0.1.0) | | 2,501-4,376 | 83-146 weeks | |
 
 ### Phase -1: scaffolding and CI/CD
 
