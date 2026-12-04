@@ -259,3 +259,49 @@ fn unknown_file_type_guid_is_an_error_with_offset_zero() {
     let e = read_section(&bytes, &NoFiles, &opts()).unwrap_err();
     assert_eq!(e.offset, 0);
 }
+
+/// A page with `depth` nested outline elements: the walk stops at the depth cap, reports it,
+/// and does not overflow the stack of a test thread (2 MiB).
+#[test]
+fn deep_nesting_stops_at_the_depth_cap() {
+    use notecraft_onenote::pid::{jcid, prop};
+    let depth = 600usize;
+    let page = page_space(
+        0x30,
+        "Deep",
+        1,
+        false,
+        &|_ids, objs| {
+            let id = |i: usize| {
+                notecraft_onenote::ExGuid::new(guid(0x80 + (i / 200) as u8), (i % 200) as u32 + 1)
+            };
+            // Element i holds element i + 1 as its only child; the last has none.
+            for i in 0..depth {
+                let mut props = vec![(prop::OUTLINE_ELEMENT_CHILD_LEVEL, V::U8(1))];
+                if i + 1 < depth {
+                    props.push((prop::ELEMENT_CHILD_NODES, V::Oids(vec![id(i + 1)])));
+                }
+                objs.push(Obj::prop(id(i), jcid::OUTLINE_ELEMENT_NODE, props));
+            }
+            vec![id(0)]
+        },
+        Vec::new(),
+    );
+    let spec = section_spec("D", vec![(0x30, 1, page)], 1);
+    let r = read_section(&build_store(&spec), &NoFiles, &opts()).unwrap();
+    assert!(r.value.pages[0]
+        .warnings
+        .iter()
+        .any(|w| w.kind == notecraft_onenote::WarnKind::LimitReached));
+}
+
+/// Results can move to a background task (docs/onenote-import.md section 6).
+#[test]
+fn results_are_send_and_sync() {
+    fn assert_ok<T: Send + Sync>() {}
+    assert_ok::<notecraft_onenote::Section>();
+    assert_ok::<notecraft_onenote::Notebook>();
+    assert_ok::<notecraft_onenote::Toc>();
+    assert_ok::<ReadError>();
+    assert_ok::<notecraft_onenote::Read<notecraft_onenote::Section>>();
+}
