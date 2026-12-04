@@ -224,6 +224,11 @@ pub(crate) struct InkUi {
     /// The stroke being drawn, tessellated in finished chunks so a frame only works on the
     /// newest points.
     preview: PreviewCache,
+    /// While set, the multiply highlighter pass and the pen pass draw only these strokes (one
+    /// run of the page's paint order, docs/markdown.md section 3.4).
+    only: Option<std::sync::Arc<std::collections::HashSet<String>>>,
+    /// The pass in progress is not the last of the page: leave the stroke being drawn alone.
+    skip_preview: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -270,6 +275,19 @@ pub(crate) struct Capture {
 }
 
 impl InkUi {
+    /// Draw only the strokes with these ids in the multiply highlighter and pen passes, until
+    /// the next call; `None` draws them all.
+    /// With `last` false the stroke being drawn is not touched either (it belongs to the last
+    /// pass).
+    pub fn draw_only(
+        &mut self,
+        only: Option<std::sync::Arc<std::collections::HashSet<String>>>,
+        last: bool,
+    ) {
+        self.only = only;
+        self.skip_preview = !last;
+    }
+
     /// Read this frame's pointer events. While drawing (`Tool::Draw`), a press on the canvas
     /// starts a stroke, moves extend it, and a release finishes it and pushes `ink.add_stroke`
     /// onto `clicked`. While erasing (`Tool::Erase`), a press starts a drag, and each frame of
@@ -519,9 +537,12 @@ impl InkUi {
         let scale = painter.ctx().pixels_per_point();
         let half_pixel = 0.5 / scale;
         let mut strokes = Vec::new();
+        let only = self.only.clone();
         if let Some(layer) = layer {
             for stroke in layer.strokes_in(visible) {
-                if stroke.tool != InkTool::Highlighter {
+                if stroke.tool != InkTool::Highlighter
+                    || only.as_ref().is_some_and(|set| !set.contains(&stroke.id))
+                {
                     continue;
                 }
                 let tessellated = self.cache.mesh_for(stroke, map.zoom);
@@ -532,7 +553,9 @@ impl InkUi {
                 strokes.push(gpu_stroke(&[&mesh], stroke.color));
             }
         }
-        if let Some((points, style)) = preview {
+        if self.skip_preview {
+            // Not the last pass: the stroke being drawn waits for it.
+        } else if let Some((points, style)) = preview {
             let color = style.color;
             let opaque = InkColor([color.0[0], color.0[1], color.0[2], 255]);
             let shapes =
@@ -574,12 +597,14 @@ impl InkUi {
         // Strokes with the same image share a mesh; a change of image starts a new one, so
         // the paint order of the page is kept.
         let mut run = Mesh::default();
+        let only = self.only.clone();
         if let Some(layer) = layer {
             // Gather the meshes first, so the run is sized once instead of growing by doubling
             // (a page full of ink is a few megabytes of vertices).
             let drawn: Vec<(&Stroke, Arc<StrokeMesh>)> = layer
                 .strokes_in(visible)
                 .filter(|stroke| stroke.tool != InkTool::Highlighter)
+                .filter(|stroke| only.as_ref().is_none_or(|set| set.contains(&stroke.id)))
                 .map(|stroke| (stroke, self.cache.mesh_for(stroke, map.zoom)))
                 .collect();
             let (vertices, indices) = totals(drawn.iter().map(|(_, mesh)| mesh.as_ref()));
@@ -596,7 +621,9 @@ impl InkUi {
             }
         }
         flush(painter, &mut run);
-        if let Some((points, pen)) = preview {
+        if self.skip_preview {
+            // Not the last pass: the stroke being drawn waits for it.
+        } else if let Some((points, pen)) = preview {
             let width = pen.width_units();
             let fill = Fill::pen(ctx, pen.texture, pen.color, width);
             // A translucent plain stroke has no fringe; a textured one is opaque.

@@ -500,6 +500,20 @@ pub(super) fn paint(
     state: &ShapeUi,
     tokens: &ThemeTokens,
 ) {
+    paint_shapes(ui, map, visible, session, state, None);
+    paint_overlay(ui, map, session, state, tokens);
+}
+
+/// Paint the page's shapes that touch `visible`: all of them, or only the ones with the ids in
+/// `only` (one run of the page's paint order, docs/markdown.md section 3.4).
+pub(super) fn paint_shapes(
+    ui: &egui::Ui,
+    map: PageToScreen,
+    visible: Aabb,
+    session: &Session,
+    state: &ShapeUi,
+    only: Option<&std::collections::HashSet<String>>,
+) {
     let painter = ui.painter();
     let editing = state
         .edit
@@ -507,12 +521,30 @@ pub(super) fn paint(
         .map(|edit| (edit.orig.id.clone(), edit.preview()));
     if let Some(layer) = session.current_shapes() {
         for shape in layer.shapes_in(visible) {
+            if only.is_some_and(|set| !set.contains(&shape.id)) {
+                continue;
+            }
             match &editing {
                 Some((id, preview)) if *id == shape.id => paint_shape(painter, map, preview),
                 _ => paint_shape(painter, map, shape),
             }
         }
     }
+}
+
+/// The shape being drawn, and the frame and handles of the selected shape. Over the rest.
+pub(super) fn paint_overlay(
+    ui: &egui::Ui,
+    map: PageToScreen,
+    session: &Session,
+    state: &ShapeUi,
+    tokens: &ThemeTokens,
+) {
+    let painter = ui.painter();
+    let editing = state
+        .edit
+        .as_ref()
+        .map(|edit| (edit.orig.id.clone(), edit.preview()));
     if let Some(drawing) = state.drawing {
         let end = if drawing.shift {
             constrained_corner(drawing.kind, drawing.start, drawing.now)

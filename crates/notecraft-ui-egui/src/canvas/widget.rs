@@ -11,7 +11,7 @@ use notecraft_engine::{mock, DrawTool, Session};
 use super::spell_ui;
 use super::{
     editing, flow, ink, link_picker, links, paper, picture_ui, pictures, ruler_ui, select_ui,
-    shape_ui, title, touch_ui, CanvasUi, PageToScreen,
+    shape_ui, title, touch_ui, zpaint, CanvasUi, PageToScreen,
 };
 use crate::ribbon::Clicked;
 use crate::themes::ThemeTokens;
@@ -91,6 +91,8 @@ pub fn show(
     });
     state.pictures = cache;
     let flow = page.as_ref().map(|(_, _, _, laid)| laid);
+    // The paint order across kinds: `None` for the default (text, then shapes, then ink).
+    let zplan = zpaint::plan(session);
     // Find on page: the matches on screen, and a scroll to the current one when asked.
     let find = find_hits(session, flow);
     let scroll = session.find().scroll;
@@ -238,7 +240,12 @@ pub fn show(
                 }
                 if let Some((page_id, text, parsed, flow)) = &page {
                     paint_find(ui.painter(), map, &find, tokens);
-                    flow::paint(ui.painter(), map, flow, tokens);
+                    match &zplan {
+                        Some(plan) => {
+                            flow::paint_flow(ui.painter(), map, flow, tokens, &plan.listed)
+                        }
+                        None => flow::paint(ui.painter(), map, flow, tokens),
+                    }
                     let type_tool = session.ink().tool() == DrawTool::Type;
                     picture_ui::files(
                         ui,
@@ -324,27 +331,52 @@ pub fn show(
                         tokens.accent,
                     );
                 }
-                shape_ui::paint(
-                    ui,
-                    map,
-                    ink::visible_box(map, shown),
-                    session,
-                    &state.shapes,
-                    tokens,
-                );
-                if multiply {
-                    paint_highlights(ui, session, state, map, shown, (&frame, ink_layer), None);
+                match &zplan {
+                    None => {
+                        shape_ui::paint(
+                            ui,
+                            map,
+                            ink::visible_box(map, shown),
+                            session,
+                            &state.shapes,
+                            tokens,
+                        );
+                        if multiply {
+                            paint_highlights(
+                                ui,
+                                session,
+                                state,
+                                map,
+                                shown,
+                                (&frame, ink_layer),
+                                None,
+                            );
+                        }
+                        paint_pens(
+                            ui,
+                            &response,
+                            session,
+                            state,
+                            map,
+                            shown,
+                            (&frame, ink_layer),
+                            tokens,
+                        );
+                    }
+                    Some(plan) => {
+                        let flow = page.as_ref().map(|(_, _, _, laid)| laid);
+                        paint_passes(
+                            ui,
+                            &response,
+                            session,
+                            state,
+                            (map, shown),
+                            (&frame, ink_layer),
+                            (plan, flow, multiply),
+                            tokens,
+                        );
+                    }
                 }
-                paint_pens(
-                    ui,
-                    &response,
-                    session,
-                    state,
-                    map,
-                    shown,
-                    (&frame, ink_layer),
-                    tokens,
-                );
                 select_ui::paint(ui, map, session, flow, runs, &state.select, tokens, shown);
                 ruler_ui::paint(ui, map, session, tokens);
                 if response.has_focus() {
@@ -381,6 +413,83 @@ pub fn show(
         ui.ctx().set_cursor_icon(CursorIcon::Grab);
     }
     output.inner_rect.width()
+}
+
+/// Draw the passes of a page whose paint order is not the default (docs/markdown.md section
+/// 3.4): each run of containers, pictures, and files; shapes; or ink in turn. The text that
+/// flows was drawn before the page's overlays; the stroke being drawn, the eraser circle, and
+/// the selected shape's handles go over everything.
+#[allow(clippy::too_many_arguments)]
+fn paint_passes(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    session: &Session,
+    state: &mut CanvasUi,
+    (map, shown): (PageToScreen, Rect),
+    (frame, layer): (&InkFrame, Option<&notecraft_canvas::ink::InkLayer>),
+    (plan, flow, multiply): (&zpaint::Plan, Option<&flow::Flow>, bool),
+    tokens: &ThemeTokens,
+) {
+    let visible = ink::visible_box(map, shown);
+    let owner_ranges = flow.map(flow::Flow::owner_ranges).unwrap_or_default();
+    let last_ink = plan
+        .passes
+        .iter()
+        .rposition(|pass| matches!(pass, zpaint::Pass::Ink(_)));
+    for (n, pass) in plan.passes.iter().enumerate() {
+        match pass {
+            zpaint::Pass::Layout(owners) => {
+                let Some(flow) = flow else {
+                    continue;
+                };
+                for owner in owners {
+                    if let Some(ranges) = owner_ranges.get(owner) {
+                        flow::paint_owner(ui.painter(), map, flow, tokens, ranges);
+                    }
+                }
+            }
+            zpaint::Pass::Shapes(ids) => {
+                shape_ui::paint_shapes(ui, map, visible, session, &state.shapes, Some(ids));
+            }
+            zpaint::Pass::Ink(ids) => {
+                let last = last_ink == Some(n);
+                state.ink.draw_only(Some(ids.clone()), last);
+                if multiply {
+                    paint_highlights(ui, session, state, map, shown, (frame, layer), None);
+                }
+                paint_pens(
+                    ui,
+                    response,
+                    session,
+                    state,
+                    map,
+                    shown,
+                    (frame, layer),
+                    tokens,
+                );
+                state.ink.draw_only(None, true);
+            }
+        }
+    }
+    if last_ink.is_none() {
+        // No ink pass: still draw the stroke being drawn and the eraser circle.
+        state.ink.draw_only(Some(Default::default()), true);
+        if multiply {
+            paint_highlights(ui, session, state, map, shown, (frame, layer), None);
+        }
+        paint_pens(
+            ui,
+            response,
+            session,
+            state,
+            map,
+            shown,
+            (frame, layer),
+            tokens,
+        );
+        state.ink.draw_only(None, true);
+    }
+    shape_ui::paint_overlay(ui, map, session, &state.shapes, tokens);
 }
 
 /// The find on page matches on screen this frame.

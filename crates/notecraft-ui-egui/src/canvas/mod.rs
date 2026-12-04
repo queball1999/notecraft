@@ -33,6 +33,7 @@ mod textures;
 mod title;
 mod touch_ui;
 mod widget;
+mod zpaint;
 
 use notecraft_canvas::viewport::{self, Viewport};
 use notecraft_core::Vec2;
