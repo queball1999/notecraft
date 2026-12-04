@@ -35,6 +35,21 @@ pub fn label_text(prefix: &str, english: &str) -> String {
     notecraft_i18n::lookup(&id, &[]).unwrap_or_else(|| english.to_owned())
 }
 
+/// The name of a template in the current locale. A built-in template has the message
+/// `template-<id>-name`; a template of the user's own is shown as named.
+pub fn template_name(template: &notecraft_engine::templates::TemplateInfo) -> String {
+    if template.user {
+        return template.name.clone();
+    }
+    notecraft_i18n::lookup(&format!("template-{}-name", template.id), &[])
+        .unwrap_or_else(|| template.name.clone())
+}
+
+/// The heading of a template category in the current locale (`template-category-<slug>`).
+pub fn template_category(category: &str) -> String {
+    label_text("template-category", category)
+}
+
 /// The label of a command in the current locale.
 pub fn command_label(spec: &CommandSpec) -> String {
     notecraft_i18n::lookup(&command_message_id(spec.id.as_str(), "label"), &[])
@@ -63,6 +78,31 @@ mod tests {
             assert_eq!(label.as_deref(), Some(spec.label), "{}", spec.id);
             assert_eq!(desc.as_deref(), Some(spec.description), "{}", spec.id);
         }
+    }
+
+    /// Every built-in template has its name in the table, equal to the English name, and the
+    /// pseudo-locale changes it; a template of the user's is shown as named.
+    #[test]
+    fn built_in_template_names_are_in_the_table() {
+        use notecraft_engine::templates::{built_in_templates, TemplateInfo};
+        let list = built_in_templates();
+        assert!(list.len() >= 15);
+        for template in &list {
+            assert_eq!(template_name(template), template.name, "{}", template.id);
+            let pseudo = notecraft_i18n::with_locale(notecraft_i18n::Locale::Pseudo, || {
+                template_name(template)
+            });
+            assert_ne!(pseudo, template.name, "{} has no message", template.id);
+        }
+        let own = TemplateInfo {
+            id: "user:blank".to_owned(),
+            name: "Blank".to_owned(),
+            category: "My Templates".to_owned(),
+            user: true,
+        };
+        let pseudo =
+            notecraft_i18n::with_locale(notecraft_i18n::Locale::Pseudo, || template_name(&own));
+        assert_eq!(pseudo, "Blank");
     }
 
     #[test]
@@ -107,6 +147,9 @@ mod tests {
             .iter()
             .map(|v| ("trash-kind", v.label())),
         );
+        for category in notecraft_engine::templates::CATEGORIES {
+            all.push(("template-category", category));
+        }
         for (prefix, english) in all {
             assert_eq!(label_text(prefix, english), english, "{prefix} {english}");
             assert_ne!(

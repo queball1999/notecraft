@@ -276,11 +276,9 @@ pub(super) struct PictureLoader<'a> {
     pub session: &'a Session,
 }
 
+/// Why a picture is not shown, in the current locale (the canvas crate's own error text).
 fn reason(err: &PictureError) -> String {
-    match err {
-        PictureError::Missing => tr("canvas-picture-missing"),
-        other => other.to_string(),
-    }
+    err.to_string()
 }
 
 impl PictureSource for PictureLoader<'_> {
