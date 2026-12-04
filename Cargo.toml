@@ -7,6 +7,7 @@ members = [
     "crates/notecraft-model",
     "crates/notecraft-onenote",
     "crates/notecraft-markdown",
+    "crates/notecraft-onenote-import",
     "crates/notecraft-canvas",
     "crates/notecraft-engine",
     "crates/notecraft-ui-egui",
@@ -44,6 +45,7 @@ notecraft-storage = { path = "crates/notecraft-storage" }
 notecraft-model = { path = "crates/notecraft-model" }
 notecraft-onenote = { path = "crates/notecraft-onenote" }
 notecraft-markdown = { path = "crates/notecraft-markdown" }
+notecraft-onenote-import = { path = "crates/notecraft-onenote-import" }
 notecraft-canvas = { path = "crates/notecraft-canvas" }
 notecraft-engine = { path = "crates/notecraft-engine" }
 notecraft-ui-egui = { path = "crates/notecraft-ui-egui" }

@@ -18,6 +18,7 @@ use std::process::ExitCode;
 
 mod check;
 mod export;
+mod import;
 mod index;
 mod info;
 mod mcp;
@@ -62,6 +63,9 @@ COMMANDS:
   notecraft-cli export [<folder>] --format zip|html|pdf [--section <path>] [--out <path>]
                                             the notebook as a zip, or html/pdf per section
                                             (a folder of files, or one file with --section)
+  notecraft-cli import-onenote <file> --out <folder>
+                                            convert a OneNote file (.one, .onetoc2, .onepkg) to a
+                                            new notebook folder, with an Import report page
   notecraft-cli print <page> --printer <name> [--copies <n>] [--scope page|section]
                     [--duplex default|off|long|short] [--grayscale] [--out <file.pdf>]
                                             print through craft-print (never the default
@@ -89,7 +93,17 @@ EXIT CODES:
 
 /// The subcommands, in `USAGE` order.
 const SUBCOMMANDS: &[&str] = &[
-    "info", "text", "check", "search", "index", "render", "export", "print", "commands", "run",
+    "info",
+    "text",
+    "check",
+    "search",
+    "index",
+    "render",
+    "export",
+    "import-onenote",
+    "print",
+    "commands",
+    "run",
     "mcp",
 ];
 
@@ -255,6 +269,7 @@ fn main() -> ExitCode {
         "index" => index::index(&globals, rest),
         "render" => render::render(&globals, rest),
         "export" => export::export(&globals, rest),
+        "import-onenote" => import::import_onenote(&globals, rest),
         "print" => print::print(&globals, rest),
         "commands" => commands(&globals, rest),
         "run" => run(&globals, rest),

@@ -30,6 +30,7 @@ egui_kittest.workspace = true
 egui-wgpu = { workspace = true, features = ["default"] }
 tempfile.workspace = true
 notecraft-storage.workspace = true
+notecraft-onenote.workspace = true
 image.workspace = true
 lopdf.workspace = true
 zip.workspace = true

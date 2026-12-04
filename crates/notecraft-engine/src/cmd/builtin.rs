@@ -11,8 +11,8 @@ use super::shape;
 use super::touch;
 use super::{
     attach, canvas, draw, edit, equation, export, file, find, format, history, ids, layout, links,
-    nav, print, spell, stamp, structure, table, tag_summary, tags, templates, text, theme, url,
-    window, ArgKind, ArgSpec, CommandId, CommandSpec, Handler,
+    nav, onenote, print, spell, stamp, structure, table, tag_summary, tags, templates, text, theme,
+    url, window, ArgKind, ArgSpec, CommandId, CommandSpec, Handler,
 };
 
 const FIND_ARGS: &[ArgSpec] = &[ArgSpec::optional(
@@ -233,6 +233,23 @@ const EXPORT_ZIP_ARGS: &[ArgSpec] = &[ArgSpec::optional(
     ArgKind::String,
     "The zip file to write; the app asks with a save dialog when omitted. A name with no extension gets .zip.",
 )];
+const IMPORT_ONENOTE_ARGS: &[ArgSpec] = &[
+    ArgSpec::optional(
+        "path",
+        ArgKind::String,
+        "The OneNote file to convert: .one, .onetoc2, or .onepkg. The app asks with a picker when omitted.",
+    ),
+    ArgSpec::optional(
+        "out",
+        ArgKind::String,
+        "The new notebook folder; it must not exist or must be empty. The app asks where to put it when omitted.",
+    ),
+    ArgSpec::optional(
+        "open",
+        ArgKind::Bool,
+        "Open the new notebook afterwards (true by default).",
+    ),
+];
 const RECENT_REMOVE_ARGS: &[ArgSpec] = &[
     ArgSpec::required(
         "path",
@@ -1197,6 +1214,13 @@ pub(super) static SPECS: &[CommandSpec] = &[
         "Save the notebook folder as a zip file, without its search index.",
     )
     .args(EXPORT_ZIP_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::FILE_IMPORT_ONENOTE,
+        "Import OneNote File",
+        "Convert a OneNote file (.one, .onetoc2, or .onepkg) into a new notebook, with a report page of anything left out.",
+    )
+    .args(IMPORT_ONENOTE_ARGS)
     .ready(),
     CommandSpec::new(ids::FILE_OPTIONS, "Options", "Open the NoteCraft settings."),
     CommandSpec::new(
@@ -2964,6 +2988,7 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (ids::FILE_PRINT_PREVIEW, print::print_preview),
     (ids::FILE_EXPORT_HTML, export::export_html),
     (ids::FILE_EXPORT_ZIP, export::export_zip),
+    (ids::FILE_IMPORT_ONENOTE, onenote::import_onenote),
     (ids::FILE_RECENT_CLEAR, file::recent_clear),
     (ids::FILE_RECENT_REMOVE, file::recent_remove),
     (ids::FILE_ABOUT, file::about),

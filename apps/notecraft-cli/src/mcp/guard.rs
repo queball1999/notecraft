@@ -29,6 +29,7 @@ pub const BLOCKED: &[&str] = &[
     "file.open",
     "file.open_notebook",
     "file.new_notebook",
+    "file.import_onenote",
     "file.close_notebook",
     "file.print",
     "file.print_preview",

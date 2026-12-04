@@ -1,6 +1,6 @@
 # notecraft-cli reference
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-10. Change: `mcp` landed (PR 3.15); earlier: `render`, `export`, and `print` landed (PR 3.14); earlier: Phase 2 close review (stage line, review date); earlier: `search` and `index` landed (PR 2.11) and `check` resolves page links with the app's LinkIndex; earlier: opening a page file shows it (fix/open-page-file): the notebook it belongs to, else a loose page view; a missing path is an error with an offer to drop the recent entry; earlier: PR 1.16 landed (info, text, check, run --page); the CLI follows the related craft apps; `commands` and `run` landed (PR 0.13); the other subcommands are scheduled in Phases 1 to 3; the desktop app's arguments are documented.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-12-04. Change: `import-onenote` landed (PR 3.17); earlier: `mcp` landed (PR 3.15); earlier: `render`, `export`, and `print` landed (PR 3.14); earlier: Phase 2 close review (stage line, review date); earlier: `search` and `index` landed (PR 2.11) and `check` resolves page links with the app's LinkIndex; earlier: opening a page file shows it (fix/open-page-file): the notebook it belongs to, else a loose page view; a missing path is an error with an offer to drop the recent entry; earlier: PR 1.16 landed (info, text, check, run --page); the CLI follows the related craft apps; `commands` and `run` landed (PR 0.13); the other subcommands are scheduled in Phases 1 to 3; the desktop app's arguments are documented.
 
 `notecraft-cli` is the command-line companion to the desktop app. It runs the same engine without a window, so it is good for scripts, CI, and agents.
 
@@ -43,6 +43,7 @@ notecraft [--help] [--version] [<notebook folder or page file>]
 | `notecraft-cli index [--rebuild] [<folder>]` | Update or rebuild `index.sqlite` | Phase 2, PR 2.11 (landed) |
 | `notecraft-cli render <page> --format pdf\|html\|png [--out <file>] [--paper <p>] [--orientation <o>]` | Render a page | Phase 3, PR 3.14 (landed) |
 | `notecraft-cli export [<notebook>] --format zip\|html\|pdf [--section <path>] [--out <path>]` | Export a whole notebook | Phase 3, PR 3.14 (landed) |
+| `notecraft-cli import-onenote <file> --out <folder>` | Convert a OneNote file into a new notebook folder | Phase 3, PR 3.17 (landed) |
 | `notecraft-cli print <page> --printer <name> [--copies <n>]`, `print --list-printers` | Print through craft-print | Phase 3, PR 3.14 (landed) |
 | `notecraft-cli mcp [--notebook <path>] [--allow-destructive]` | MCP server over stdio, headless | Phase 3, PR 3.15 (landed) |
 | `notecraft-cli mcp --connect <port>` | MCP bridge to a running app (needs the full control channel) | post-parity |
@@ -95,6 +96,16 @@ notecraft-cli run --sample --cmd 'view.zoom={"percent":150}' --cmd view.zoom_in
 - `html` and `pdf` write one file per section that has pages, into the folder `--out` (default `<notebook name>-html` or `<notebook name>-pdf`, created if needed). Files are named after the section path (`Projects/Alpha` becomes `Projects - Alpha.pdf`). With `--section <path>` (a section folder path relative to the notebook), one section is written to the file `--out` (default `<section>.html` or `.pdf` in the current folder). An unknown section is exit 3. Empty sections are skipped and named on stderr. `--paper` and `--orientation` apply to `pdf`.
 - `--json` prints `{"ok", "format", "notebook", "target", "count", "files": [...], "skipped": [...]}`; each file entry is the engine command's result plus `section`.
 
+### `import-onenote`
+
+`notecraft-cli import-onenote <file> --out <folder>` converts a OneNote file (`.one`, `.onetoc2`, or `.onepkg`; the type is read from the content) into a new notebook folder. It runs the engine's `file.import_onenote` on an empty session, the same code as File > Open.
+
+- `--out` is required. The folder must not exist or must be empty; a folder with files in it is refused and left alone (exit 2).
+- The new notebook starts with an `Import report` section. It lists everything that was left out and why (ink, shapes, page color, rule lines, merged cells, crop, rotation, and printouts are not imported; text link targets are kept as text).
+- `.onex` is refused with a message. A password protected section is named in the report.
+- Text output is `Imported <n> pages in <n> sections to <folder>.` plus a pointer to the report when something was left out; `--json` prints the command result (`path`, `out`, `sections`, `pages`, `groups`, `deleted_pages`, `skipped_sections`, `failed_pages`, `custom_tags`, `report_page`, `has_findings`, `failed_attachments`, `warnings`) plus `ok`.
+- The MCP server does not offer the command (it writes a new folder).
+
 ### `print`
 
 `notecraft-cli print <page> --printer <name> [--copies <n>] [--scope page|section] [--duplex default|off|long|short] [--grayscale] [--paper <p>] [--orientation <o>]` builds the PDF with the engine's `file.print` and sends it through `craft-print`, as the desktop app does. A printer must be named: with no `--printer` the command exits 2, and nothing is ever sent to the default printer. `--copies` is 1 to 999.
@@ -146,3 +157,4 @@ notecraft-cli --notebook ~/Notes/Work run --page "Meeting notes" --cmd page.add_
 | 2026-11-05 | 2 | Phase 2 close: reviewed (Last reviewed bumped), stage line set to Phase 2 closed. |
 | 2026-11-10 | 3 | PR 3.14 landed: `render` (pdf, html, png), `export` (zip, html and pdf per section), and `print` (`--printer` required, `--out`, `--list-printers`). |
 | 2026-11-10 | 3 | PR 3.15 landed: `mcp [--allow-destructive]` (MCP server over stdio, see docs/mcp.md section 6). |
+| 2026-12-04 | 3 | PR 3.17 landed: `import-onenote <file> --out <folder>`. |

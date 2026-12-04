@@ -1,0 +1,19 @@
+[package]
+name = "notecraft-onenote-import"
+description = "NoteCraft L4: map a OneNote tree (notecraft-onenote) into NoteCraft pages, with an import report (no file I/O)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+# No file I/O and no new dependencies: the crate maps the reader's tree to page text in memory and
+# the engine writes the folder (docs/onenote-import.md section 11).
+[dependencies]
+notecraft-onenote.workspace = true
+notecraft-markdown.workspace = true
+notecraft-storage.workspace = true

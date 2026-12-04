@@ -396,6 +396,8 @@ cmd-file-export-pdf-label = Export to PDF
 cmd-file-export-pdf-desc = Save the page or section shown as a PDF file.
 cmd-file-export-zip-label = Export Notebook as Zip
 cmd-file-export-zip-desc = Save the notebook folder as a zip file, without its search index.
+cmd-file-import-onenote-label = Import OneNote File
+cmd-file-import-onenote-desc = Convert a OneNote file (.one, .onetoc2, or .onepkg) into a new notebook, with a report page of anything left out.
 cmd-file-info-label = Info
 cmd-file-info-desc = Show the open notebooks and where they are stored.
 cmd-file-keep-my-version-label = Keep My Version
@@ -1304,6 +1306,8 @@ picker-filter-pictures = Pictures
 picker-filter-pages = NoteCraft pages
 picker-filter-markdown = Markdown
 picker-filter-page = NoteCraft page
+picker-filter-onenote = OneNote files
+picker-filter-all-openable = NoteCraft pages and OneNote files
 a11y-scroll-horizontal = Horizontal
 a11y-scroll-vertical = Vertical
 
@@ -1377,6 +1381,10 @@ toast-printed-to-pdf = { $sheets ->
     [one] Printed { $sheets } sheet to a PDF file: { $path }
    *[other] Printed { $sheets } sheets to a PDF file: { $path }
 }
+toast-import-onenote-done = Converted { $pages } pages from OneNote into { $path }.{ $findings ->
+    [0] { "" }
+   *[other] { " " }Some content was not imported. Open the Import report page at the top of the notebook for the list.
+}
 toast-open-warnings = { $count ->
     [one] Opened with a warning: { $first }
    *[other] Opened with { $count } warnings. First: { $first }
@@ -1387,6 +1395,7 @@ toast-print-failed = The print job was not sent: { $why }
 picker-title-new-notebook = Choose a Folder for the New Notebook
 picker-title-open-notebook = Open Notebook
 picker-title-open-file = Open File
+picker-title-import-onenote = Choose a Folder for the Converted Notebook
 picker-title-export-pdf = Export to PDF
 picker-title-export-html = Export to HTML
 picker-title-export-zip = Export Notebook as Zip

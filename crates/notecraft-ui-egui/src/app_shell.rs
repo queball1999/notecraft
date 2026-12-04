@@ -87,6 +87,26 @@ const FILE_OPENS: [CommandId; 3] = [
     ids::FILE_OPEN,
 ];
 
+/// The toast after `file.import_onenote`: how many pages came over and where they went.
+fn import_done_text(value: &Value) -> String {
+    let pages = value.get("pages").and_then(Value::as_u64).unwrap_or(0);
+    let path = value.get("out").and_then(Value::as_str).unwrap_or_default();
+    let findings = u64::from(
+        value
+            .get("has_findings")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    );
+    tr_args(
+        "toast-import-onenote-done",
+        &[
+            ("pages", pages.into()),
+            ("path", path.into()),
+            ("findings", findings.into()),
+        ],
+    )
+}
+
 /// The toast after `file.export_pdf`: how many pages were saved and where.
 fn export_done_text(value: &Value) -> String {
     let pages = value.get("pages").and_then(Value::as_u64).unwrap_or(1);
@@ -733,7 +753,18 @@ impl AppShell {
             self.print.open(&self.session);
             return None;
         }
-        let args = self.fill_path(id, args)?;
+        let mut args = self.fill_path(id, args)?;
+        let mut id = id;
+        if (id == ids::FILE_OPEN.as_str() || id == ids::FILE_IMPORT_ONENOTE.as_str())
+            && args
+                .get("path")
+                .and_then(Value::as_str)
+                .is_some_and(notecraft_engine::onenote_import::is_onenote_file)
+        {
+            // A OneNote file is converted into a new notebook, wherever the user put it.
+            id = ids::FILE_IMPORT_ONENOTE.as_str();
+            args = self.fill_import_destination(args)?;
+        }
         if id == ids::FILE_EXPORT_ZIP.as_str() {
             // The zip holds the files as they are on disk: save what is open first.
             if let Some(io) = &mut self.io {
@@ -757,6 +788,10 @@ impl AppShell {
         if let Ok(output) = &result {
             if FILE_OPENS.iter().any(|open| open.as_str() == id) {
                 self.ribbon.close_backstage();
+                self.toast_open_warnings(output);
+            } else if id == ids::FILE_IMPORT_ONENOTE.as_str() {
+                self.ribbon.close_backstage();
+                self.toasts.push(import_done_text(&output.value));
                 self.toast_open_warnings(output);
             } else if id == ids::FILE_EXPORT_PDF.as_str() {
                 self.ribbon.close_backstage();
@@ -885,6 +920,31 @@ impl AppShell {
         self.canvas.step_insert_point(INSERT_STEP);
     }
 
+    /// `args` with an `out` folder for a OneNote import: the user picks the folder to put the
+    /// new notebook in, and it gets a new subfolder named after the file. `None` when the user
+    /// canceled the picker.
+    fn fill_import_destination(&mut self, args: Value) -> Option<Value> {
+        let Value::Object(mut map) = args else {
+            return Some(args);
+        };
+        if map.contains_key("out") {
+            return Some(Value::Object(map));
+        }
+        let source = map.get("path").and_then(Value::as_str)?.to_owned();
+        let parent = self
+            .picker
+            .pick_folder(&tr("picker-title-import-onenote"))?;
+        let out = notecraft_engine::onenote_import::suggested_folder(
+            std::path::Path::new(&parent),
+            std::path::Path::new(&source),
+        );
+        map.insert(
+            "out".to_owned(),
+            Value::from(out.to_string_lossy().into_owned()),
+        );
+        Some(Value::Object(map))
+    }
+
     /// `args` with a `path` from the picker if `id` is a file command sent without one.
     /// `None` when the user canceled the picker.
     fn fill_path(&mut self, id: &str, args: Value) -> Option<Value> {
@@ -901,7 +961,7 @@ impl AppShell {
             self.picker.pick_folder(&tr("picker-title-new-notebook"))
         } else if id == ids::FILE_OPEN_NOTEBOOK.as_str() {
             self.picker.pick_folder(&tr("picker-title-open-notebook"))
-        } else if id == ids::FILE_OPEN.as_str() {
+        } else if id == ids::FILE_OPEN.as_str() || id == ids::FILE_IMPORT_ONENOTE.as_str() {
             self.picker.pick_file(&tr("picker-title-open-file"))
         } else if id == ids::FILE_EXPORT_PDF.as_str() {
             let scope = map
@@ -1000,8 +1060,23 @@ impl AppShell {
     /// command each, so each drop is its own undo step. Only a page that is shown takes them.
     fn insert_dropped_files(&mut self, ctx: &egui::Context) {
         let dropped = ctx.input_mut(|input| std::mem::take(&mut input.raw.dropped_files));
-        if dropped.is_empty() || self.session.notebooks().is_empty() || self.ribbon.backstage_open()
-        {
+        if dropped.is_empty() {
+            return;
+        }
+        // A OneNote file is converted into a new notebook; it needs no open notebook. Only the
+        // first one is taken, since each conversion asks where to put the notebook.
+        if let Some(file) = dropped.iter().find(|file| {
+            notecraft_engine::onenote_import::is_onenote_file(&file.path().to_string_lossy())
+        }) {
+            let mut args = Map::new();
+            args.insert(
+                "path".to_owned(),
+                Value::from(file.path().to_string_lossy().into_owned()),
+            );
+            self.dispatch(ids::FILE_IMPORT_ONENOTE.as_str(), Value::Object(args));
+            return;
+        }
+        if self.session.notebooks().is_empty() || self.ribbon.backstage_open() {
             return;
         }
         // A file dropped on the page lands where it was dropped, each further file a step lower

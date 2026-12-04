@@ -46,6 +46,8 @@ command_ids! {
     FILE_EXPORT_HTML = "file.export_html";
     /// Export the notebook shown as a zip of its folder, without the search index.
     FILE_EXPORT_ZIP = "file.export_zip";
+    /// Convert a OneNote file (.one, .onetoc2, or .onepkg) into a new notebook folder.
+    FILE_IMPORT_ONENOTE = "file.import_onenote";
     /// Open the NoteCraft settings.
     FILE_OPTIONS = "file.options";
     /// Show the version, build, and licenses.

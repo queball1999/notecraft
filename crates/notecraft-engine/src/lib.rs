@@ -20,6 +20,7 @@ pub mod link_index;
 pub mod link_rename;
 pub mod links;
 pub mod mock;
+pub mod onenote_import;
 pub mod open;
 pub mod panes;
 pub mod printout;

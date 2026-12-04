@@ -29,6 +29,7 @@ mod links;
 #[cfg(test)]
 mod links_tests;
 mod nav;
+mod onenote;
 mod page;
 mod print;
 mod registry;
