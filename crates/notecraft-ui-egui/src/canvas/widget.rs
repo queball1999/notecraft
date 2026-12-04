@@ -106,6 +106,17 @@ pub fn show(
     let flow = page.as_ref().map(|(_, _, _, laid)| laid);
     // The paint order across kinds: `None` for the default (text, then shapes, then ink).
     let zplan = zpaint::plan(session);
+    #[cfg(test)]
+    {
+        state.seen.boxes = match (&page, flow) {
+            (Some((_, _, parsed, _)), Some(flow)) => select_ui::layout_boxes(flow, &parsed.runs),
+            _ => Vec::new(),
+        };
+        state.seen.passes = zplan.as_ref().map(|plan| plan.passes.len());
+        state.seen.live_ink = live_ink
+            .as_ref()
+            .map(|l| (l.sets.strokes.len(), l.sets.shapes.len(), l.delta));
+    }
     // Find on page: the matches on screen, and a scroll to the current one when asked.
     let find = find_hits(session, flow);
     let scroll = session.find().scroll;

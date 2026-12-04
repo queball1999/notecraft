@@ -120,6 +120,21 @@ pub struct CanvasUi {
     seen_find_scroll: u64,
     /// The pages page links resolve against, with the session fingerprint they were built for.
     link_index: Option<(u64, std::sync::Arc<notecraft_markdown::LinkIndex>)>,
+    /// What the last frame laid out and painted (tests).
+    #[cfg(test)]
+    seen: Seen,
+}
+
+/// What the last frame did, for tests: where the pictures, files, and containers were laid out,
+/// and how the page was painted.
+#[cfg(test)]
+#[derive(Debug, Default)]
+pub(crate) struct Seen {
+    pub boxes: Vec<notecraft_engine::selection::LayoutBox>,
+    /// The passes drawn after the text that flows: `None` for the default order.
+    pub passes: Option<usize>,
+    /// Strokes and shapes drawn moving by a drag, and how far.
+    pub live_ink: Option<(usize, usize, Vec2)>,
 }
 
 impl Default for CanvasUi {
@@ -142,6 +157,8 @@ impl Default for CanvasUi {
             insert_at: None,
             seen_find_scroll: 0,
             link_index: None,
+            #[cfg(test)]
+            seen: Seen::default(),
         }
     }
 }
@@ -188,6 +205,12 @@ impl CanvasUi {
     #[cfg(test)]
     pub(crate) fn screen_point_of(&self, page: Vec2) -> Option<egui::Pos2> {
         self.last_map.map(|(map, _)| map.pos(page))
+    }
+
+    /// What the last frame laid out and painted (tests).
+    #[cfg(test)]
+    pub(crate) fn seen(&self) -> &Seen {
+        &self.seen
     }
 
     /// Pictures decoded and pictures that could not be shown, on the page shown (tests).
