@@ -18,6 +18,9 @@ pub struct VersionsState {
     pub selected: Option<String>,
     /// The text of the selected version (its body, without the frontmatter and canvas block).
     pub preview: Option<String>,
+    /// The selected version read as a page (text, style, container places, ink, shapes,
+    /// pictures), for the pane to draw as the canvas does. Read-only: nothing here is saved.
+    pub view: Option<std::sync::Arc<crate::PageView>>,
     /// Goes up when this session adds, restores, or deletes a version, so the list is read
     /// again.
     pub(crate) generation: u64,
@@ -46,6 +49,9 @@ pub struct TemplatesState {
     /// The default template of the section shown (`.section.toml`), read when the pane is
     /// open and the session changed.
     pub default: Option<String>,
+    /// Goes up when the pane opens and when a template is saved or deleted, so the front end
+    /// makes its thumbnails again.
+    pub generation: u64,
     /// The session revision `default` was read at.
     pub(crate) seen: Option<u64>,
 }

@@ -21,8 +21,20 @@ use crate::notebook_dir::NOTEBOOK_DIR_NAME;
 /// Snapshots kept per page unless the caller says otherwise (OneNote keeps versions for a
 /// limited time; NoteCraft counts them).
 pub const DEFAULT_KEEP: usize = 50;
+/// Most snapshots per page a setting can ask for.
+pub const MAX_KEEP: usize = 500;
 /// At most one snapshot per page in this many seconds.
 pub const MIN_INTERVAL_SECS: i64 = 600;
+/// Shortest snapshot interval a setting can ask for, in seconds.
+pub const MIN_INTERVAL_SETTING_SECS: i64 = 60;
+/// Longest snapshot interval a setting can ask for, in seconds.
+pub const MAX_INTERVAL_SETTING_SECS: i64 = 86_400;
+/// Longest author name kept, in bytes.
+pub const MAX_AUTHOR_BYTES: usize = 120;
+/// The sidecar that names who wrote a snapshot is the snapshot's name plus this.
+const AUTHOR_SUFFIX: &str = ".author";
+/// The file in a history folder that names who saved the page file last.
+const SAVER_FILE: &str = "saver.author";
 /// A page file larger than this is not snapshotted (the log says so).
 pub const MAX_SNAPSHOT_BYTES: usize = 8 * 1024 * 1024;
 /// Entries read from one history folder; the rest are ignored.
@@ -39,6 +51,64 @@ pub struct Version {
     pub taken: i64,
     /// Size in bytes.
     pub size: u64,
+    /// Who wrote this version (OneNote shows the author of each version), from the sidecar
+    /// `<file>.author`. `None` for a snapshot kept before authors were recorded, or one whose
+    /// sidecar cannot be read.
+    pub author: Option<String>,
+}
+
+/// An author name made safe to store: control characters and line breaks become spaces, the
+/// ends are trimmed, and it is cut at [`MAX_AUTHOR_BYTES`] on a character boundary. `None`
+/// when nothing is left.
+pub fn clean_author(name: &str) -> Option<String> {
+    let flat: String = name
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let mut flat = flat.trim().to_owned();
+    while flat.len() > MAX_AUTHOR_BYTES {
+        flat.pop();
+    }
+    let flat = flat.trim().to_owned();
+    (!flat.is_empty()).then_some(flat)
+}
+
+/// Read a small author sidecar: bounded and lenient (a missing or unreadable file is `None`).
+fn read_author_file(path: &Path) -> Option<String> {
+    let meta = fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > 4 * MAX_AUTHOR_BYTES as u64 {
+        return None;
+    }
+    let text = fs::read_to_string(path).ok()?;
+    clean_author(text.lines().next().unwrap_or_default())
+}
+
+/// Who saved the page file with history `key` last, as [`set_saver`] recorded it.
+pub fn saver(root: &Path, key: &str) -> Option<String> {
+    if !plain_key(key) {
+        return None;
+    }
+    read_author_file(&history_dir(root, key).join(SAVER_FILE))
+}
+
+/// Record that `author` saved the page file with history `key`. Nothing is written when the
+/// name is already there. A failure is returned for the caller to log.
+pub fn set_saver(root: &Path, key: &str, author: &str) -> io::Result<()> {
+    let Some(author) = clean_author(author) else {
+        return Ok(());
+    };
+    if !plain_key(key) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a history key",
+        ));
+    }
+    if saver(root, key).as_deref() == Some(author.as_str()) {
+        return Ok(());
+    }
+    let dir = history_dir(root, key);
+    fs::create_dir_all(&dir)?;
+    craft_atomic::atomic_write(&dir.join(SAVER_FILE), author.as_bytes())
 }
 
 /// FNV-1a 64 of `text`, as 16 hex digits.
@@ -128,9 +198,14 @@ pub fn list_versions(root: &Path, key: &str, ext: &str) -> Vec<Version> {
                 file,
                 taken,
                 size: meta.len(),
+                author: None,
             })
         })
         .collect();
+    let dir = history_dir(root, key);
+    for version in &mut found {
+        version.author = read_author_file(&dir.join(format!("{}{AUTHOR_SUFFIX}", version.file)));
+    }
     found.sort_by(|a, b| b.taken.cmp(&a.taken).then_with(|| b.file.cmp(&a.file)));
     found
 }
@@ -158,7 +233,11 @@ pub fn delete_version(root: &Path, key: &str, file: &str) -> io::Result<()> {
             "not a version file",
         ));
     }
-    fs::remove_file(history_dir(root, key).join(file))
+    let dir = history_dir(root, key);
+    fs::remove_file(dir.join(file))?;
+    // The author sidecar goes with it; one that is already gone is no error.
+    let _ = fs::remove_file(dir.join(format!("{file}{AUTHOR_SUFFIX}")));
+    Ok(())
 }
 
 /// What [`write_version`] did.
@@ -183,6 +262,21 @@ pub fn write_version(
     taken: i64,
     text: &str,
     keep: usize,
+) -> io::Result<Snapshot> {
+    write_version_by(root, key, ext, taken, text, keep, None)
+}
+
+/// [`write_version`] that also records `author` (who wrote `text`) in the sidecar
+/// `<file>.author` beside the snapshot. A sidecar that cannot be written is logged and does
+/// not fail the snapshot.
+pub fn write_version_by(
+    root: &Path,
+    key: &str,
+    ext: &str,
+    taken: i64,
+    text: &str,
+    keep: usize,
+    author: Option<&str>,
 ) -> io::Result<Snapshot> {
     if !plain_key(key) || !matches!(ext, "md" | "notecraft") {
         return Err(io::Error::new(
@@ -216,6 +310,12 @@ pub fn write_version(
         tries += 1;
     }
     craft_atomic::atomic_write(&dir.join(&name), text.as_bytes())?;
+    if let Some(author) = author.and_then(clean_author) {
+        let side = dir.join(format!("{name}{AUTHOR_SUFFIX}"));
+        if let Err(err) = craft_atomic::atomic_write(&side, author.as_bytes()) {
+            tracing::warn!(file = %name, "cannot record the author of a page version: {err}");
+        }
+    }
     prune(root, key, ext, keep);
     Ok(Snapshot::Written(name))
 }
@@ -342,5 +442,67 @@ mod tests {
             Snapshot::TooLarge
         );
         assert!(list_versions(d.path(), "k", "md").is_empty());
+    }
+
+    #[test]
+    fn authors_are_kept_beside_a_snapshot_and_go_with_it() {
+        let d = dir();
+        let r = d.path();
+        write_version_by(r, "k", "md", 10, "one", 50, Some("Ada Lovelace")).unwrap();
+        write_version(r, "k", "md", 20, "two", 50).unwrap();
+        let list = list_versions(r, "k", "md");
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].author, None, "an old snapshot has no author");
+        assert_eq!(list[1].author.as_deref(), Some("Ada Lovelace"));
+        // The sidecar is not a version, and deleting the version deletes it.
+        assert!(history_dir(r, "k").join("10.md.author").is_file());
+        delete_version(r, "k", "10.md").unwrap();
+        assert!(!history_dir(r, "k").join("10.md.author").exists());
+        // Pruning removes the sidecars of the pruned snapshots.
+        for n in 0..4 {
+            write_version_by(r, "k", "md", 100 + n, &format!("{n}"), 2, Some("B")).unwrap();
+        }
+        let names: Vec<String> = fs::read_dir(history_dir(r, "k"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(names.iter().filter(|n| n.ends_with(".author")).count(), 2);
+    }
+
+    #[test]
+    fn author_names_are_cleaned_bounded_and_read_leniently() {
+        assert_eq!(clean_author("  Ana\r\nB  ").as_deref(), Some("Ana  B"));
+        assert_eq!(clean_author("\n\t "), None);
+        let long = "\u{e9}".repeat(200);
+        let cut = clean_author(&long).unwrap();
+        assert!(cut.len() <= MAX_AUTHOR_BYTES && cut.chars().all(|c| c == '\u{e9}'));
+        // A hostile sidecar (huge, or not text) reads as no author.
+        let d = dir();
+        let r = d.path();
+        write_version(r, "k", "md", 1, "x", 50).unwrap();
+        write_version(r, "k", "md", 2, "y", 50).unwrap();
+        let folder = history_dir(r, "k");
+        fs::write(folder.join("1.md.author"), vec![b'a'; 100_000]).unwrap();
+        fs::write(folder.join("2.md.author"), [0xff, 0xfe, 0x00]).unwrap();
+        assert!(list_versions(r, "k", "md")
+            .iter()
+            .all(|v| v.author.is_none()));
+    }
+
+    #[test]
+    fn the_saver_is_recorded_once_and_read_back() {
+        let d = dir();
+        let r = d.path();
+        assert_eq!(saver(r, "k"), None);
+        set_saver(r, "k", " Sam ").unwrap();
+        assert_eq!(saver(r, "k").as_deref(), Some("Sam"));
+        set_saver(r, "k", "Kim").unwrap();
+        assert_eq!(saver(r, "k").as_deref(), Some("Kim"));
+        set_saver(r, "k", "   ").unwrap();
+        assert_eq!(saver(r, "k").as_deref(), Some("Kim"));
+        assert!(set_saver(r, "../k", "x").is_err());
+        assert_eq!(saver(r, "../k"), None);
+        // The saver file is never listed as a version.
+        assert!(list_versions(r, "k", "md").is_empty());
     }
 }
