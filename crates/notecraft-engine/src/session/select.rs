@@ -667,7 +667,8 @@ impl Session {
         let Ok(page) = self.editable_page() else {
             return 0;
         };
-        let wanted = self.acted_on_objects();
+        let wanted_list = self.acted_on_objects();
+        let wanted: std::collections::HashSet<&ObjectRef> = wanted_list.iter().collect();
         let all = self.z_items(&page);
         let order = crate::zorder::order(self.page_z(&page), &all);
         let flags: Vec<bool> = order

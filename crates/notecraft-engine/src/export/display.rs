@@ -278,26 +278,21 @@ pub enum Slot {
 }
 
 impl Laid {
-    /// The runs of items that belong to `owner` (`None`: the text that flows, and anything
-    /// whose owner is not in `listed`).
-    fn item_runs(&self, wanted: impl Fn(Option<&str>) -> bool) -> Vec<std::ops::Range<usize>> {
-        let mut out: Vec<std::ops::Range<usize>> = Vec::new();
+    /// The runs of items and who owns each, in item order (see [`Laid::owners`]).
+    fn segments(&self) -> Vec<(std::ops::Range<usize>, Option<&str>)> {
         let mut edges: Vec<(usize, Option<&str>)> = Vec::new();
         if self.owners.first().is_none_or(|(at, _)| *at > 0) {
             edges.push((0, None));
         }
         edges.extend(self.owners.iter().map(|(at, o)| (*at, o.as_deref())));
+        let mut out = Vec::new();
         for (k, (start, owner)) in edges.iter().enumerate() {
             let end = edges
                 .get(k + 1)
                 .map_or(self.items.len(), |(next, _)| *next)
                 .min(self.items.len());
-            if *start >= end || !wanted(*owner) {
-                continue;
-            }
-            match out.last_mut() {
-                Some(last) if last.end == *start => last.end = end,
-                _ => out.push(*start..end),
+            if *start < end {
+                out.push((*start..end, *owner));
             }
         }
         out
@@ -309,28 +304,43 @@ impl Laid {
     /// layer in turn; within a run of ink the highlighters are drawn before the pens.
     pub fn slots(&self) -> Vec<Slot> {
         use super::order::Layer;
-        let ink_of = |srcs: &[usize]| -> Vec<usize> {
-            let at: Vec<usize> = (0..self.ink.len())
-                .filter(|i| self.ink.get(*i).is_some_and(|s| srcs.contains(&s.src)))
-                .collect();
-            let lamps = at.iter().copied().filter(|i| self.ink[*i].highlighter);
-            let pens = at.iter().copied().filter(|i| !self.ink[*i].highlighter);
-            lamps.chain(pens).collect()
-        };
+        let is_highlighter = |i: usize| self.ink.get(i).is_some_and(|s| s.highlighter);
         let Some(layers) = &self.layers else {
             let mut out = vec![Slot::Items(0..self.items.len())];
             out.extend((0..self.shapes.len()).map(Slot::Shape));
             out.extend(
                 (0..self.ink.len())
-                    .filter(|i| self.ink[*i].highlighter)
+                    .filter(|i| is_highlighter(*i))
                     .map(Slot::Ink),
             );
             out.extend(
                 (0..self.ink.len())
-                    .filter(|i| !self.ink[*i].highlighter)
+                    .filter(|i| !is_highlighter(*i))
                     .map(Slot::Ink),
             );
             return out;
+        };
+        // Where each source index landed (some shapes and strokes draw nothing and are skipped).
+        let shape_at: std::collections::HashMap<usize, usize> = self
+            .shapes
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.src, i))
+            .collect();
+        let ink_at: std::collections::HashMap<usize, usize> = self
+            .ink
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (s.src, i))
+            .collect();
+        let ink_of = |srcs: &[usize]| -> Vec<usize> {
+            let at: Vec<usize> = srcs
+                .iter()
+                .filter_map(|src| ink_at.get(src).copied())
+                .collect();
+            let lamps = at.iter().copied().filter(|i| is_highlighter(*i));
+            let pens = at.iter().copied().filter(|i| !is_highlighter(*i));
+            lamps.chain(pens).collect()
         };
         let listed: std::collections::HashSet<&str> = layers
             .iter()
@@ -340,28 +350,36 @@ impl Laid {
             })
             .flatten()
             .collect();
-        let mut out: Vec<Slot> = self
-            .item_runs(|owner| owner.is_none_or(|o| !listed.contains(o)))
-            .into_iter()
-            .map(Slot::Items)
-            .collect();
+        // One pass over the segments: those of an owner in the order go to that owner, the
+        // rest (the text that flows) are drawn first, merged where they touch.
+        let mut by_owner: std::collections::HashMap<&str, Vec<std::ops::Range<usize>>> =
+            std::collections::HashMap::new();
+        let mut flow: Vec<std::ops::Range<usize>> = Vec::new();
+        for (range, owner) in self.segments() {
+            match owner.filter(|o| listed.contains(o)) {
+                Some(owner) => by_owner.entry(owner).or_default().push(range),
+                None => match flow.last_mut() {
+                    Some(last) if last.end == range.start => last.end = range.end,
+                    _ => flow.push(range),
+                },
+            }
+        }
+        let mut out: Vec<Slot> = flow.into_iter().map(Slot::Items).collect();
         for layer in layers {
             match layer {
                 Layer::Layout(ids) => {
                     for id in ids {
-                        out.extend(
-                            self.item_runs(|owner| owner == Some(id.as_str()))
-                                .into_iter()
-                                .map(Slot::Items),
-                        );
+                        if let Some(runs) = by_owner.get(id.as_str()) {
+                            out.extend(runs.iter().cloned().map(Slot::Items));
+                        }
                     }
                 }
                 Layer::Shapes(srcs) => {
-                    for src in srcs {
-                        if let Some(i) = self.shapes.iter().position(|s| s.src == *src) {
-                            out.push(Slot::Shape(i));
-                        }
-                    }
+                    out.extend(
+                        srcs.iter()
+                            .filter_map(|src| shape_at.get(src).copied())
+                            .map(Slot::Shape),
+                    );
                 }
                 Layer::Ink(srcs) => out.extend(ink_of(srcs).into_iter().map(Slot::Ink)),
             }
