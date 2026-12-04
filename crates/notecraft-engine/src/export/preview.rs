@@ -8,7 +8,7 @@
 
 use notecraft_canvas::paper::{line_positions, RuleKind};
 
-use super::display::{palette, Item, Rect, Rgb};
+use super::display::{palette, Item, Rect, Rgb, Slot};
 use super::model::{PdfError, PdfInput};
 use super::paginate::{FOOTER_PT, MARGIN_PT};
 use super::write::shows_in;
@@ -95,6 +95,7 @@ pub(super) fn build(input: &PdfInput<'_>, max: usize) -> Result<Vec<PreviewSheet
     let mut number = 0usize;
     'pages: for (page, plan) in planned.iter().enumerate() {
         let g = plan.geometry;
+        let slots = plan.laid.slots();
         for &(top, bottom) in &plan.tiles {
             if sheets.len() >= max {
                 break 'pages;
@@ -115,84 +116,89 @@ pub(super) fn build(input: &PdfInput<'_>, max: usize) -> Result<Vec<PreviewSheet
                     &ty,
                 );
             }
-            for item in &plan.laid.items {
-                if ops.len() >= MAX_OPS {
-                    break;
-                }
-                if !shows_in(item.bounds(), matches!(item, Item::Text(_)), top, bottom) {
-                    continue;
-                }
-                match item {
-                    Item::Text(run) => ops.push(PreviewOp::Text {
-                        x: tx(run.x),
-                        y: ty(run.baseline),
-                        size: run.size * g.k,
-                        color: run.color,
-                        bold: run.synth_bold,
-                        italic: run.synth_italic,
-                        centered: false,
-                        text: run.text.clone(),
-                    }),
-                    Item::Fill { rect, color } | Item::RoundFill { rect, color, .. } => {
-                        ops.push(PreviewOp::Rect {
-                            rect: area(*rect),
-                            fill: Some(*color),
-                            stroke: None,
-                        });
+            for slot in &slots {
+                match slot {
+                    Slot::Items(range) => {
+                        for item in plan.laid.items.get(range.clone()).unwrap_or_default() {
+                            if ops.len() >= MAX_OPS {
+                                break;
+                            }
+                            if !shows_in(item.bounds(), matches!(item, Item::Text(_)), top, bottom)
+                            {
+                                continue;
+                            }
+                            match item {
+                                Item::Text(run) => ops.push(PreviewOp::Text {
+                                    x: tx(run.x),
+                                    y: ty(run.baseline),
+                                    size: run.size * g.k,
+                                    color: run.color,
+                                    bold: run.synth_bold,
+                                    italic: run.synth_italic,
+                                    centered: false,
+                                    text: run.text.clone(),
+                                }),
+                                Item::Fill { rect, color }
+                                | Item::RoundFill { rect, color, .. } => {
+                                    ops.push(PreviewOp::Rect {
+                                        rect: area(*rect),
+                                        fill: Some(*color),
+                                        stroke: None,
+                                    });
+                                }
+                                Item::Frame {
+                                    rect, color, width, ..
+                                } => ops.push(PreviewOp::Rect {
+                                    rect: area(*rect),
+                                    fill: None,
+                                    stroke: Some((*color, width * g.k)),
+                                }),
+                                Item::Line {
+                                    from,
+                                    to,
+                                    color,
+                                    width,
+                                } => ops.push(PreviewOp::Line {
+                                    from: pt(*from),
+                                    to: pt(*to),
+                                    color: *color,
+                                    width: width * g.k,
+                                }),
+                                Item::Disc {
+                                    center,
+                                    radius,
+                                    color,
+                                } => ops.push(PreviewOp::Disc {
+                                    center: pt(*center),
+                                    radius: radius * g.k,
+                                    color: *color,
+                                }),
+                                Item::Poly {
+                                    points,
+                                    closed,
+                                    fill,
+                                    stroke,
+                                } => ops.push(PreviewOp::Poly {
+                                    points: points.iter().map(|p| pt(*p)).collect(),
+                                    closed: *closed,
+                                    fill: *fill,
+                                    stroke: stroke.map(|(c, w)| (c, w * g.k)),
+                                }),
+                                Item::Image { rect, .. } => {
+                                    ops.push(PreviewOp::Picture { rect: area(*rect) })
+                                }
+                                Item::Link { .. } => {}
+                            }
+                        }
                     }
-                    Item::Frame {
-                        rect, color, width, ..
-                    } => ops.push(PreviewOp::Rect {
-                        rect: area(*rect),
-                        fill: None,
-                        stroke: Some((*color, width * g.k)),
-                    }),
-                    Item::Line {
-                        from,
-                        to,
-                        color,
-                        width,
-                    } => ops.push(PreviewOp::Line {
-                        from: pt(*from),
-                        to: pt(*to),
-                        color: *color,
-                        width: width * g.k,
-                    }),
-                    Item::Disc {
-                        center,
-                        radius,
-                        color,
-                    } => ops.push(PreviewOp::Disc {
-                        center: pt(*center),
-                        radius: radius * g.k,
-                        color: *color,
-                    }),
-                    Item::Poly {
-                        points,
-                        closed,
-                        fill,
-                        stroke,
-                    } => ops.push(PreviewOp::Poly {
-                        points: points.iter().map(|p| pt(*p)).collect(),
-                        closed: *closed,
-                        fill: *fill,
-                        stroke: stroke.map(|(c, w)| (c, w * g.k)),
-                    }),
-                    Item::Image { rect, .. } => ops.push(PreviewOp::Picture { rect: area(*rect) }),
-                    Item::Link { .. } => {}
-                }
-            }
-            for highlighter in [true, false] {
-                for shape in plan
-                    .laid
-                    .ink
-                    .iter()
-                    .filter(|i| i.highlighter == highlighter)
-                {
-                    if ops.len() >= MAX_OPS {
-                        break;
-                    }
-                    if shows_in(shape.bounds, false, top, bottom) {
+                    Slot::Shape(_) => {}
+                    Slot::Ink(i) => {
+                        let Some(shape) = plan.laid.ink.get(*i) else {
+                            continue;
+                        };
+                        if ops.len() >= MAX_OPS || !shows_in(shape.bounds, false, top, bottom) {
+                            continue;
+                        }
                         ops.push(PreviewOp::Ink {
                             triangles: shape
                                 .triangles
@@ -201,7 +207,7 @@ pub(super) fn build(input: &PdfInput<'_>, max: usize) -> Result<Vec<PreviewSheet
                                 .collect(),
                             color: shape.color,
                             opacity: shape.opacity,
-                            highlighter,
+                            highlighter: shape.highlighter,
                         });
                     }
                 }

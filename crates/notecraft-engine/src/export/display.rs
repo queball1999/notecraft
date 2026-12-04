@@ -218,6 +218,8 @@ impl Item {
 /// One ink stroke ready to draw: a filled shape.
 #[derive(Clone, Debug)]
 pub struct InkShape {
+    /// Where the stroke is in `PdfPage::strokes`.
+    pub src: usize,
     /// Triangles, three points each, all wound the same way.
     pub triangles: Vec<[(f32, f32); 3]>,
     pub color: Rgb,
@@ -242,6 +244,8 @@ pub struct ShapePart {
 /// One shape of the page ready to draw: the fill first, then the outline parts and arrow heads.
 #[derive(Clone, Debug)]
 pub struct ShapeDraw {
+    /// Where the shape is in `PdfPage::shapes`.
+    pub src: usize,
     pub parts: Vec<ShapePart>,
     pub bounds: Rect,
 }
@@ -255,9 +259,116 @@ pub struct Laid {
     pub ink: Vec<InkShape>,
     /// The vertical extent of every line of text, for finding places to cut.
     pub text_bands: Vec<(f32, f32)>,
+    /// Who the items belong to, as a change log: from item index `n` on, items belong to the
+    /// owner (a container or placed object id) until the next entry. Items before the first
+    /// entry, and entries with `None`, belong to the page text that flows.
+    pub owners: Vec<(usize, Option<String>)>,
+    /// The paint order across kinds, or `None` for the default (docs/markdown.md section 3.4).
+    pub layers: Option<Vec<super::order::Layer>>,
+}
+
+/// One thing to draw, in paint order: a run of items, a shape, or a stroke.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Slot {
+    Items(std::ops::Range<usize>),
+    /// An index into `Laid::shapes`.
+    Shape(usize),
+    /// An index into `Laid::ink`.
+    Ink(usize),
 }
 
 impl Laid {
+    /// The runs of items that belong to `owner` (`None`: the text that flows, and anything
+    /// whose owner is not in `listed`).
+    fn item_runs(&self, wanted: impl Fn(Option<&str>) -> bool) -> Vec<std::ops::Range<usize>> {
+        let mut out: Vec<std::ops::Range<usize>> = Vec::new();
+        let mut edges: Vec<(usize, Option<&str>)> = Vec::new();
+        if self.owners.first().is_none_or(|(at, _)| *at > 0) {
+            edges.push((0, None));
+        }
+        edges.extend(self.owners.iter().map(|(at, o)| (*at, o.as_deref())));
+        for (k, (start, owner)) in edges.iter().enumerate() {
+            let end = edges
+                .get(k + 1)
+                .map_or(self.items.len(), |(next, _)| *next)
+                .min(self.items.len());
+            if *start >= end || !wanted(*owner) {
+                continue;
+            }
+            match out.last_mut() {
+                Some(last) if last.end == *start => last.end = end,
+                _ => out.push(*start..end),
+            }
+        }
+        out
+    }
+
+    /// What to draw, in paint order. With the default order that is every item (placed
+    /// pictures and files in layout order), then the shapes, then the ink (highlighters
+    /// first). With an order from the page's `z`, the text that flows comes first, then each
+    /// layer in turn; within a run of ink the highlighters are drawn before the pens.
+    pub fn slots(&self) -> Vec<Slot> {
+        use super::order::Layer;
+        let ink_of = |srcs: &[usize]| -> Vec<usize> {
+            let at: Vec<usize> = (0..self.ink.len())
+                .filter(|i| self.ink.get(*i).is_some_and(|s| srcs.contains(&s.src)))
+                .collect();
+            let lamps = at.iter().copied().filter(|i| self.ink[*i].highlighter);
+            let pens = at.iter().copied().filter(|i| !self.ink[*i].highlighter);
+            lamps.chain(pens).collect()
+        };
+        let Some(layers) = &self.layers else {
+            let mut out = vec![Slot::Items(0..self.items.len())];
+            out.extend((0..self.shapes.len()).map(Slot::Shape));
+            out.extend(
+                (0..self.ink.len())
+                    .filter(|i| self.ink[*i].highlighter)
+                    .map(Slot::Ink),
+            );
+            out.extend(
+                (0..self.ink.len())
+                    .filter(|i| !self.ink[*i].highlighter)
+                    .map(Slot::Ink),
+            );
+            return out;
+        };
+        let listed: std::collections::HashSet<&str> = layers
+            .iter()
+            .filter_map(|l| match l {
+                Layer::Layout(ids) => Some(ids.iter().map(String::as_str)),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        let mut out: Vec<Slot> = self
+            .item_runs(|owner| owner.is_none_or(|o| !listed.contains(o)))
+            .into_iter()
+            .map(Slot::Items)
+            .collect();
+        for layer in layers {
+            match layer {
+                Layer::Layout(ids) => {
+                    for id in ids {
+                        out.extend(
+                            self.item_runs(|owner| owner == Some(id.as_str()))
+                                .into_iter()
+                                .map(Slot::Items),
+                        );
+                    }
+                }
+                Layer::Shapes(srcs) => {
+                    for src in srcs {
+                        if let Some(i) = self.shapes.iter().position(|s| s.src == *src) {
+                            out.push(Slot::Shape(i));
+                        }
+                    }
+                }
+                Layer::Ink(srcs) => out.extend(ink_of(srcs).into_iter().map(Slot::Ink)),
+            }
+        }
+        out
+    }
+
     /// The box around everything, or `None` for an empty page.
     pub fn bounds(&self) -> Option<Rect> {
         let items = self.items.iter().map(Item::bounds);

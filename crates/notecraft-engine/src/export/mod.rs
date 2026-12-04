@@ -20,6 +20,7 @@ mod ink;
 mod layout;
 mod model;
 mod notebook_zip;
+mod order;
 mod paginate;
 mod preview;
 mod shapes;
@@ -133,3 +134,5 @@ fn build(input: &PdfInput<'_>) -> Result<PdfOutput, PdfError> {
 mod html_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod zorder_tests;

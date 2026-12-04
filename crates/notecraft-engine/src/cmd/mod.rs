@@ -73,6 +73,8 @@ mod url_tests;
 mod window;
 #[cfg(test)]
 mod window_tests;
+#[cfg(test)]
+mod zorder_tests;
 
 use std::fmt;
 

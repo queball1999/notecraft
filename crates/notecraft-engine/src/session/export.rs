@@ -330,6 +330,7 @@ impl Session {
             out.text = visible(text);
             out.containers = self.page_containers(&page.id);
             out.objects = self.page_objects(&page.id).to_vec();
+            out.z = self.page_z(&page.id).to_vec();
             out.strokes = self
                 .ink
                 .layer(&page.id)
@@ -377,6 +378,7 @@ impl Session {
                 .collect();
             out.strokes = canvas.strokes;
             out.shapes = canvas.shapes;
+            out.z = canvas.z;
             out.style = if read.truncated {
                 PageStyle::default()
             } else {

@@ -8,8 +8,6 @@
 //! through [`Op::SetContainer`], and deleting a picture, file, or container removes its
 //! markdown from the page text.
 
-use std::collections::BTreeSet;
-
 use notecraft_canvas::select::{union, Region};
 use notecraft_core::{Aabb, InkColor, InkPoint, Shape, Stroke, Vec2};
 use notecraft_markdown::containers::split_containers;
@@ -46,6 +44,33 @@ fn shifted(stroke: &Stroke, dx: f32, dy: f32) -> Stroke {
         .map(|p| InkPoint::new(p.x + dx, p.y + dy, p.pressure))
         .collect();
     next
+}
+
+/// The move operations that turn a list of `len` items into the order `want` (entry `k` is the
+/// old position of the item that ends at `k`): for each place that is not right yet, a delete
+/// at the item's current position and an insert at its place. `make(old, from, to)` builds
+/// that pair for the item first at `old`, now at `from`, going to `to`.
+fn permute<T>(
+    len: usize,
+    want: &[usize],
+    make: impl Fn(usize, usize, usize) -> Option<(T, T)>,
+) -> Vec<(T, T)> {
+    let mut current: Vec<usize> = (0..len).collect();
+    let mut out = Vec::new();
+    for (k, old) in want.iter().enumerate() {
+        if current.get(k) == Some(old) {
+            continue;
+        }
+        let Some(j) = current.iter().position(|c| c == old) else {
+            continue;
+        };
+        if let Some(pair) = make(*old, j, k) {
+            out.push(pair);
+        }
+        current.remove(j);
+        current.insert(k, *old);
+    }
+    out
 }
 
 /// The box of a layout object, from the measured boxes.
@@ -629,102 +654,136 @@ impl Session {
         }
     }
 
-    /// Move the selected strokes and shapes in paint order, as one undo step. Strokes keep
-    /// their order among strokes and shapes among shapes (shapes paint below ink, docs/markdown.md
-    /// section 3.4). Returns how many objects changed place.
+    /// Move the selected objects in the paint order of the page, as one undo step: strokes,
+    /// shapes, and the pictures, files, and containers that have a place of their own share
+    /// one order (docs/markdown.md section 3.4). Forward and Backward move each selected
+    /// object one place past a neighbor that is not selected, whatever its kind. Objects the
+    /// text flows (a container or picture with no place of its own) are not in the order and
+    /// are left where they are. The ink and shape lists are reordered to match, and the `z`
+    /// list is written only when the order is not the default. Returns how many objects
+    /// changed place.
     pub(crate) fn arrange_selection(&mut self, how: Arrange) -> usize {
+        use notecraft_canvas::zorder::ZKind;
         let Ok(page) = self.editable_page() else {
             return 0;
         };
-        let items = self.acted_on_objects();
-        let wanted: BTreeSet<&str> = items
+        let wanted = self.acted_on_objects();
+        let all = self.z_items(&page);
+        let order = crate::zorder::order(self.page_z(&page), &all);
+        let flags: Vec<bool> = order
             .iter()
-            .filter_map(|i| match i {
-                ObjectRef::Stroke(id) => Some(id.as_str()),
-                _ => None,
+            .map(|i| {
+                all.get(*i)
+                    .is_some_and(|item| wanted.contains(&item.object))
             })
             .collect();
-        let wanted_shapes: BTreeSet<&str> = items
+        if !flags.iter().any(|f| *f) {
+            return 0;
+        }
+        let target = arranged(&flags, how);
+        let new_order: Vec<usize> = target
             .iter()
-            .filter_map(|i| match i {
-                ObjectRef::Shape(id) => Some(id.as_str()),
-                _ => None,
-            })
+            .filter_map(|k| order.get(*k).copied())
             .collect();
-        let mut ops = Vec::new();
-        let mut moved = 0;
+        if new_order == order {
+            return 0;
+        }
+        let moved = target
+            .iter()
+            .enumerate()
+            .filter(|(k, from)| k != *from && flags.get(**from).copied().unwrap_or(false))
+            .count();
 
-        if let Some(layer) = self.ink.layer(&page) {
-            let flags: Vec<bool> = layer
-                .strokes()
+        // The new order of each list, as old list positions.
+        let kind_of = |i: usize| all.get(i).map(|item| item.kind);
+        let first_of = |kind: ZKind| all.iter().position(|item| item.kind == kind).unwrap_or(0);
+        let list_order = |kind: ZKind| -> Vec<usize> {
+            let first = first_of(kind);
+            new_order
                 .iter()
-                .map(|s| wanted.contains(s.id.as_str()))
-                .collect();
-            let target = arranged(&flags, how);
-            let mut current: Vec<usize> = (0..flags.len()).collect();
-            for (k, want) in target.iter().enumerate() {
-                if current.get(k) == Some(want) {
-                    continue;
-                }
-                let Some(j) = current.iter().position(|c| c == want) else {
-                    continue;
-                };
-                let Some(stroke) = layer.strokes().get(*want) else {
-                    continue;
-                };
-                ops.push(Op::DeleteStroke {
-                    page: page.clone(),
-                    index: j,
-                    stroke: stroke.clone(),
-                });
-                ops.push(Op::InsertStroke {
-                    page: page.clone(),
-                    index: k,
-                    stroke: stroke.clone(),
-                });
-                current.remove(j);
-                current.insert(k, *want);
-                if flags.get(*want).copied().unwrap_or(false) {
-                    moved += 1;
-                }
-            }
+                .filter(|i| kind_of(**i) == Some(kind))
+                .map(|i| i - first)
+                .collect()
+        };
+        let mut ops = Vec::new();
+        if let Some(layer) = self.ink.layer(&page) {
+            let want = list_order(ZKind::Stroke);
+            permute(layer.len(), &want, |old, from, to| {
+                let stroke = layer.strokes().get(old).cloned()?;
+                Some((
+                    Op::DeleteStroke {
+                        page: page.clone(),
+                        index: from,
+                        stroke: stroke.clone(),
+                    },
+                    Op::InsertStroke {
+                        page: page.clone(),
+                        index: to,
+                        stroke,
+                    },
+                ))
+            })
+            .into_iter()
+            .for_each(|(a, b)| ops.extend([a, b]));
         }
         if let Some(layer) = self.ink.shape_layer(&page) {
-            let flags: Vec<bool> = layer
-                .shapes()
+            let want = list_order(ZKind::Shape);
+            permute(layer.shapes().len(), &want, |old, from, to| {
+                let shape = layer.shapes().get(old).cloned()?;
+                Some((
+                    Op::EditShape {
+                        page: page.clone(),
+                        index: from,
+                        before: Some(shape.clone()),
+                        after: None,
+                    },
+                    Op::EditShape {
+                        page: page.clone(),
+                        index: to,
+                        before: None,
+                        after: Some(shape),
+                    },
+                ))
+            })
+            .into_iter()
+            .for_each(|(a, b)| ops.extend([a, b]));
+        }
+
+        // The default order once the lists are reordered: layout objects as they are, then the
+        // shapes and strokes in their new list order. When the new order is that, no list.
+        let first_shape = first_of(ZKind::Shape);
+        let first_stroke = first_of(ZKind::Stroke);
+        let layout_len = all
+            .iter()
+            .take_while(|item| item.kind == ZKind::Layout)
+            .count();
+        let default_after: Vec<usize> = (0..layout_len)
+            .chain(
+                list_order(ZKind::Shape)
+                    .into_iter()
+                    .map(|i| i + first_shape),
+            )
+            .chain(
+                list_order(ZKind::Stroke)
+                    .into_iter()
+                    .map(|i| i + first_stroke),
+            )
+            .collect();
+        let after: Vec<String> = if default_after == new_order {
+            Vec::new()
+        } else {
+            new_order
                 .iter()
-                .map(|s| wanted_shapes.contains(s.id.as_str()))
-                .collect();
-            let target = arranged(&flags, how);
-            let mut current: Vec<usize> = (0..flags.len()).collect();
-            for (k, want) in target.iter().enumerate() {
-                if current.get(k) == Some(want) {
-                    continue;
-                }
-                let Some(j) = current.iter().position(|c| c == want) else {
-                    continue;
-                };
-                let Some(shape) = layer.shapes().get(*want) else {
-                    continue;
-                };
-                ops.push(Op::EditShape {
-                    page: page.clone(),
-                    index: j,
-                    before: Some(shape.clone()),
-                    after: None,
-                });
-                ops.push(Op::EditShape {
-                    page: page.clone(),
-                    index: k,
-                    before: None,
-                    after: Some(shape.clone()),
-                });
-                current.remove(j);
-                current.insert(k, *want);
-                if flags.get(*want).copied().unwrap_or(false) {
-                    moved += 1;
-                }
-            }
+                .filter_map(|i| all.get(*i).map(|item| item.id.clone()))
+                .collect()
+        };
+        let before = self.page_z(&page).to_vec();
+        if before != after {
+            ops.push(Op::SetZ {
+                page: page.clone(),
+                before,
+                after,
+            });
         }
         if ops.is_empty() {
             return 0;

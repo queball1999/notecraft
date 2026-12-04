@@ -25,7 +25,7 @@ pub fn shapes(strokes: &[Stroke]) -> Vec<InkShape> {
     };
     let mut out = Vec::new();
     let mut total = 0usize;
-    for stroke in strokes {
+    for (src, stroke) in strokes.iter().enumerate() {
         if total >= MAX_TRIANGLES {
             break;
         }
@@ -87,6 +87,7 @@ pub fn shapes(strokes: &[Stroke]) -> Vec<InkShape> {
             [s[0], s[1], s[2]]
         };
         out.push(InkShape {
+            src,
             triangles,
             color,
             opacity,
