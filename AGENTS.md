@@ -8,7 +8,7 @@ NoteCraft is a clean-room, open-source note-taking app. It is related to the Art
 - "OneNote" is used only to describe the workflow NoteCraft is compatible with. It is a trademark of its owner. NoteCraft is not affiliated with, sponsored by, or endorsed by it.
 - NoteCraft compares itself only to OneNote. Do not name or compare against any other note-taking app in docs, code, commits, or PRs. Wikilinks, backlinks, and the graph view are described as NoteCraft features in their own right.
 - Every bundled asset (fonts, icons, images, test data) needs a row in [ATTRIBUTION.md](ATTRIBUTION.md) with author, source, and license. `cargo xtask assets` fails if one is missing.
-- Use original or openly licensed (MIT, Apache-2.0, CC0, OFL) assets only.
+- Use original or openly licensed (MIT, Apache-2.0, CC0, OFL) assets only. Exception: the spell check word list (`assets/dictionaries/`) is under the permissive SCOWL license, whose notice must ship beside it (maintainer decision, 2026-12-04).
 
 ### Scope: OneNote parity first
 
