@@ -34,11 +34,12 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 pub use fonts::{FontSource, PdfFonts};
 pub use html::{
     export_html, sniff_mime, HtmlAsset, HtmlAssets, HtmlError, HtmlInput, HtmlOptions, HtmlOutput,
-    NoAssets, MAX_HTML_BYTES, MAX_PICTURE_BYTES,
+    NoAssets, MAX_HTML_BYTES, MAX_HTML_FILES_TOTAL, MAX_HTML_FILE_BYTES, MAX_PICTURE_BYTES,
 };
 pub use model::{
     Fit, NoPictures, Orientation, PdfError, PdfInput, PdfOptions, PdfOutput, PdfPage,
-    PictureSource, Tile,
+    PictureSource, Tile, MAX_ATTACHMENTS_TOTAL, MAX_ATTACHMENT_BYTES, MAX_ORIGINALS_TOTAL,
+    MAX_ORIGINAL_BYTES,
 };
 pub use notebook_zip::{
     is_excluded as zip_excludes, zip_notebook, ZipError, ZipReport, MAX_ZIP_BYTES, MAX_ZIP_ENTRIES,
@@ -72,6 +73,7 @@ pub fn preview_sheets(input: &PdfInput<'_>, max: usize) -> Result<Vec<PreviewShe
 
 /// Lay out and cut every page: the plan both the PDF writer and the preview draw from.
 fn plan(
+    full_quality: bool,
     input: &PdfInput<'_>,
 ) -> Result<(Vec<write::Planned>, Vec<Tile>, fonts::FaceSet), PdfError> {
     let mut faces = fonts::FaceSet::new(input.fonts).ok_or(PdfError::NoFont)?;
@@ -82,6 +84,12 @@ fn plan(
         pictures: input.pictures,
         export_pages: &export_pages,
         options: input.options,
+        full_quality,
+        original_budget: std::cell::Cell::new(if full_quality {
+            model::MAX_ORIGINALS_TOTAL
+        } else {
+            0
+        }),
     };
     let mut planned = Vec::with_capacity(input.pages.len());
     let mut tiles = Vec::new();
@@ -119,13 +127,20 @@ fn plan(
 }
 
 fn build(input: &PdfInput<'_>) -> Result<PdfOutput, PdfError> {
-    let (planned, tiles, mut faces) = plan(input)?;
-    let (bytes, page_count) =
-        write::write_document(&planned, &mut faces, input.options, input.title)?;
+    let (planned, tiles, mut faces) = plan(true, input)?;
+    let written = write::write_document(
+        &planned,
+        &mut faces,
+        input.options,
+        input.title,
+        input.pictures,
+    )?;
     Ok(PdfOutput {
-        bytes,
-        page_count,
+        bytes: written.bytes,
+        page_count: written.pages,
         tiles,
+        files_embedded: written.files_embedded,
+        files_left_out: written.files_left_out,
     })
 }
 

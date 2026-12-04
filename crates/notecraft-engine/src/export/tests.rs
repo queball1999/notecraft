@@ -592,3 +592,5 @@ fn shapes_are_vector_paths_in_paint_order_under_the_ink() {
     let plain = export(&[page("nb/p.md", "Plain", "Some text.\n")]);
     assert!(!content_of(&plain, 1).contains("0 0 1 rg"));
 }
+
+mod extra;

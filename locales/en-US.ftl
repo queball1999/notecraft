@@ -1294,6 +1294,9 @@ toast-quit-kept = { $count ->
 toast-export-pdf-done = { $pages ->
     [one] Saved { $pages } page as a PDF: { $path }
    *[other] Saved { $pages } pages as a PDF: { $path }
+}{ $files_left_out ->
+    [0] { "" }
+   *[other] . { $files_left_out } attached file(s) are shown as an icon and name only (missing or too large to embed).
 }
 toast-export-html-done = { $pages ->
     [one] Saved { $pages } page as an HTML file: { $path }
@@ -1304,6 +1307,9 @@ toast-export-html-done = { $pages ->
 }{ $left_out ->
     [0] { "" }
    *[other] . { $left_out } picture(s) were left out to stay under { $limit_mb } MB.
+}{ $files_left_out ->
+    [0] { "" }
+   *[other] . { $files_left_out } attached file(s) are shown as an icon and name only (missing or too large to embed).
 }
 toast-export-zip-done = Saved the notebook ({ $files } files) as a zip: { $path }{ $skipped ->
     [0] { "" }

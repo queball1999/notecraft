@@ -165,6 +165,8 @@ pub(super) fn export_pdf(
             "pages": job.pages.len(),
             "pdf_pages": out.page_count,
             "bytes": out.bytes.len(),
+            "files_embedded": out.files_embedded,
+            "files_left_out": out.files_left_out,
         }),
     })
 }
@@ -224,7 +226,7 @@ fn scope_of(id: CommandId, args: &Map<String, Value>) -> Result<PdfScope, Comman
 
 /// `file.export_html { scope?, path, include_title?, page_style? }`: write the page shown, or
 /// every page of the section shown, to one self-contained HTML file. Returns `{ path, scope,
-/// pages, bytes, max_bytes, pictures_left_out, truncated }`.
+/// pages, bytes, max_bytes, pictures_left_out, files_embedded, files_left_out, truncated }`.
 pub(super) fn export_html(
     session: &mut Session,
     args: &Map<String, Value>,
@@ -258,6 +260,8 @@ pub(super) fn export_html(
             "bytes": out.html.len(),
             "max_bytes": options.max_bytes,
             "pictures_left_out": out.pictures_left_out,
+            "files_embedded": out.files_embedded,
+            "files_left_out": out.files_left_out,
             "truncated": out.truncated,
         }),
     })
@@ -363,6 +367,53 @@ mod tests {
         let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(text.contains("First page text"), "{text}");
         assert!(text.contains("Second page text"), "{text}");
+    }
+
+    #[test]
+    fn file_attachments_travel_inside_the_pdf_and_the_html_file() {
+        let dir = tempfile::TempDir::new().expect("temp dir");
+        let notebook = dir.path().join("nb");
+        std::fs::create_dir_all(notebook.join("Sec/attachments")).expect("folders");
+        std::fs::write(
+            notebook.join("Sec/Files.md"),
+            "# Files\n\n[data.csv](attachments/data.csv)\n\n[gone.csv](attachments/gone.csv)\n",
+        )
+        .expect("page");
+        std::fs::write(notebook.join("Sec/attachments/data.csv"), b"a,b\n1,2\n").expect("file");
+        let mut session = Session::new();
+        Registry::builtin()
+            .run(
+                &mut session,
+                "file.open_notebook",
+                json!({ "path": notebook.to_string_lossy() }),
+            )
+            .expect("open");
+        let pdf = dir.path().join("files.pdf");
+        let out = run(&mut session, json!({ "path": pdf.to_string_lossy() })).expect("pdf");
+        assert_eq!(out["files_embedded"], json!(1));
+        assert_eq!(out["files_left_out"], json!(1));
+        let doc = lopdf::Document::load_mem(&std::fs::read(&pdf).expect("pdf")).expect("valid");
+        let has_file = doc.objects.values().any(|o| {
+            matches!(o, lopdf::Object::Stream(s)
+                if s.dict.get(b"Type").and_then(lopdf::Object::as_name).is_ok_and(|n| n == b"EmbeddedFile")
+                    && s.decompressed_content().is_ok_and(|c| c == b"a,b\n1,2\n"))
+        });
+        assert!(has_file, "the csv is inside the PDF");
+        let html_path = dir.path().join("files.html");
+        let out = run_id(
+            &mut session,
+            "file.export_html",
+            json!({ "path": html_path.to_string_lossy() }),
+        )
+        .expect("html");
+        assert_eq!(out["files_embedded"], json!(1));
+        assert_eq!(out["files_left_out"], json!(1));
+        let html = std::fs::read_to_string(&html_path).expect("html");
+        // "a,b\n1,2\n" in base64.
+        assert!(
+            html.contains("download=\"data.csv\" href=\"data:text/csv;base64,YSxiCjEsMgo=\""),
+            "{html}"
+        );
     }
 
     #[test]
