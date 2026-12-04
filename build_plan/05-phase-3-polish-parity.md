@@ -1,6 +1,6 @@
 # Phase 3: polish and parity
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-12-04. Change: PR 3.17 Notes (landed): the OneNote import (feat/onenote-import); earlier: PR 3.16 Notes (landed): the OneNote file reader (feat/onenote-reader); earlier: OneNote import decisions recorded under PR 3.16 (maintainer); earlier: PR 3.16 design doc drafted (docs/onenote-import.md); earlier: follow-up notes for PR 3.2, 3.9, and 3.11 (fix/phase3-finish); earlier: PR 3.2 notes: the recognizer and replay follow-up (fix/ink-shape-more); earlier: PR 3.3 follow-up note (fix/canvas-zorder); earlier: PR 3.9 follow-up note (fix/single-instance); earlier: PR 3.5 follow-up notes (fix/versions-templates); earlier: PR 3.6 and 3.8 follow-up notes (fix/export-attachments); earlier: PR 3.12 landed (performance targets), Notes (landed) added; earlier: ribbon groups collapse to fit the window width (fix/ribbon-fit, follow-up to PR 3.11); earlier: PR 3.11 landed (localization plumbing), Notes (landed) added; earlier: PR 3.15 notes (landed); earlier: PR 3.10 landed (touch and palm rejection), Notes (landed) added; earlier: PR 3.14 notes (landed); earlier: PR 3.8 notes (landed); earlier: PR 3.9 landed (Notes (landed) added); earlier: PR 3.7 landed (printing through craft-print), Notes (landed) added; earlier: PR 3.4 landed (tables and spell check), Notes (landed) added; earlier: PR 3.3 landed: Notes (landed) added (feat/selection-tools); earlier: PR 3.2 landed (Notes (landed) added); earlier: PR 3.6 landed (PDF export engine, EX-02); earlier: PR 3.1 landed: Notes (landed) added (feat/shapes); earlier: PR 3.5 landed (Notes (landed) added); earlier: release numbering stays on 0.0.x until the plan is complete (v0.1.0; maintainer decision); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: Phase 3 estimate 664-1,126 hours with OneNote import; OneNote import of every OneNote file type (`.one`, `.onex`, `.onetoc2`, `.onepkg`) moved into Phase 3 with full fidelity (PR 3.16, 3.17; maintainer decision, 2026-10-16); Ink Replay scheduled in PR 3.2 (maintainer decision, 2026-10-15); Phase 3 estimate 404-686 hours.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-12-04. Change: PR 3.18 to 3.20 added (observed OneNote structures, the OneNote writer, export and the notebook format switch; design in docs/onenote-write.md, decision 15), Phase 3 estimate 984-1,686 hours; earlier: PR 3.17 Notes (landed): the OneNote import (feat/onenote-import); earlier: PR 3.16 Notes (landed): the OneNote file reader (feat/onenote-reader); earlier: OneNote import decisions recorded under PR 3.16 (maintainer); earlier: PR 3.16 design doc drafted (docs/onenote-import.md); earlier: follow-up notes for PR 3.2, 3.9, and 3.11 (fix/phase3-finish); earlier: PR 3.2 notes: the recognizer and replay follow-up (fix/ink-shape-more); earlier: PR 3.3 follow-up note (fix/canvas-zorder); earlier: PR 3.9 follow-up note (fix/single-instance); earlier: PR 3.5 follow-up notes (fix/versions-templates); earlier: PR 3.6 and 3.8 follow-up notes (fix/export-attachments); earlier: PR 3.12 landed (performance targets), Notes (landed) added; earlier: ribbon groups collapse to fit the window width (fix/ribbon-fit, follow-up to PR 3.11); earlier: PR 3.11 landed (localization plumbing), Notes (landed) added; earlier: PR 3.15 notes (landed); earlier: PR 3.10 landed (touch and palm rejection), Notes (landed) added; earlier: PR 3.14 notes (landed); earlier: PR 3.8 notes (landed); earlier: PR 3.9 landed (Notes (landed) added); earlier: PR 3.7 landed (printing through craft-print), Notes (landed) added; earlier: PR 3.4 landed (tables and spell check), Notes (landed) added; earlier: PR 3.3 landed: Notes (landed) added (feat/selection-tools); earlier: PR 3.2 landed (Notes (landed) added); earlier: PR 3.6 landed (PDF export engine, EX-02); earlier: PR 3.1 landed: Notes (landed) added (feat/shapes); earlier: PR 3.5 landed (Notes (landed) added); earlier: release numbering stays on 0.0.x until the plan is complete (v0.1.0; maintainer decision); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: Phase 3 estimate 664-1,126 hours with OneNote import; OneNote import of every OneNote file type (`.one`, `.onex`, `.onetoc2`, `.onepkg`) moved into Phase 3 with full fidelity (PR 3.16, 3.17; maintainer decision, 2026-10-16); Ink Replay scheduled in PR 3.2 (maintainer decision, 2026-10-15); Phase 3 estimate 404-686 hours.
 
 
 Goal: close the gap to OneNote for everyday use. Shapes, ink to shape, selection tools, table editing, spell check, trash and page versions, templates, print and PDF, HTML export, copy link to page, new window, Quick Access Toolbar, touch, localization plumbing, performance, and import of OneNote's own files (`.one`, `.onex`, `.onetoc2`, `.onepkg`). Ends with the v0.0.4 beta.
@@ -11,7 +11,7 @@ The full control channel, MCP server, full CLI, and plugins are not OneNote feat
 |---|---|
 | Phase branch | `phase/3-polish-parity` |
 | Hours | see "Estimate" |
-| Checklist rows | IN-07 to IN-10, CV-07 to CV-12, TX-07, TX-12, ST-09 to ST-11, AT-06, LK-04, EX-01 to EX-04, FM-09, FM-10, SH-16, SH-21 |
+| Checklist rows | IN-07 to IN-10, CV-07 to CV-12, TX-07, TX-12, ST-09 to ST-11, AT-06, LK-04, EX-01 to EX-04, FM-09, FM-10, SH-16, SH-21, FM-12, FM-13 |
 
 ## Entry criteria
 
@@ -404,6 +404,123 @@ PR 3.16 can start as soon as Phase 3 opens; PR 3.17 lands after the PRs it maps 
 
 Notes (landed, 2026-12-04): Branch `feat/onenote-import`. Built from the parts that need no corpus; the golden step (commit 6) waits for `crates/notecraft-onenote/tests/corpus/` (marked in `crates/notecraft-onenote-import/tests/corpus_goldens.rs`, listed in its `tests/README.md`). Commits: `feat(onenote): map the OneNote tree into NoteCraft pages and a report` (the plan's commits 1 to 4 together: one mapping crate, one report, tested by tree), `feat(engine): add file.import_onenote and the OneNote folder writer`, `feat(cli): add import-onenote to convert a OneNote file to a notebook`, `feat(ui): open and import OneNote files with an import report` (commit 5). What was built and the mapping table with its tests are in docs/onenote-import.md section 11. Decisions and deviations: (1) the mapping crate is L4, not L3 (decision 10): it uses the markdown writer (L3) and a layer may depend only on lower ones; (2) the disk side (the reader's Folder trait, sniffing, writing) is in the engine, `onenote_import.rs`; (3) the command takes `path`, `out`, and `open`; both paths are optional in the schema and the app fills them with pickers, headless without them fails with `invalid_args`; (4) File > Open and a drop route `.one`, `.onetoc2`, `.onepkg` to the import, `.onex` is refused; (5) the destination must be new or empty; (6) the MCP server cannot run the command (it writes a folder). Not done: corpus goldens, section and notebook colors, real section names, text link targets (reported), ink, shapes, page color, rule lines, merged cells, crop, rotation, and printouts (reported, decisions 1 and 12), page versions and authors.
 
+## PR 3.18: observed OneNote structures (ink, shapes, printouts, page color, links)
+
+| | |
+|---|---|
+| Branch | `feat/onenote-observed` off `phase/3-polish-parity` |
+| Hours | 60-110 |
+| Depends on | 3.16, 3.17, and the maintainer's samples (below) |
+| Rows | FM-09, FM-10 (finishes the parts the specs do not describe) |
+
+Clean-room rule: decision 14 of docs/onenote-import.md section 9b. The format of content the specs do not describe is worked out only from the bytes of the maintainer's own files, which stay private (decision 16). Every fact is marked (observed) in docs/onenote-import.md with the sample number it came from, described structurally. The reader treats observed structures leniently: what does not match is reported, never guessed. A structure counts as known only when two samples agree on it.
+
+Steps:
+
+- Wait for the first samples (S15, S1, and S10 are enough to start), then decode in the order ink, shapes, page color and rule lines, text link targets and `onenote:` links, section and notebook color and table of contents property ids, style ids, merged cells, crop and rotation, printouts, equations. A developer command `cargo xtask onenote-dump <file>` prints the header, transaction log, file nodes, and object property sets of a file as text (it uses only the reader; it ships here so PR 3.19 can use it).
+- Extend the reader tree with the new content (strokes with points, pressure, color, width, pen tip; highlighter; shapes; printout groups; page color; rule line kind and color; link targets; merged cells; crop and rotation) and map each into the import: ink to `notecraft-canvas` strokes and shapes, page color and rule lines to the page style, links to `[text](url)` and `[[Page]]`, printouts to the PR 3.8 printout form, merged cells to the table form PR 3.4 has, section and notebook colors. Rows of the import report that said "not readable" become real mappings, and the report keeps a line for whatever a sample did not explain.
+- LZX in `.onepkg` (decision 17): read from Microsoft's published LZX spec ([MS-PATCH] LZXD), bounded and fuzzed like the rest of the Cabinet reader.
+- An opt-in private test (`NOTECRAFT_ONENOTE_SAMPLES`, `#[ignore]`) reads every sample and checks the decoded structure against the sample's notes file. Committed tests use structures built by test builders from the same facts, never a copy of a OneNote file.
+- Update docs/onenote-import.md (new "observed" rows in section 5, a new section 12 "Observed structures (PR 3.18)") and docs/gaps.md.
+
+Samples the maintainer makes (OneNote desktop, Microsoft 365; keep them in one private folder). For each sample also write a short `<name>.txt` that says exactly what was done, in order, the OneNote version and build, and for ink and shapes the pen, color, and width picked in the UI. Do not edit a sample in anything else afterwards. Names are `S<n>-<short name>.one` unless said otherwise:
+
+| # | File | What to make |
+|---|---|---|
+| S1 | `S1-ink-one-stroke.one` | New section, one page, nothing else. With Draw > the default black pen (note its name and width), draw one single straight horizontal stroke with the ruler, then one single dot. Save |
+| S2 | `S2-ink-pens.one` | One page with four strokes, each a separate stroke: red thin pen, blue medium pen, green thick pen, and a yellow highlighter stroke over a line of typed text. Note each pen's name, color, and width |
+| S3 | `S3-ink-pressure.one` | Only if a pressure pen is available: one page with a stroke drawn light then hard, and the same drawn with the mouse. Note which is which |
+| S4 | `S4-ink-in-text.one` | A page with a typed paragraph and a pen stroke drawn across the middle of it, and a second page where a stroke is drawn inside a table cell and another inside an outline next to a picture |
+| S5 | `S5-ink-erase.one` | A page with three strokes; erase the middle one with the stroke eraser, and erase half of the third with the point eraser. Also keep a copy from before the erase named `S5a-before-erase.one` |
+| S6 | `S6-shapes.one` | One page with one each of: line, arrow, rectangle, rounded rectangle, ellipse, triangle, five point star, each with a known outline color and weight; one with a fill color; one rotated by 30 degrees. Note which is which |
+| S7 | `S7-ink-to-shape.one` | A page where a rectangle and an ellipse were drawn with a pen and converted with Ink to Shape, and the same two left as ink |
+| S8 | `S8-printout.one` | Insert > File Printout of a small PDF you made yourself (two pages, a few words on each, original content). Keep the PDF as `S8-printout-source.pdf` |
+| S9 | `S9-page-color-rules.one` | Five pages: default; page color light yellow; rule lines Narrow; rule lines College plus a rule line color; a Large grid with a page color. Note the exact menu choices |
+| S10 | `S10-links.one` | One page with: a web link on typed text (`https://example.org/a`), a pasted bare URL, a link to another page of the same section (Copy Link to Page, pasted), a link to a section (Copy Link to Section), a link to a paragraph, and a link to a page in a second section. Two other pages named `Target A` and `Target B` |
+| S11 | `S11-tables.one` | A 3 by 4 table with two merged cells (one horizontal, one vertical), different column widths, and a shaded cell; a second table with hidden borders; a third with a header row set |
+| S12 | `S12-picture-crop.one` | A picture inserted from a file you made, then cropped; a second copy rotated 90 degrees and a third flipped horizontally; one picture with alt text; one set as the page background if OneNote allows |
+| S13 | `S13-notebook/` and `S13.onepkg` | A notebook with a section group holding two sections, a second top level section, three different section colors, and a notebook color. Keep the notebook folder (the `.onetoc2` files and sections) and export the notebook as `.onepkg`. List the names inside the package with `expand -D S13.onepkg` and paste the list into the notes file |
+| S14 | `S14-equations.one` | Three equations typed with Alt+=: a fraction, a matrix, and `x^2 + y^2`; one converted by Ink to Math if available; plus the same text without math formatting |
+| S15 | `S15-baseline-a.one`, `S15-baseline-b.one`, `S15-baseline-c.one` | The smallest files: (a) a brand new section with one page that has a title and nothing else, saved and closed; (b) the same file after typing the word `a` and saving; (c) the same file after adding a second page and saving. The most important set for PR 3.19: it shows the minimal valid layout and how a save appends |
+| S16 | `S16-tags.one` | One page with a default tag of each of five kinds, a To Do checked and unchecked, a custom tag with its own name, icon, and colors, and a follow-up flag with a due date. Note the custom tag settings |
+| S17 | `S17-styles.one` | One page with Heading 1 to 6, Quote, Citation, Code, and Normal, each as one line of its own name; plus a line whose style was changed and then reset |
+| S18 | `S18-layout.one` | Three pages: one with the title, date, and time shown and two outlines at known positions and widths; one with page size Letter and one with A4 and custom margins; one with an outline resized by hand |
+| S19 | `S19-files.one` | A picture, an attached file (about 50 KB), and a large attached file (about 8 MB), so the file data store and any `_onefiles` folder show up; keep the whole folder |
+
+Do not send the samples anywhere. Tell the agent the folder path and set `NOTECRAFT_ONENOTE_SAMPLES` on the machine that runs the opt-in test.
+
+Commits:
+
+1. `feat(xtask): add onenote-dump to print the structure of a OneNote file`
+2. `feat(onenote): read observed ink, shapes, and page color`
+3. `feat(onenote): read observed link targets, colors, styles, and merged cells`
+4. `feat(onenote): read LZX packages`
+5. `feat(onenote): map observed structures into the import`
+6. `test(onenote): opt-in tests over the private samples`
+
+PR title: `feat(onenote): read the OneNote structures the specs leave out`.
+
+Notes (design drafted, 2026-12-04): docs/onenote-write.md section 1.9 says when the writer may write an observed structure (two samples, a round trip, a hand check).
+
+## PR 3.19: OneNote writer
+
+| | |
+|---|---|
+| Branch | `feat/onenote-writer` off `phase/3-polish-parity` |
+| Hours | 160-280 |
+| Depends on | 3.16, 3.17, and 3.18 for the observed structures (the writer starts with the spec only parts) |
+| Rows | FM-12 |
+
+Clean-room rule: the specs plus (observed) facts only (docs/onenote-write.md section 0). The design is docs/onenote-write.md; the maintainer reviews it and answers its open questions (section 7.2) before any code.
+
+Steps:
+
+- In `notecraft-onenote` (L2, wasm32): a `write` module tree: the revision store writer (header, transaction log with its sentinel, file node lists and fragments, object space, revision, and object group lists, global identification tables, property sets, file data store, CRC32 and the other check values), a `WriteTree` input type, the `.onetoc2` writer, the Cabinet writer (uncompressed, optional MSZIP), the carry API for preserved objects, and the reader's strict mode. Bounded: caps mirror the reader's limits; no `unsafe`, no panics.
+- New crate `notecraft-onenote-export` (L4, wasm32): the reverse mapping of docs/onenote-write.md section 1.8 from the NoteCraft model, markdown, and canvas into a `WriteTree`, with the `WriteReport`. Shared vocabulary (style ids, tag shapes, color tables) moves into a `vocab` module of `notecraft-onenote` so both mappings use one table.
+- Land it in hand checked steps: empty section, text and formatting, lists, tables, pictures and files, tags and tasks, section groups with `.onetoc2`, `.onepkg`, then the observed structures as PR 3.18 provides them. After each step the maintainer opens the generated file in OneNote (docs/onenote-write.md section 6.6) and records the result in section 8.
+- Tests: round trip properties (docs/onenote-write.md 2.1), golden bytes, strict read-back, the preservation test, fuzz targets `onenote_roundtrip` and writer bounds, and the opt-in private files test.
+
+Commits:
+
+1. `feat(onenote): add a strict mode to the reader`
+2. `feat(onenote): write the revision store file layout`
+3. `feat(onenote): write the object model for sections and pages`
+4. `feat(onenote): write notebooks and packages`
+5. `feat(onenote): map NoteCraft pages to OneNote objects with an export report`
+6. `feat(onenote): keep untouched pages and unknown objects when writing back`
+7. `test(onenote): round trip, golden, and fuzz tests for the writer`
+
+PR title: `feat(onenote): write OneNote sections, notebooks, and packages`.
+
+## PR 3.20: OneNote export, Save As, and the notebook format switch
+
+| | |
+|---|---|
+| Branch | `feat/onenote-export` off `phase/3-polish-parity` |
+| Hours | 100-170 |
+| Depends on | 3.19 |
+| Rows | FM-12, FM-13 |
+
+Steps (docs/onenote-write.md sections 3 and 4):
+
+- Commands `file.export_onenote_section`, `file.export_onenote_package`, `file.export_onenote_notebook`, `file.save_as`, `notebook.convert`, `notebook.format`, `file.sync_onenote`, and the two section conflict answers; File > Export items, the new File > Save As page, and the export report toast.
+- A storage format setting per notebook (`storage` and `format = 2` in `notebook.toml`), a notebook `root` and `content_root` in the session, the working copy in the settings folder, and `OneNoteStore` in the engine: the sync after page saves (debounced, atomic through craft-atomic), the watcher on the `.one` files, outside change reload, the section conflict bar (after the existing bars in the stacking order), the copy of any file NoteCraft did not write, and the conversion journal.
+- The Notebook Properties dialog (`file.notebook_properties`, Coming Soon today) with the Storage format row and Convert, the status bar item, the preflight report, the backup, and the "Conversion report" page.
+- Command line: `notecraft-cli export --format onenote-section|onenote-package|onenote-notebook` (alias `export-onenote`) and `convert --to markdown|onenote [--yes]`; the MCP guard rules of docs/onenote-write.md 4.5.
+- Tests: sync and conflict tests on temp folders, conversion both ways with crash points, UI tests (egui_kittest) for the pages, dialog, and bar order, CLI tests, and the maintainer's hand checks (docs/onenote-write.md 6.6).
+
+Commits:
+
+1. `feat(engine): add the OneNote export commands and Save As`
+2. `feat(engine): store a notebook in OneNote format with a working copy`
+3. `feat(engine): sync sections to OneNote files and handle outside changes`
+4. `feat(engine): convert a notebook between formats with a backup and report`
+5. `feat(ui): add the Export items, Save As page, and Notebook Properties format switch`
+6. `feat(cli): add OneNote export formats and the convert subcommand`
+7. `test(onenote): sync, conversion, and UI tests`
+
+PR title: `feat(onenote): export, Save As, and store notebooks in OneNote format`.
+
 ## PR 3.13: close Phase 3 and ship the beta
 
 Follow 00-conventions.md section 6; release v0.0.4.
@@ -438,13 +555,17 @@ Not new features. Between v0.0.4 and v0.0.5, work only from docs/gaps.md: beta b
 | 3.15 MCP server | 24-40 |
 | 3.16 OneNote file reader | 140-240 |
 | 3.17 OneNote import | 120-200 |
-| Total | 664-1,126 |
+| 3.18 observed OneNote structures | 60-110 |
+| 3.19 OneNote writer | 160-280 |
+| 3.20 OneNote export, Save As, format switch | 100-170 |
+| Total | 984-1,686 |
 
 Beta hardening (section above) adds 80-160 hours outside the phase.
 
 ## Exit criteria
 
-- Every row listed at the top scored D (AT-06 may stay P, see PR 3.8).
+- Every row listed at the top scored D (AT-06 may stay P, see PR 3.8). FM-12 and FM-13 are D only when the maintainer's hand checks (docs/onenote-write.md section 6.6) pass in OneNote desktop for every structure the writer writes.
+- NoteCraft writes `.one` sections and `.onepkg` packages, a notebook can be stored in OneNote format and switched back, and every export says what it left out (decision 15).
 - The beta is followed by the hardening work above, ending in v0.0.5.
 - Overall parity about 70% (docs/target-app-parity.md).
 - v0.0.4 published.
@@ -483,3 +604,4 @@ Beta hardening (section above) adds 80-160 hours outside the phase.
 | 2026-12-04 | 3 | Follow-up notes for PR 3.2, 3.9, and 3.11 (fix/phase3-finish: Replay from Here, the toolbar below the ribbon, the remaining strings). |
 | 2026-12-04 | 3 | PR 3.16 and 3.17: design approved with the maintainer's decisions (docs/onenote-import.md section 9). |
 | 2026-12-04 | 3 | PR 3.17 Notes (landed): the OneNote import without the corpus goldens (feat/onenote-import). |
+| 2026-12-04 | 3 | PR 3.18 to 3.20 added after decision 15 (OneNote format save and export, notebook format switch, observed structures from the maintainer's samples); Phase 3 estimate 984-1,686 hours; design in docs/onenote-write.md. |
