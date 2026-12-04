@@ -3446,6 +3446,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "notecraft-onenote"
+version = "0.0.3"
+
+[[package]]
 name = "notecraft-storage"
 version = "0.0.3"
 dependencies = [

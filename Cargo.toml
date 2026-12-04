@@ -5,6 +5,7 @@ members = [
     "crates/notecraft-i18n",
     "crates/notecraft-storage",
     "crates/notecraft-model",
+    "crates/notecraft-onenote",
     "crates/notecraft-markdown",
     "crates/notecraft-canvas",
     "crates/notecraft-engine",
@@ -41,6 +42,7 @@ notecraft-core = { path = "crates/notecraft-core" }
 notecraft-i18n = { path = "crates/notecraft-i18n" }
 notecraft-storage = { path = "crates/notecraft-storage" }
 notecraft-model = { path = "crates/notecraft-model" }
+notecraft-onenote = { path = "crates/notecraft-onenote" }
 notecraft-markdown = { path = "crates/notecraft-markdown" }
 notecraft-canvas = { path = "crates/notecraft-canvas" }
 notecraft-engine = { path = "crates/notecraft-engine" }
