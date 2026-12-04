@@ -30,7 +30,7 @@ Run single steps with the commands in the left column while you work.
 
 ## Fuzz the parsers
 
-The page parsers (markdown blocks, frontmatter, container markers, the canvas block, `notebook.toml`, `.section.toml`, and the recovery journal) have `cargo fuzz` targets in `fuzz/`. That crate is outside the workspace and needs a nightly toolchain, so `cargo xtask ci` never builds it. The same checks run on stable inside `cargo test` as bounded, seeded mutation tests (`crates/notecraft-markdown/tests/fuzz_props.rs` and `crates/notecraft-storage/tests/fuzz_props.rs`).
+The page parsers (markdown blocks, frontmatter, container markers, the canvas block, `notebook.toml`, `.section.toml`, and the recovery journal) have `cargo fuzz` targets in `fuzz/`, and so do the OneNote file reader's three entry points (PR 3.16). That crate is outside the workspace and needs a nightly toolchain, so `cargo xtask ci` never builds it. The same checks run on stable inside `cargo test` as bounded, seeded mutation tests (`crates/notecraft-markdown/tests/fuzz_props.rs` and `crates/notecraft-storage/tests/fuzz_props.rs`).
 
 Manual run (there is no scheduled workflow; run each target for 30 minutes before a release):
 
@@ -41,7 +41,7 @@ cd fuzz
 cargo +nightly fuzz run markdown -- -max_total_time=1800
 ```
 
-Targets: `markdown`, `frontmatter`, `containers`, `canvas_block`, `notebook_toml`, `section_toml`, `recovery_journal`. A crash writes its input to `fuzz/artifacts/`; turn it into a regression test in the crate that owns the parser, then fix the parser. `fuzz/corpus/` and `fuzz/artifacts/` are not committed.
+Targets: `markdown`, `frontmatter`, `containers`, `canvas_block`, `notebook_toml`, `section_toml`, `recovery_journal`, `onenote_section`, `onenote_toc`, `onenote_package`. A crash writes its input to `fuzz/artifacts/`; turn it into a regression test in the crate that owns the parser, then fix the parser. `fuzz/corpus/` and `fuzz/artifacts/` are not committed.
 
 ## Layering
 
