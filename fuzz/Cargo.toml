@@ -90,3 +90,10 @@ path = "fuzz_targets/onenote_package.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "onenote_lzx"
+path = "fuzz_targets/onenote_lzx.rs"
+test = false
+doc = false
+bench = false

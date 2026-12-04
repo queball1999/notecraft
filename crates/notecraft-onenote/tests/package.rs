@@ -174,15 +174,17 @@ fn multi_cabinet_and_unknown_compression_are_not_supported() {
     let e = read_cab(&cab, &limits(), &mut Warnings::new(5)).unwrap_err();
     assert_eq!(e.kind, ReadErrorKind::Unsupported);
     let mut cab = build_cab(&[cf("a", b"x", 0)], Compress::None, true);
-    // typeCompress of the folder: LZX (3).
-    cab[36 + 6] = 0x03;
+    // typeCompress of the folder: Quantum (2) is not read, and that is an error, not an empty
+    // package.
+    cab[36 + 6] = 0x02;
     let mut w = Warnings::new(5);
-    let e = read_cab(&cab, &limits(), &mut w).unwrap();
-    assert!(e.is_empty());
-    assert!(w
-        .finish()
-        .iter()
-        .any(|x| x.kind == WarnKind::SkippedSection));
+    let e = read_cab(&cab, &limits(), &mut w).unwrap_err();
+    assert_eq!(e.kind, ReadErrorKind::Unsupported);
+    // An LZX folder with an impossible window size is a damaged cabinet.
+    let mut cab = build_cab(&[cf("a", b"x", 0)], Compress::None, true);
+    cab[36 + 6] = 0x03;
+    let e = read_cab(&cab, &limits(), &mut Warnings::new(5)).unwrap_err();
+    assert_eq!(e.kind, ReadErrorKind::BadCab);
 }
 
 #[test]
@@ -299,4 +301,39 @@ fn onepkg_without_toc_reads_sections_by_name() {
 fn a_package_that_is_not_a_cabinet_is_an_error() {
     let e = read_package(b"PK\x03\x04 not a cab", &ReadOptions::default()).unwrap_err();
     assert_eq!(e.kind, ReadErrorKind::BadCab);
+}
+
+// A real section file has no SectionDisplayName: the file name is the section name, in a
+// package with and without a table of contents. Such a package of one section has no
+// "no table of contents" note.
+#[test]
+fn a_section_without_a_display_name_takes_its_file_name() {
+    let unnamed = || {
+        build_store(&section_spec(
+            "",
+            vec![(0x30, 1, example_page(0x30, "P", 1))],
+            1,
+        ))
+    };
+    let cab = build_cab(
+        &[cf("Ali Laptop mount.one", &unnamed(), 0)],
+        Compress::None,
+        true,
+    );
+    let r = read_package(&cab, &ReadOptions::default()).unwrap();
+    assert_eq!(names(&r.value.entries), ["Ali Laptop mount"]);
+    assert!(
+        !r.warnings.iter().any(|w| w.kind == WarnKind::Other),
+        "{:?}",
+        r.warnings
+    );
+    // Two sections and no table of contents: the order rule is stated.
+    let cab = build_cab(
+        &[cf("A.one", &unnamed(), 0), cf("B.one", &unnamed(), 0)],
+        Compress::None,
+        true,
+    );
+    let r = read_package(&cab, &ReadOptions::default()).unwrap();
+    assert_eq!(names(&r.value.entries), ["A", "B"]);
+    assert!(r.warnings.iter().any(|w| w.kind == WarnKind::Other));
 }

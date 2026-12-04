@@ -365,3 +365,64 @@ pub fn toc_spec(names: &[&str]) -> StoreSpec {
         file_data: Vec::new(),
     }
 }
+
+/// A page with one picture in the file data store (`<ifndf>` with the GUID `guid(pic)`), and
+/// one more picture whose reference has no data when `dangling` is set.
+pub fn picture_page(space: u8, title: &str, pic: u8, dangling: bool) -> SpaceSpec {
+    page_space(
+        space,
+        title,
+        1,
+        false,
+        &|ids, objs| {
+            let mut oes = Vec::new();
+            let mut one = |ids: &mut u32, guid_byte: u8, name: &str, objs: &mut Vec<Obj>| {
+                let data = o(space, 0x80 + u32::from(guid_byte));
+                *ids += 1;
+                let img = o(space, *ids);
+                *ids += 1;
+                let oe = o(space, *ids);
+                objs.push(Obj::File {
+                    oid: data,
+                    jcid: 0x0008_0039,
+                    reference: format!("<ifndf>{}", guid(guid_byte)),
+                    extension: ".png".into(),
+                    bytes: None,
+                });
+                objs.push(Obj::prop(
+                    img,
+                    jcid::IMAGE_NODE,
+                    vec![
+                        (prop::PICTURE_CONTAINER, V::Oid(data)),
+                        (prop::IMAGE_FILENAME, V::Wz(name.into())),
+                        (prop::PICTURE_WIDTH, V::F32(2.0)),
+                        (prop::PICTURE_HEIGHT, V::F32(1.0)),
+                    ],
+                ));
+                objs.push(Obj::prop(
+                    oe,
+                    jcid::OUTLINE_ELEMENT_NODE,
+                    vec![(prop::CONTENT_CHILD_NODES, V::Oids(vec![img]))],
+                ));
+                oes.push(oe);
+            };
+            one(ids, pic, "Untitled picture.png", objs);
+            if dangling {
+                one(ids, pic.wrapping_add(1), "lost.png", objs);
+            }
+            oes
+        },
+        Vec::new(),
+    )
+}
+
+/// A section with one picture page. The picture bytes go in the file data store.
+pub fn picture_section(png: &[u8], dangling: bool) -> StoreSpec {
+    let mut spec = section_spec(
+        "Pics",
+        vec![(0x30, 1, picture_page(0x30, "Pictures", 0x77, dangling))],
+        1,
+    );
+    spec.file_data.push((guid(0x77), png.to_vec()));
+    spec
+}

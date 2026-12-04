@@ -125,8 +125,9 @@ pub enum WarnKind {
     MissingFileData,
     /// Invalid UTF-16 or extended ASCII text, replaced with U+FFFD or Windows-1252 guesses.
     BadText,
-    /// A part of a page the format records but the specifications do not describe, so it is
-    /// not read (ink, shapes, page color, rule lines, merged cells, crop, rotation, printouts).
+    /// An object the format records but the specifications do not describe, so it is not read
+    /// (ink and other objects with a JCID the specification does not list). Unknown
+    /// properties are not this kind: real files carry them everywhere.
     NotReadable,
     /// A hyperlink whose target the specifications do not describe.
     LinkTargetDropped,

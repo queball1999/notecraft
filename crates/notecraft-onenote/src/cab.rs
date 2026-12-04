@@ -3,12 +3,14 @@
 //! Microsoft Cabinet Format documentation: CFHEADER, CFFOLDER, CFFILE, CFDATA, the checksum
 //! method (CSUMCompute) and UTF names; MSZIP data per [MS-MCI] 2 (a 2 byte signature `CK`, then
 //! one deflate stream per block, history kept across blocks). docs/onenote-import.md section 4.3
-//! and decisions 5 and 6 of section 9. Only no compression and MSZIP are read; LZX waits for the
-//! corpus to show a need.
+//! and decisions 5 and 6 of section 9. No compression, MSZIP, and LZX ([MS-PATCH] 2.2, the LZXD
+//! format, see `lzx.rs`) are read; a folder with another method (Quantum) is an error, because
+//! a package whose sections cannot be unpacked has nothing to import.
 
 use crate::cursor::{le_uint, Cur};
 use crate::error::{Limit, Limits, ReadError, ReadErrorKind, Result, WarnKind, Warnings};
 use crate::inflate::inflate_append;
+use crate::lzx::Lzx;
 use std::collections::HashSet;
 
 /// CFHEADER.flags ([Cabinet Format] CFHEADER).
@@ -219,21 +221,9 @@ pub fn read_cab(data: &[u8], limits: &Limits, warnings: &mut Warnings) -> Result
             continue;
         }
         let remaining = limits.max_package_total.saturating_sub(total_out);
-        match read_folder(data, f, cb_data, remaining, limits, warnings) {
-            Ok(v) => {
-                total_out += v.len();
-                folder_data.push(Some(v));
-            }
-            Err(e) if e.kind == ReadErrorKind::Unsupported => {
-                warnings.push(
-                    WarnKind::SkippedSection,
-                    e.offset,
-                    format!("folder {fi} uses a compression method this reader does not support"),
-                );
-                folder_data.push(None);
-            }
-            Err(e) => return Err(e),
-        }
+        let v = read_folder(data, f, cb_data, remaining, limits, warnings)?;
+        total_out += v.len();
+        folder_data.push(Some(v));
     }
     let mut out = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
@@ -302,7 +292,21 @@ fn read_folder(
     warnings: &mut Warnings,
 ) -> Result<Vec<u8>> {
     let method = f.method & 0x000F;
-    if method > 1 {
+    let window_bits = u32::from((f.method >> 8) & 0x1F);
+    let mut lzx = match method {
+        0 | 1 => None,
+        // LZX: the window size is in bits 8 to 12 of typeCompress (Cabinet Format, CFFOLDER).
+        3 => Some(Lzx::new(window_bits).map_err(|_| {
+            ReadError::new(
+                ReadErrorKind::BadCab,
+                u64::from(f.start),
+                "CFFOLDER.typeCompress window size",
+            )
+            .clamp_to(data.len())
+        })?),
+        _ => None,
+    };
+    if method == 2 || method > 3 {
         return Err(ReadError::new(
             ReadErrorKind::Unsupported,
             u64::from(f.start),
@@ -338,7 +342,18 @@ fn read_folder(
             }
         }
         let before = out.len();
-        if method == 0 {
+        if let Some(lzx) = lzx.as_mut() {
+            // LZX: one frame per block, the window kept across blocks ([MS-PATCH] 2.2).
+            if before + cb_uncomp > cap {
+                return Err(ReadError::new(
+                    ReadErrorKind::LimitExceeded(Limit::PackageSize),
+                    at,
+                    "CFDATA",
+                ));
+            }
+            lzx.decode_frame(body, cb_uncomp, &mut out)
+                .map_err(|_| ReadError::new(ReadErrorKind::BadCab, at, "LZX data"))?;
+        } else if method == 0 {
             if before + body.len() > cap {
                 return Err(ReadError::new(
                     ReadErrorKind::LimitExceeded(Limit::PackageSize),
