@@ -23,13 +23,16 @@
 )]
 #![forbid(unsafe_code)]
 
+pub mod cab;
 pub mod cursor;
 pub mod error;
 pub mod fsshttpb;
 pub mod guid;
 pub mod header;
+pub mod inflate;
 pub mod model;
 pub mod nodelist;
+pub mod notebook;
 pub mod pid;
 pub mod propset;
 pub mod read;
@@ -43,8 +46,9 @@ pub use error::{
 pub use guid::{ExGuid, Guid};
 pub use header::{sniff, FileKind};
 pub use model::{Files, NoFiles};
+pub use notebook::{read_notebook, read_package, read_toc, Folder};
 pub use read::read_section;
-pub use tree::{Page, Section};
+pub use tree::{Notebook, Page, Section, Toc};
 
 /// Layer number, read by `cargo xtask layers`.
 pub const LAYER: u8 = 2;
