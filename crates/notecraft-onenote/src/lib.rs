@@ -28,9 +28,13 @@ pub mod error;
 pub mod fsshttpb;
 pub mod guid;
 pub mod header;
+pub mod model;
 pub mod nodelist;
+pub mod pid;
 pub mod propset;
+pub mod read;
 pub mod store;
+pub mod tree;
 pub mod txlog;
 
 pub use error::{
@@ -38,6 +42,9 @@ pub use error::{
 };
 pub use guid::{ExGuid, Guid};
 pub use header::{sniff, FileKind};
+pub use model::{Files, NoFiles};
+pub use read::read_section;
+pub use tree::{Page, Section};
 
 /// Layer number, read by `cargo xtask layers`.
 pub const LAYER: u8 = 2;
