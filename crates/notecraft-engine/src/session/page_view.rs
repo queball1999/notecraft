@@ -33,6 +33,8 @@ pub struct PageView {
     pub ink: Option<Arc<InkLayer>>,
     /// The shapes, back to front; `None` when the page has none.
     pub shapes: Option<Arc<ShapeLayer>>,
+    /// The `z` list as stored: ids in paint order across kinds (empty for the default order).
+    pub z: Vec<String>,
     /// The canvas block could not be read cleanly (a plain line for the user).
     pub problem: Option<String>,
 }
@@ -84,8 +86,22 @@ impl PageView {
             objects,
             ink,
             shapes,
+            z: read.z,
             problem: read.problem.map(|p| p.message()),
         }
+    }
+
+    /// The objects that have a place in the paint order, back to front, as the canvas and the
+    /// exports order them (docs/markdown.md section 3.4).
+    pub fn paint_order(&self) -> Vec<crate::selection::ObjectRef> {
+        let containers: Vec<Container> = self.containers.values().cloned().collect();
+        let strokes = self.ink.as_deref().map_or(&[][..], |l| l.strokes());
+        let shapes = self.shapes.as_deref().map_or(&[][..], |l| l.shapes());
+        let items = crate::zorder::items(&containers, &self.objects, shapes, strokes);
+        crate::zorder::order(&self.z, &items)
+            .into_iter()
+            .filter_map(|i| items.get(i).map(|item| item.object.clone()))
+            .collect()
     }
 
     /// The geometry of container `id`: its own place, or the flow layout at the default width.
@@ -120,6 +136,30 @@ mod tests {
         );
         assert!(!view.has_canvas_content());
         assert_eq!(view.container("c1"), Container::flow("c1"));
+    }
+
+    #[test]
+    fn the_z_list_orders_the_paint_order() {
+        use crate::selection::ObjectRef;
+        let block = |z: &str| {
+            format!("Hi\n\n```notecraft-canvas\n{{\"format\":1,\"containers\":{{\"c1\":{{\"x\":10,\"y\":20,\"w\":300}}}},\"ink\":[{{\"id\":\"s1\",\"tool\":\"pen\",\"color\":\"#112233\",\"width\":2,\"points\":[[1,1,0.5],[5,5,0.5]]}}],{z}\"shapes\":[]}}\n```\n")
+        };
+        let default = PageView::from_text(&block(""));
+        assert_eq!(
+            default.paint_order(),
+            [
+                ObjectRef::Container("c1".into()),
+                ObjectRef::Stroke("s1".into())
+            ]
+        );
+        let listed = PageView::from_text(&block("\"z\":[\"s1\",\"c1\"],"));
+        assert_eq!(
+            listed.paint_order(),
+            [
+                ObjectRef::Stroke("s1".into()),
+                ObjectRef::Container("c1".into())
+            ]
+        );
     }
 
     #[test]

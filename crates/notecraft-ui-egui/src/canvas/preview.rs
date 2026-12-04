@@ -6,8 +6,9 @@
 //! pointer or the keyboard, and nothing can be edited or saved; the page is a
 //! [`notecraft_engine::PageView`], not the session's page.
 //!
-//! Paint order follows the canvas: paper, highlighter ink, title, text and pictures, shapes,
-//! then pen ink.
+//! Paint order follows the canvas: paper, highlighter ink, title, text, and then the page's
+//! paint order (`zpaint::plan_for`, docs/markdown.md section 3.4): the default is pictures,
+//! shapes, then pen ink; a page with a `z` list is drawn in its passes.
 
 use egui::{Pos2, Rect, Sense, Ui};
 use notecraft_engine::{PageView, Session};
@@ -16,7 +17,7 @@ use notecraft_model::Container;
 use super::flow::{self, Flow};
 use super::ink::{self, InkUi};
 use super::pictures::{PictureCache, PictureLoader, PictureSource, Shown};
-use super::{paper, shape_ui, title, PageToScreen};
+use super::{paper, shape_ui, title, zpaint, PageToScreen};
 use crate::themes::ThemeTokens;
 
 /// Width of a page without a fixed paper size, in page units (8.5 inches).
@@ -265,11 +266,72 @@ fn paint_page(
     if let Some(text) = page_title {
         title::draw(&painter, map, text, ("", ""), tokens);
     }
-    flow::paint(&painter, map, flow, tokens);
-    if let Some(shapes) = view.shapes.as_deref() {
-        for shape in shapes.shapes_in(visible) {
-            shape_ui::paint_shape(&painter, map, shape);
+    match zpaint::plan_for(&view.paint_order()) {
+        None => {
+            flow::paint(&painter, map, flow, tokens);
+            if let Some(shapes) = view.shapes.as_deref() {
+                for shape in shapes.shapes_in(visible) {
+                    shape_ui::paint_shape(&painter, map, shape);
+                }
+            }
+            ink.paint_pens(&painter, map, visible, Some(key), layer, None);
+        }
+        Some(plan) => {
+            flow::paint_flow(&painter, map, flow, tokens, &plan.listed);
+            let owners = flow.owner_ranges();
+            for pass in &plan.passes {
+                match pass {
+                    zpaint::Pass::Layout(list) => {
+                        for owner in list {
+                            if let Some(ranges) = owners.get(owner) {
+                                flow::paint_owner(&painter, map, flow, tokens, ranges);
+                            }
+                        }
+                    }
+                    zpaint::Pass::Shapes(ids) => {
+                        if let Some(shapes) = view.shapes.as_deref() {
+                            for shape in shapes.shapes_in(visible).filter(|s| ids.contains(&s.id)) {
+                                shape_ui::paint_shape(&painter, map, shape);
+                            }
+                        }
+                    }
+                    zpaint::Pass::Ink(ids) => {
+                        ink.draw_only(Some(ids.clone()), true);
+                        ink.paint_pens(&painter, map, visible, Some(key), layer, None);
+                        ink.draw_only(None, true);
+                    }
+                }
+            }
         }
     }
-    ink.paint_pens(&painter, map, visible, Some(key), layer, None);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn passes(z: &str) -> Option<Vec<&'static str>> {
+        let text = format!("Hi\n\n```notecraft-canvas\n{{\"format\":1,\"containers\":{{\"c1\":{{\"x\":10,\"y\":20,\"w\":300}}}},\"ink\":[{{\"id\":\"s1\",\"tool\":\"pen\",\"color\":\"#112233\",\"width\":2,\"points\":[[1,1,0.5],[5,5,0.5]]}}],{z}\"shapes\":[]}}\n```\n");
+        let view = PageView::from_text(&text);
+        zpaint::plan_for(&view.paint_order()).map(|plan| {
+            plan.passes
+                .iter()
+                .map(|p| match p {
+                    zpaint::Pass::Layout(_) => "layout",
+                    zpaint::Pass::Shapes(_) => "shapes",
+                    zpaint::Pass::Ink(_) => "ink",
+                })
+                .collect()
+        })
+    }
+
+    #[test]
+    fn a_version_or_thumbnail_follows_the_pages_z_list() {
+        // The same plan the canvas draws: none for the default order.
+        assert_eq!(passes(""), None);
+        assert_eq!(
+            passes("\"z\":[\"s1\",\"c1\"],"),
+            Some(vec!["ink", "layout"])
+        );
+    }
 }

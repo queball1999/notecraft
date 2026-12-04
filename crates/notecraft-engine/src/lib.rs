@@ -37,6 +37,7 @@ pub mod templates;
 pub mod undo;
 pub mod view;
 pub mod whats_new;
+pub mod zorder;
 
 pub use find::{FindState, Match as FindMatch};
 pub use ink::{

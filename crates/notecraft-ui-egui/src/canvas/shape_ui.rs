@@ -240,6 +240,7 @@ pub(super) fn interact(
             layer
                 .and_then(|l| l.topmost_at(map.page(screen), reach))
                 .filter(|shape| !picked.contains(&ObjectRef::Shape(shape.id.clone())))
+                .filter(|shape| !snap.blocked_by_above(&ObjectRef::Shape(shape.id.clone())))
                 .cloned()
         };
         if response.drag_started_by(PointerButton::Primary) {
@@ -490,12 +491,44 @@ pub(crate) fn paint_shape(painter: &Painter, map: PageToScreen, shape: &Shape) {
     }
 }
 
-/// Paint the page's shapes that touch `visible`, the shape being drawn, and the selected
-/// shape's frame and handles.
-pub(super) fn paint(
+/// Paint the page's shapes that touch `visible`: all of them, or only the ones with the ids in
+/// `only` (one run of the page's paint order, docs/markdown.md section 3.4), without the ones in
+/// `skip` (drawn moving by another pass).
+pub(super) fn paint_shapes(
     ui: &egui::Ui,
     map: PageToScreen,
     visible: Aabb,
+    session: &Session,
+    state: &ShapeUi,
+    (only, skip): (
+        Option<&std::collections::HashSet<String>>,
+        Option<&std::collections::HashSet<String>>,
+    ),
+) {
+    let painter = ui.painter();
+    let editing = state
+        .edit
+        .as_ref()
+        .map(|edit| (edit.orig.id.clone(), edit.preview()));
+    if let Some(layer) = session.current_shapes() {
+        for shape in layer.shapes_in(visible) {
+            if only.is_some_and(|set| !set.contains(&shape.id))
+                || skip.is_some_and(|set| set.contains(&shape.id))
+            {
+                continue;
+            }
+            match &editing {
+                Some((id, preview)) if *id == shape.id => paint_shape(painter, map, preview),
+                _ => paint_shape(painter, map, shape),
+            }
+        }
+    }
+}
+
+/// The shape being drawn, and the frame and handles of the selected shape. Over the rest.
+pub(super) fn paint_overlay(
+    ui: &egui::Ui,
+    map: PageToScreen,
     session: &Session,
     state: &ShapeUi,
     tokens: &ThemeTokens,
@@ -505,14 +538,6 @@ pub(super) fn paint(
         .edit
         .as_ref()
         .map(|edit| (edit.orig.id.clone(), edit.preview()));
-    if let Some(layer) = session.current_shapes() {
-        for shape in layer.shapes_in(visible) {
-            match &editing {
-                Some((id, preview)) if *id == shape.id => paint_shape(painter, map, preview),
-                _ => paint_shape(painter, map, shape),
-            }
-        }
-    }
     if let Some(drawing) = state.drawing {
         let end = if drawing.shift {
             constrained_corner(drawing.kind, drawing.start, drawing.now)

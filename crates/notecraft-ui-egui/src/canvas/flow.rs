@@ -11,6 +11,7 @@ use egui::epaint::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontFamily, FontId, Galley, Painter, Pos2, Rect, Stroke};
 use notecraft_canvas::text;
 use notecraft_core::Vec2;
+use notecraft_engine::selection::ObjectRef;
 use notecraft_engine::TextCursor;
 use notecraft_markdown::objects::{is_file_link, is_file_paragraph};
 use notecraft_markdown::{
@@ -265,6 +266,11 @@ pub(super) struct Flow {
     pub caret: Option<Rect>,
     /// The text pieces find on page searches, in page order.
     pub units: Vec<Unit>,
+    /// Who the drawing items belong to, as a change log: from item index `n` on, items belong
+    /// to the owner (a container or placed picture or file with a place of its own) until the
+    /// next entry. Items before the first entry belong to the text that flows. Painting by
+    /// the page's paint order draws them owner by owner (docs/markdown.md section 3.4).
+    owners: Vec<(usize, Option<ObjectRef>)>,
 }
 
 struct Layout<'a> {
@@ -302,6 +308,9 @@ struct Layout<'a> {
     tags: Option<TagInput<'a>>,
     /// How many lists the block being laid out is inside.
     list_depth: usize,
+    /// Who the items being pushed belong to (see [`Flow::owners`]).
+    owner: Option<ObjectRef>,
+    owner_log: Vec<(usize, Option<ObjectRef>)>,
 }
 
 /// Lay out the page's containers at `zoom` (1.0 is 100%). Containers without a position stack
@@ -343,6 +352,8 @@ pub(super) fn layout(
         links: input.links,
         tags: input.tags,
         list_depth: 0,
+        owner: None,
+        owner_log: Vec::new(),
     };
     let mut y_flow = TOP;
     let mut bottom = TOP;
@@ -363,7 +374,9 @@ pub(super) fn layout(
         };
         let width = geometry.width;
         let mut y = top;
+        ctx.set_owner(geometry.pos.map(|_| ObjectRef::Container(run.id.clone())));
         ctx.run(input, index, run, x, width, &mut y);
+        ctx.set_owner(None);
         let height = (y - top).max(BODY_SIZE * 1.4);
         containers.push(ContainerBox {
             run: index,
@@ -389,6 +402,7 @@ pub(super) fn layout(
         raws: ctx.raws,
         caret: ctx.caret,
         units: ctx.units,
+        owners: ctx.owner_log,
     }
 }
 
@@ -530,6 +544,14 @@ fn heading_scale(level: u8) -> f32 {
 }
 
 impl Layout<'_> {
+    /// From the next item on, items belong to `owner` (`None`: the text that flows).
+    fn set_owner(&mut self, owner: Option<ObjectRef>) {
+        if self.owner != owner {
+            self.owner_log.push((self.items.len(), owner.clone()));
+            self.owner = owner;
+        }
+    }
+
     fn full(&self) -> bool {
         self.items.len() >= MAX_ITEMS
     }
@@ -854,6 +876,13 @@ impl Layout<'_> {
         // A picture with a place of its own is drawn there, wide as it likes, and takes no
         // room in its container.
         let place = self.place_of(ObjectKind::Picture, &link, nth);
+        let before_owner = self.owner.clone();
+        if place.is_some() {
+            self.set_owner(Some(ObjectRef::Picture {
+                src: link.clone(),
+                nth,
+            }));
+        }
         let (x, top, width) = match place {
             Some(at) => (at.x, at.y, PLACED_MAX_WIDTH),
             None => (x, *y, width),
@@ -906,6 +935,7 @@ impl Layout<'_> {
         } else {
             *y += h + BODY_SIZE * 0.6;
         }
+        self.set_owner(before_owner);
     }
 
     /// Where the `nth` object of `kind` with link `link` sits when it has a place of its own:
@@ -936,6 +966,13 @@ impl Layout<'_> {
             *seen - 1
         };
         let place = self.place_of(ObjectKind::File, &link, nth);
+        let before_owner = self.owner.clone();
+        if place.is_some() {
+            self.set_owner(Some(ObjectRef::File {
+                src: link.clone(),
+                nth,
+            }));
+        }
         let (x, top, width) = match place {
             Some(at) => (at.x, at.y, COLUMN_WIDTH),
             None => (x, *y, width),
@@ -960,6 +997,7 @@ impl Layout<'_> {
         } else {
             *y += FILE_HEIGHT + BODY_SIZE * 0.6;
         }
+        self.set_owner(before_owner);
     }
 
     fn list(
@@ -1439,6 +1477,53 @@ impl Layout<'_> {
 }
 
 impl Flow {
+    /// The runs of items and who owns each, in item order.
+    fn segments(&self) -> Vec<(Range<usize>, Option<&ObjectRef>)> {
+        let mut edges: Vec<(usize, Option<&ObjectRef>)> = Vec::new();
+        if self.owners.first().is_none_or(|(at, _)| *at > 0) {
+            edges.push((0, None));
+        }
+        edges.extend(self.owners.iter().map(|(at, o)| (*at, o.as_ref())));
+        let mut out = Vec::new();
+        for (k, (start, owner)) in edges.iter().enumerate() {
+            let end = edges
+                .get(k + 1)
+                .map_or(self.items.len(), |(next, _)| *next)
+                .min(self.items.len());
+            if *start < end {
+                out.push((*start..end, *owner));
+            }
+        }
+        out
+    }
+
+    /// The item runs whose owner `pick` accepts, merged where they touch.
+    pub(super) fn ranges(&self, pick: impl Fn(Option<&ObjectRef>) -> bool) -> Vec<Range<usize>> {
+        let mut out: Vec<Range<usize>> = Vec::new();
+        for (range, owner) in self.segments() {
+            if !pick(owner) {
+                continue;
+            }
+            match out.last_mut() {
+                Some(last) if last.end == range.start => last.end = range.end,
+                _ => out.push(range),
+            }
+        }
+        out
+    }
+
+    /// The item runs of each owner that has a place of its own.
+    pub(super) fn owner_ranges(&self) -> std::collections::HashMap<&ObjectRef, Vec<Range<usize>>> {
+        let mut out: std::collections::HashMap<&ObjectRef, Vec<Range<usize>>> =
+            std::collections::HashMap::new();
+        for (range, owner) in self.segments() {
+            if let Some(owner) = owner {
+                out.entry(owner).or_default().push(range);
+            }
+        }
+        out
+    }
+
     /// How many things the page draws (for the perf probes).
     pub(super) fn items_len(&self) -> usize {
         self.items.len()
@@ -1561,11 +1646,63 @@ pub(super) fn galley_rects(
 
 /// Draw the laid-out page.
 pub(super) fn paint(painter: &Painter, map: PageToScreen, flow: &Flow, tokens: &ThemeTokens) {
+    paint_items(painter, map, flow, tokens, &flow.items);
+    paint_link_marks(painter, map, flow, tokens);
+}
+
+/// Draw the laid-out page in the page's paint order (docs/markdown.md section 3.4): the first
+/// call draws the text that flows and everything whose owner is not in `listed` (and the dashed
+/// marks of page links); later calls draw one listed owner each, with [`paint_owner`].
+pub(super) fn paint_flow(
+    painter: &Painter,
+    map: PageToScreen,
+    flow: &Flow,
+    tokens: &ThemeTokens,
+    listed: &std::collections::HashSet<ObjectRef>,
+) {
+    for range in flow.ranges(|owner| owner.is_none_or(|o| !listed.contains(o))) {
+        paint_items(
+            painter,
+            map,
+            flow,
+            tokens,
+            flow.items.get(range).unwrap_or_default(),
+        );
+    }
+    paint_link_marks(painter, map, flow, tokens);
+}
+
+/// Draw the items of the owners in `ranges` (from [`Flow::owner_ranges`]) for `owner`.
+pub(super) fn paint_owner(
+    painter: &Painter,
+    map: PageToScreen,
+    flow: &Flow,
+    tokens: &ThemeTokens,
+    ranges: &[Range<usize>],
+) {
+    for range in ranges {
+        paint_items(
+            painter,
+            map,
+            flow,
+            tokens,
+            flow.items.get(range.clone()).unwrap_or_default(),
+        );
+    }
+}
+
+fn paint_items(
+    painter: &Painter,
+    map: PageToScreen,
+    flow: &Flow,
+    tokens: &ThemeTokens,
+    items: &[Item],
+) {
     let clip = painter.clip_rect();
     let to_screen = |p: Pos2| map.pos(Vec2::new(p.x, p.y));
     let z = map.zoom;
     debug_assert!((z - flow.zoom).abs() < 1e-3 || flow.zoom > 0.0);
-    for item in &flow.items {
+    for item in items {
         match item {
             Item::Text { pos, galley, bold } => {
                 let at = to_screen(*pos);
@@ -1704,7 +1841,6 @@ pub(super) fn paint(painter: &Painter, map: PageToScreen, flow: &Flow, tokens: &
             }
         }
     }
-    paint_link_marks(painter, map, flow, tokens);
 }
 
 /// The color of a page link's text.

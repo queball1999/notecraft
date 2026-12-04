@@ -39,6 +39,7 @@ mod print;
 mod replay;
 mod select;
 mod shapes;
+mod zorder;
 
 pub use attach::{AttachKind, Attached, InlineEdit, InsertError, Printed, PRINTOUT_GAP};
 pub use export::{parse_page_range, PdfJob, PdfScope, MAX_EXPORT_PAGES};
@@ -173,6 +174,8 @@ pub struct Session {
     containers: BTreeMap<String, BTreeMap<String, notecraft_model::Container>>,
     /// Pictures and file attachments with a place of their own, by page id (see `objects`).
     objects: BTreeMap<String, Vec<notecraft_model::PlacedObject>>,
+    /// The `z` list by page id: ids in paint order across kinds (see `zorder`).
+    z: BTreeMap<String, Vec<String>>,
     /// The find bar: its query and which match is current (see [`crate::find`]).
     find: crate::find::FindState,
     /// Where Insert > Date and Time read the time (see `stamp`).
@@ -681,6 +684,9 @@ mod page_load_tests {
 
 #[cfg(test)]
 mod saving_tests;
+
+#[cfg(test)]
+mod zorder_tests;
 
 #[cfg(test)]
 mod dirty_follows_tests;

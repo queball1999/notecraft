@@ -20,6 +20,7 @@ mod ink;
 mod layout;
 mod model;
 mod notebook_zip;
+mod order;
 mod paginate;
 mod preview;
 mod shapes;
@@ -150,3 +151,5 @@ mod fonts_tests;
 mod html_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod zorder_tests;

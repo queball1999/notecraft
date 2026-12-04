@@ -60,6 +60,13 @@ pub enum Op {
         before: Vec<PlacedObject>,
         after: Vec<PlacedObject>,
     },
+    /// Change a page's `z` list (the paint order across ink, shapes, pictures, files, and
+    /// containers, docs/markdown.md section 3.4) from `before` to `after`.
+    SetZ {
+        page: String,
+        before: Vec<String>,
+        after: Vec<String>,
+    },
     /// Change a page's style (rule lines, background color, paper size) from `before` to
     /// `after`.
     SetPageStyle {
@@ -105,6 +112,7 @@ impl Op {
             | Self::ReplaceText { page, .. }
             | Self::SetContainer { page, .. }
             | Self::SetObjects { page, .. }
+            | Self::SetZ { page, .. }
             | Self::SetPageFile { page, .. }
             | Self::SetPageStyle { page, .. } => Some(page),
             Self::MovePage { .. } | Self::Fs(_) => None,
@@ -248,6 +256,15 @@ impl Op {
                 before: after.clone(),
                 after: before.clone(),
             },
+            Op::SetZ {
+                page,
+                before,
+                after,
+            } => Op::SetZ {
+                page: page.clone(),
+                before: after.clone(),
+                after: before.clone(),
+            },
             Op::SetPageStyle {
                 page,
                 before,
@@ -311,6 +328,7 @@ impl Op {
             | Op::ReplaceText { page, .. }
             | Op::SetContainer { page, .. }
             | Op::SetObjects { page, .. }
+            | Op::SetZ { page, .. }
             | Op::SetPageFile { page, .. }
             | Op::SetPageStyle { page, .. } => change(page),
             Op::MovePage { page, from, to, .. } => {
@@ -361,6 +379,18 @@ impl Op {
                 };
                 BASE + page.len() + list(before) + list(after)
             }
+            Op::SetZ {
+                page,
+                before,
+                after,
+            } => {
+                let list = |z: &[String]| {
+                    z.iter()
+                        .map(|id| size_of::<String>() + id.len())
+                        .sum::<usize>()
+                };
+                BASE + page.len() + list(before) + list(after)
+            }
             Op::SetPageStyle { page, .. } => BASE + page.len() + size_of::<PageStyle>() * 2,
             Op::SetPageFile {
                 page,
@@ -391,6 +421,7 @@ impl Op {
             | Op::ReplaceText { page, .. }
             | Op::SetContainer { page, .. }
             | Op::SetObjects { page, .. }
+            | Op::SetZ { page, .. }
             | Op::SetPageFile { page, .. }
             | Op::SetPageStyle { page, .. } = self
             {
@@ -487,6 +518,17 @@ impl Op {
                     return false;
                 }
                 session.put_objects(page, after.clone());
+                true
+            }
+            Op::SetZ {
+                page,
+                before,
+                after,
+            } => {
+                if session.page_z(page) != before.as_slice() {
+                    return false;
+                }
+                session.put_z(page, after.clone());
                 true
             }
             Op::SetPageStyle {

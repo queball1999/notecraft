@@ -717,9 +717,105 @@ fn a_fresh_block_carries_the_shapes_it_is_given() {
             files: &[],
         },
         &shapes,
+        &[],
         "\n",
     );
     let read = read_canvas(&block);
     assert_eq!(read.shapes.len(), 1);
     assert_eq!(read.shapes[0].kind, ShapeKind::Diamond);
+}
+
+fn ids(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| (*s).to_owned()).collect()
+}
+
+#[test]
+fn the_z_list_reads_leniently_and_bounded() {
+    let text = "```notecraft-canvas\n{\"format\":1,\"z\":[\"c1\",3,null,\"\",\"  \",\"sh1\",[\"x\"],{\"a\":1},\"s1\"]}\n```\n";
+    assert_eq!(read_canvas(text).z, ids(&["c1", "sh1", "s1"]));
+    // Not a list: no order.
+    let text = "```notecraft-canvas\n{\"format\":1,\"z\":\"c1\"}\n```\n";
+    let read = read_canvas(text);
+    assert!(read.z.is_empty());
+    assert_eq!(read.problem, None);
+    // Long ids are cut, and the list is bounded.
+    let long = "q".repeat(500);
+    let text = format!("```notecraft-canvas\n{{\"format\":1,\"z\":[\"{long}\"]}}\n```\n");
+    assert_eq!(read_canvas(&text).z[0].len(), 64);
+    let many: Vec<String> = (0..MAX_Z + 50).map(|i| format!("\"s{i}\"")).collect();
+    let text = format!(
+        "```notecraft-canvas\n{{\"format\":1,\"z\":[{}]}}\n```\n",
+        many.join(",")
+    );
+    assert_eq!(read_canvas(&text).z.len(), MAX_Z);
+}
+
+#[test]
+fn a_missing_z_reads_as_no_order_and_writing_other_values_keeps_it_absent() {
+    let page = "Hi\n";
+    let out = write_canvas_full(page, &[stroke("s1", &[(1.0, 2.0, 0.5)])], &[], &[], &[]).unwrap();
+    assert!(read_canvas(&out).z.is_empty());
+    assert!(!out.contains("\"z\""));
+}
+
+#[test]
+fn z_round_trips_with_minimal_diffs() {
+    let page = "Hi\n\nText.\n";
+    let strokes = [stroke("s1", &[(1.0, 2.0, 0.5), (3.0, 4.0, 0.5)])];
+    let shapes = [shape("sh1", ShapeKind::Star, 5.0, 6.0, 70.0, 80.0)];
+    let z = ids(&["s1", "sh1", "c1"]);
+    let out = write_canvas_ordered(page, &strokes, &[], &[], &shapes, &z).unwrap();
+    assert!(out.starts_with(page));
+    assert!(out.contains("\"z\": [\"s1\", \"sh1\", \"c1\"]"), "{out}");
+    assert_eq!(read_canvas(&out).z, z);
+    // The same list again writes the same bytes; the full writer keeps the list it finds.
+    assert_eq!(
+        write_canvas_ordered(&out, &strokes, &[], &[], &shapes, &z).unwrap(),
+        out
+    );
+    assert_eq!(
+        write_canvas_full(&out, &strokes, &[], &[], &shapes).unwrap(),
+        out
+    );
+    // A change to z alone touches only the z value.
+    let z2 = ids(&["sh1", "c1", "s1"]);
+    let changed = write_canvas_ordered(&out, &strokes, &[], &[], &shapes, &z2).unwrap();
+    let (a, b) = (
+        out.replace("\"s1\", \"sh1\", \"c1\"", "X"),
+        changed.replace("\"sh1\", \"c1\", \"s1\"", "X"),
+    );
+    assert_eq!(a, b);
+    assert_eq!(read_canvas(&changed).z, z2);
+    // Clearing the order leaves an empty list, and the ink and shapes are untouched.
+    let cleared = write_canvas_ordered(&changed, &strokes, &[], &[], &shapes, &[]).unwrap();
+    assert!(cleared.contains("\"z\": []"));
+    assert!(read_canvas(&cleared).z.is_empty());
+    assert_eq!(read_canvas(&cleared).strokes.len(), 1);
+    assert_eq!(read_canvas(&cleared).shapes.len(), 1);
+}
+
+#[test]
+fn a_long_z_list_wraps_and_a_hand_edited_z_between_other_keys_survives() {
+    let z: Vec<String> = (0..30).map(|i| format!("s{i}")).collect();
+    let out = write_canvas_ordered("Hi\n", &[], &[], &[], &[], &z).unwrap();
+    assert_eq!(read_canvas(&out).z, z);
+    assert!(out.lines().count() > 6);
+    // A block with z in the middle and an unknown key after it.
+    let text = "x\n\n```notecraft-canvas\n{\n  \"format\": 1,\n  \"z\": [\"i1\"],\n  \"future\": { \"a\": [1] }\n}\n```\n";
+    let out = write_canvas_ordered(text, &[], &[], &[], &[], &ids(&["i1", "c1"])).unwrap();
+    assert!(out.contains("\"z\": [\"i1\", \"c1\"],"));
+    assert!(out.contains("\"future\": { \"a\": [1] }"));
+}
+
+#[test]
+fn z_alone_makes_a_block_and_a_repair_keeps_it() {
+    let out = write_canvas_ordered("Hi\n", &[], &[], &[], &[], &ids(&["c1", "c2"])).unwrap();
+    assert!(find_canvas_block(&out).is_some());
+    assert_eq!(read_canvas(&out).z, ids(&["c1", "c2"]));
+    let broken = "Hi\n\n```notecraft-canvas\n{\"format\": 1, \"z\": [\"a\"\n```\n";
+    // An unparseable block reads nothing, so there is nothing to carry over.
+    assert_eq!(
+        repair_canvas(broken).map(|t| read_canvas(&t).z),
+        Some(Vec::new())
+    );
 }

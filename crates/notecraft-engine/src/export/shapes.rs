@@ -19,7 +19,7 @@ fn rgb(color: InkColor) -> [u8; 3] {
 /// The drawing of `shapes`, in the same order.
 pub fn draw(shapes: &[Shape]) -> Vec<ShapeDraw> {
     let mut out = Vec::new();
-    for shape in shapes.iter().take(MAX_SHAPES) {
+    for (src, shape) in shapes.iter().enumerate().take(MAX_SHAPES) {
         let shape = shape.clone().bounded();
         let width = shape.width.max(0.25);
         let mut parts = Vec::new();
@@ -64,6 +64,7 @@ pub fn draw(shapes: &[Shape]) -> Vec<ShapeDraw> {
         };
         let h = width / 2.0;
         out.push(ShapeDraw {
+            src,
             parts,
             bounds: Rect::new(b.x0 - h, b.y0 - h, b.x1 + h, b.y1 + h),
         });

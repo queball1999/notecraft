@@ -19,7 +19,7 @@ use notecraft_model::SectionNode;
 use notecraft_model::{Container, ObjectKind, PlacedObject};
 use notecraft_storage::{
     change_page_kind, keep_snapshot_before_convert, keep_unreadable_copy, read_canvas,
-    repair_canvas, strip_canvas_block, write_canvas_full, CanvasContainer, PageKind,
+    repair_canvas, strip_canvas_block, write_canvas_ordered, CanvasContainer, PageKind,
 };
 
 use super::saving::{hash_text, SaveOutcome};
@@ -168,6 +168,7 @@ impl Session {
             .collect();
         self.put_objects(page_id, objects);
         self.put_shapes(page_id, read.shapes);
+        self.put_z(page_id, read.z);
         if read.strokes.is_empty() {
             self.ink_mut().layers.remove(page_id);
         } else {
@@ -190,6 +191,8 @@ impl Session {
         let strokes = self.ink().layer(page_id).map_or(&[][..], InkLayer::strokes);
         let positions = self.canvas_positions(page_id);
         let objects = self.live_objects(page_id);
+        let live_ids: Vec<String> = objects.iter().map(|o| o.id.clone()).collect();
+        let z = self.z_for_save(page_id, &live_ids);
         let shapes = self
             .ink()
             .shape_layer(page_id)
@@ -202,7 +205,7 @@ impl Session {
         {
             return Some(Ok(text.to_owned()));
         }
-        Some(write_canvas_full(text, strokes, &positions, &objects, shapes).map_err(|_| ()))
+        Some(write_canvas_ordered(text, strokes, &positions, &objects, shapes, &z).map_err(|_| ()))
     }
 
     /// The positioned containers of `page_id` as the canvas block stores them.
@@ -374,6 +377,7 @@ impl Session {
                 self.ink_mut().shapes.remove(&new_id);
                 self.containers.remove(&new_id);
                 self.objects.remove(&new_id);
+                self.z.remove(&new_id);
                 self.saving
                     .disk_hash
                     .insert(new_id.clone(), hash_text(&markdown));
@@ -455,6 +459,9 @@ impl Session {
         }
         if let Some(value) = self.objects.remove(old) {
             self.objects.insert(new.to_owned(), value);
+        }
+        if let Some(value) = self.z.remove(old) {
+            self.z.insert(new.to_owned(), value);
         }
         // Auto-save can promote the page while the user types in it; the caret stays.
         if let Some((owner, _)) = self.text_cursor.as_mut() {

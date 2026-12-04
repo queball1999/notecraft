@@ -427,10 +427,80 @@ fn stroke_group(stroke: &Stroke, out: &mut String) {
 /// units.
 pub fn overlay(strokes: &[Stroke], shape_list: &[Shape]) -> Option<(String, f32, f32)> {
     let drawn = shapes::draw(shape_list);
+    let (w, h) = overlay_extent(strokes, &drawn)?;
+    let mut out = overlay_open(w, h, None);
+    for s in &drawn {
+        shape_group(s, &mut out);
+    }
+    // The canvas paints highlighter ink first, then the pens.
+    for s in strokes.iter().filter(|s| s.tool == InkTool::Highlighter) {
+        stroke_group(s, &mut out);
+    }
+    for s in strokes.iter().filter(|s| s.tool != InkTool::Highlighter) {
+        stroke_group(s, &mut out);
+    }
+    out.push_str("</svg>");
+    Some((out, w, h))
+}
+
+/// [`overlay`] for a page with its own paint order: one `<svg>` per run of shapes or ink in
+/// `layers` (each with its `z-index`, the rank given beside it), so a note or a picture can sit
+/// between them. The size is the same as [`overlay`]'s.
+pub fn overlay_layers(
+    strokes: &[Stroke],
+    shape_list: &[Shape],
+    layers: &[(&super::order::Layer, usize)],
+) -> Option<(String, f32, f32)> {
+    use super::order::Layer;
+    let drawn = shapes::draw(shape_list);
+    let (w, h) = overlay_extent(strokes, &drawn)?;
+    let mut out = String::new();
+    for (layer, rank) in layers {
+        match layer {
+            Layer::Layout(_) => {}
+            Layer::Shapes(srcs) => {
+                let mut svg = overlay_open(w, h, Some(*rank));
+                for src in srcs {
+                    if let Some(s) = drawn.iter().find(|d| d.src == *src) {
+                        shape_group(s, &mut svg);
+                    }
+                }
+                svg.push_str("</svg>");
+                out.push_str(&svg);
+            }
+            Layer::Ink(srcs) => {
+                let mut svg = overlay_open(w, h, Some(*rank));
+                let picked: Vec<&Stroke> = srcs.iter().filter_map(|i| strokes.get(*i)).collect();
+                for s in picked.iter().filter(|s| s.tool == InkTool::Highlighter) {
+                    stroke_group(s, &mut svg);
+                }
+                for s in picked.iter().filter(|s| s.tool != InkTool::Highlighter) {
+                    stroke_group(s, &mut svg);
+                }
+                svg.push_str("</svg>");
+                out.push_str(&svg);
+            }
+        }
+    }
+    Some((out, w, h))
+}
+
+/// The opening tag of an overlay `<svg>`, with a `z-index` when the page has its own order.
+fn overlay_open(w: f32, h: f32, rank: Option<usize>) -> String {
+    let style = rank.map_or_else(String::new, |r| format!(" style=\"z-index:{r}\""));
+    format!(
+        "<svg class=\"ink\" xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\"{style} aria-label=\"Ink and shapes\">",
+        w = num(w),
+        h = num(h)
+    )
+}
+
+/// The width and height the overlay covers, or `None` when there is nothing to draw.
+fn overlay_extent(strokes: &[Stroke], drawn: &[super::display::ShapeDraw]) -> Option<(f32, f32)> {
     let mut max_x = 0.0f32;
     let mut max_y = 0.0f32;
     let mut any = false;
-    for s in &drawn {
+    for s in drawn {
         max_x = max_x.max(s.bounds.x1);
         max_y = max_y.max(s.bounds.y1);
         any = true;
@@ -447,24 +517,7 @@ pub fn overlay(strokes: &[Stroke], shape_list: &[Shape]) -> Option<(String, f32,
     if !any {
         return None;
     }
-    let (w, h) = (max_x.max(1.0) + OVERLAY_PAD, max_y.max(1.0) + OVERLAY_PAD);
-    let mut out = format!(
-        "<svg class=\"ink\" xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\" aria-label=\"Ink and shapes\">",
-        w = num(w),
-        h = num(h)
-    );
-    for s in &drawn {
-        shape_group(s, &mut out);
-    }
-    // The canvas paints highlighter ink first, then the pens.
-    for s in strokes.iter().filter(|s| s.tool == InkTool::Highlighter) {
-        stroke_group(s, &mut out);
-    }
-    for s in strokes.iter().filter(|s| s.tool != InkTool::Highlighter) {
-        stroke_group(s, &mut out);
-    }
-    out.push_str("</svg>");
-    Some((out, w, h))
+    Some((max_x.max(1.0) + OVERLAY_PAD, max_y.max(1.0) + OVERLAY_PAD))
 }
 
 #[cfg(test)]

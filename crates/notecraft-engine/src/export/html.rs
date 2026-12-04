@@ -30,7 +30,7 @@ use notecraft_markdown::{
 use notecraft_model::{Container, ObjectKind, PlacedObject};
 
 use super::model::PdfPage;
-use super::svg::{base64, hex, num, overlay, tag_icon};
+use super::svg::{base64, hex, num, overlay, overlay_layers, tag_icon};
 use super::tags::{self, TagInput};
 use crate::view::PageStyle;
 use notecraft_canvas::paper::RuleKind;
@@ -216,6 +216,9 @@ struct PageState {
     file_counts: HashMap<String, usize>,
     /// Markup of pictures and files with a place of their own.
     placed: String,
+    /// The `z-index` of each placed container, picture, and file by its id, when the page has
+    /// its own paint order.
+    ranks: HashMap<String, usize>,
     /// The right and bottom edges of everything with a place of its own.
     extent: (f32, f32),
     pending_align: Option<Align>,
@@ -459,6 +462,28 @@ impl Gen<'_> {
             tag_items: tagged_items(&page.text, &doc),
             ..PageState::default()
         };
+        // The paint order across kinds (docs/markdown.md section 3.4): each placed object and
+        // each run of shapes or ink gets a `z-index`, in order. A page with the default order
+        // gets none, and the page is as it was.
+        let layers = super::order::layers(page);
+        let mut ranked: Vec<(&super::order::Layer, usize)> = Vec::new();
+        if let Some(layers) = &layers {
+            let mut next = 1usize;
+            for layer in layers {
+                match layer {
+                    super::order::Layer::Layout(ids) => {
+                        for id in ids {
+                            self.cur.ranks.insert(id.clone(), next);
+                            next += 1;
+                        }
+                    }
+                    _ => {
+                        ranked.push((layer, next));
+                        next += 1;
+                    }
+                }
+            }
+        }
         let geometry: HashMap<&str, &Container> =
             page.containers.iter().map(|c| (c.id.as_str(), c)).collect();
         let mut flow = String::new();
@@ -480,11 +505,12 @@ impl Gen<'_> {
                 Some(pos) => {
                     let _ = write!(
                         placed_containers,
-                        "<div class=\"container placed\" data-id=\"{}\" style=\"left:{}px;top:{}px;width:{}px\">{}</div>",
+                        "<div class=\"container placed\" data-id=\"{}\" style=\"left:{}px;top:{}px;width:{}px{}\">{}</div>",
                         escape(&run.id),
                         num(pos.x),
                         num(pos.y),
                         num(c.width),
+                        self.z_style(&run.id),
                         body
                     );
                     self.cur.extent.0 = self.cur.extent.0.max(pos.x + c.width);
@@ -503,7 +529,11 @@ impl Gen<'_> {
                 }
             }
         }
-        let overlay = overlay(&page.strokes, &page.shapes);
+        let overlay = if layers.is_some() {
+            overlay_layers(&page.strokes, &page.shapes, &ranked)
+        } else {
+            overlay(&page.strokes, &page.shapes)
+        };
         let style = &page.style;
         let page_width = (LEFT + flow_width + LEFT)
             .max(self.cur.extent.0 + LEFT)
@@ -941,6 +971,24 @@ impl Gen<'_> {
 
     // ---- pictures and files ----
 
+    /// `;z-index:N` for the container or placed object `id` when the page has its own paint
+    /// order, else nothing.
+    fn z_style(&self, id: &str) -> String {
+        self.cur
+            .ranks
+            .get(id)
+            .map_or_else(String::new, |rank| format!(";z-index:{rank}"))
+    }
+
+    /// [`Self::z_style`] for the placed picture or file `kind`, `link`, `nth`.
+    fn object_z_style(&self, kind: ObjectKind, link: &str, nth: usize) -> String {
+        self.cur
+            .objects
+            .iter()
+            .find(|o| o.is(kind, link, nth))
+            .map_or_else(String::new, |o| self.z_style(&o.id))
+    }
+
     fn place_of(&self, kind: ObjectKind, link: &str, nth: usize) -> Option<(f32, f32)> {
         self.cur
             .objects
@@ -996,9 +1044,10 @@ impl Gen<'_> {
                 self.cur.pending = pending_before;
                 let _ = write!(
                     self.cur.placed,
-                    "<figure class=\"placed\" style=\"left:{}px;top:{}px\">{markup}</figure>",
+                    "<figure class=\"placed\" style=\"left:{}px;top:{}px{}\">{markup}</figure>",
                     num(x),
-                    num(y)
+                    num(y),
+                    self.object_z_style(ObjectKind::Picture, &link, nth)
                 );
                 self.cur.extent.0 = self.cur.extent.0.max(x + size.0);
                 self.cur.extent.1 = self.cur.extent.1.max(y + size.1);
@@ -1102,9 +1151,10 @@ impl Gen<'_> {
             Some((x, y)) => {
                 let _ = write!(
                     self.cur.placed,
-                    "<div class=\"placed\" style=\"left:{}px;top:{}px\">{markup}</div>",
+                    "<div class=\"placed\" style=\"left:{}px;top:{}px{}\">{markup}</div>",
                     num(x),
-                    num(y)
+                    num(y),
+                    self.object_z_style(ObjectKind::File, &link, nth)
                 );
                 self.cur.extent.0 = self.cur.extent.0.max(x + 300.0);
                 self.cur.extent.1 = self.cur.extent.1.max(y + 44.0);

@@ -436,3 +436,30 @@ fn the_draw_tab_color_recolors_a_selected_stroke() {
     assert_eq!(color.to_hex(), "#E81123");
     assert_eq!(undo_label(&h).as_deref(), Some("Recolor selection"));
 }
+
+#[test]
+fn a_selection_drag_shows_its_ink_moving_and_the_default_order_has_no_plan() {
+    let mut h = harness();
+    let line = stroke(&mut h, json!([[950, 400], [990, 410]]));
+    run_command(
+        &mut h,
+        "select.set",
+        json!({ "items": [{ "kind": "stroke", "id": line }] }),
+    );
+    assert_eq!(h.state().canvas().seen().passes, None);
+    let start = at(&h, 970.0, 405.0);
+    h.hover_at(start);
+    h.step();
+    h.drag_at(start);
+    h.step();
+    for i in 1..=6 {
+        h.hover_at(start + egui::vec2(5.0 * i as f32, 0.0));
+        h.step();
+    }
+    let live = h.state().canvas().seen().live_ink;
+    assert!(matches!(live, Some((1, 0, d)) if d.x > 1.0), "{live:?}");
+    h.drop_at(start + egui::vec2(30.0, 0.0));
+    h.step();
+    h.step();
+    assert_eq!(h.state().canvas().seen().live_ink, None);
+}

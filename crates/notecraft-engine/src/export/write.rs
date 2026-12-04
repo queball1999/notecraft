@@ -26,7 +26,7 @@ use krilla::Document;
 use notecraft_canvas::paper::{line_positions, RuleKind};
 
 use super::display::{
-    palette, Bitmap, InkShape, Item, Laid, LinkTarget, Rect, Rgb, ShapeDraw, TextRun,
+    palette, Bitmap, InkShape, Item, Laid, LinkTarget, Rect, Rgb, ShapeDraw, Slot, TextRun,
 };
 use super::fonts::{FaceSet, Style};
 use super::model::{
@@ -653,6 +653,7 @@ pub fn write_document(
     let mut number = 0usize;
     for plan in planned {
         let g = plan.geometry;
+        let slots = plan.laid.slots();
         for &(top, bottom) in &plan.tiles {
             number += 1;
             let settings = PageSettings::from_wh(g.width_pt, g.height_pt)
@@ -700,24 +701,34 @@ pub fn write_document(
                         bottom,
                     );
                 }
-                for item in &plan.laid.items {
-                    if shows_in(item.bounds(), matches!(item, Item::Text(_)), top, bottom) {
-                        draw_item(&mut s, faces, &mut images, item);
-                    }
-                }
-                for shape in &plan.laid.shapes {
-                    if shows_in(shape.bounds, false, top, bottom) {
-                        draw_shape(&mut s, shape);
-                    }
-                }
-                for shape in plan.laid.ink.iter().filter(|i| i.highlighter) {
-                    if shows_in(shape.bounds, false, top, bottom) {
-                        draw_ink(&mut s, &mut images, shape);
-                    }
-                }
-                for shape in plan.laid.ink.iter().filter(|i| !i.highlighter) {
-                    if shows_in(shape.bounds, false, top, bottom) {
-                        draw_ink(&mut s, &mut images, shape);
+                for slot in &slots {
+                    match slot {
+                        Slot::Items(range) => {
+                            for item in plan.laid.items.get(range.clone()).unwrap_or_default() {
+                                if shows_in(
+                                    item.bounds(),
+                                    matches!(item, Item::Text(_)),
+                                    top,
+                                    bottom,
+                                ) {
+                                    draw_item(&mut s, faces, &mut images, item);
+                                }
+                            }
+                        }
+                        Slot::Shape(i) => {
+                            if let Some(shape) = plan.laid.shapes.get(*i) {
+                                if shows_in(shape.bounds, false, top, bottom) {
+                                    draw_shape(&mut s, shape);
+                                }
+                            }
+                        }
+                        Slot::Ink(i) => {
+                            if let Some(shape) = plan.laid.ink.get(*i) {
+                                if shows_in(shape.bounds, false, top, bottom) {
+                                    draw_ink(&mut s, &mut images, shape);
+                                }
+                            }
+                        }
                     }
                 }
                 if clip_path.is_some() {

@@ -109,6 +109,8 @@ pub struct Layout<'a> {
     list_depth: usize,
     pending_align: Option<Align>,
     align: Align,
+    /// Who the items being pushed belong to (see [`Laid::owners`]).
+    owner: Option<String>,
 }
 
 /// Lay out `page`. Never fails: whatever cannot be drawn is left out or drawn as a labeled box.
@@ -129,6 +131,7 @@ pub fn lay_page(env: &Env<'_>, faces: &mut FaceSet, page: &PdfPage) -> Laid {
         list_depth: 0,
         pending_align: None,
         align: Align::None,
+        owner: None,
     };
     if env.options.include_title {
         layout.title();
@@ -147,12 +150,15 @@ pub fn lay_page(env: &Env<'_>, faces: &mut FaceSet, page: &PdfPage) -> Laid {
             None => (LEFT, y_flow),
         };
         let mut y = top;
+        layout.set_owner(c.pos.map(|_| run.id.clone()));
         layout.container(&doc, run, x, c.width, &mut y);
+        layout.set_owner(None);
         let height = (y - top).max(BODY_SIZE * 1.4);
         if c.pos.is_none() {
             y_flow = top + height + CONTAINER_GAP;
         }
     }
+    layout.laid.layers = super::order::layers(page);
     layout.laid.shapes = super::shapes::draw(&page.shapes);
     layout.laid.ink = super::ink::shapes(&page.strokes, env.full_quality);
     layout.laid
@@ -161,6 +167,25 @@ pub fn lay_page(env: &Env<'_>, faces: &mut FaceSet, page: &PdfPage) -> Laid {
 impl Layout<'_> {
     pub(super) fn full(&self) -> bool {
         self.laid.items.len() >= MAX_ITEMS
+    }
+
+    /// From the next item on, items belong to `owner` (`None`: the text that flows).
+    fn set_owner(&mut self, owner: Option<String>) {
+        if self.owner != owner {
+            self.laid
+                .owners
+                .push((self.laid.items.len(), owner.clone()));
+            self.owner = owner;
+        }
+    }
+
+    /// The id of the placed object `kind`, `link`, `nth`, which the paint order names it by.
+    fn placed_id(&self, kind: ObjectKind, link: &str, nth: usize) -> Option<String> {
+        self.page
+            .objects
+            .iter()
+            .find(|o: &&PlacedObject| o.is(kind, link, nth))
+            .map(|o| o.id.clone())
     }
 
     fn push(&mut self, item: Item) {
@@ -483,6 +508,11 @@ impl Layout<'_> {
             *seen - 1
         };
         let place = self.place_of(ObjectKind::Picture, &link, nth);
+        let before_owner = self.owner.clone();
+        if place.is_some() {
+            let id = self.placed_id(ObjectKind::Picture, &link, nth);
+            self.set_owner(id);
+        }
         let (x, top, width) = match place {
             Some((px, py)) => (px, py, PLACED_MAX_WIDTH),
             None => (x, *y, width),
@@ -531,6 +561,7 @@ impl Layout<'_> {
                 }
             }
         }
+        self.set_owner(before_owner);
     }
 
     /// A file attachment: icon and name here; the writer also embeds the file in the PDF.
@@ -543,6 +574,11 @@ impl Layout<'_> {
             *seen - 1
         };
         let place = self.place_of(ObjectKind::File, &link, nth);
+        let before_owner = self.owner.clone();
+        if place.is_some() {
+            let id = self.placed_id(ObjectKind::File, &link, nth);
+            self.set_owner(id);
+        }
         let (x, top, width) = match place {
             Some((px, py)) => (px, py, 720.0),
             None => (x, *y, width),
@@ -609,6 +645,7 @@ impl Layout<'_> {
         if place.is_none() {
             *y += FILE_HEIGHT + BODY_SIZE * 0.6;
         }
+        self.set_owner(before_owner);
     }
 
     // ---- equations ----

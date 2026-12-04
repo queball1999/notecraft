@@ -15,6 +15,7 @@ use egui::{ColorImage, TextureHandle, TextureId, TextureOptions};
 use notecraft_canvas::math::draw as draw_math;
 use notecraft_canvas::picture::{load_picture, PictureError};
 use notecraft_core::Vec2;
+use notecraft_engine::selection::ObjectRef;
 use notecraft_engine::Session;
 use notecraft_model::ObjectKind;
 
@@ -227,6 +228,8 @@ pub(crate) struct PictureCache {
     pub(super) drag: Option<ResizeDrag>,
     /// A picture or file being dragged to a new place.
     pub(super) moving: Option<MoveDrag>,
+    /// A drag of the selection in progress: the pictures and files in it are shown moved.
+    pub(super) live: Option<super::select_ui::LiveMove>,
 }
 
 impl std::fmt::Debug for PictureCache {
@@ -282,6 +285,21 @@ fn reason(err: &PictureError) -> String {
 
 impl PictureSource for PictureLoader<'_> {
     fn preview_pos(&self, kind: ObjectKind, link: &str, nth: usize) -> Option<Vec2> {
+        if let Some(live) = &self.cache.live {
+            let object = match kind {
+                ObjectKind::Picture => ObjectRef::Picture {
+                    src: link.to_owned(),
+                    nth,
+                },
+                ObjectKind::File => ObjectRef::File {
+                    src: link.to_owned(),
+                    nth,
+                },
+            };
+            if let Some(pos) = live.pos_of(&object) {
+                return Some(pos);
+            }
+        }
         let moving = self.cache.moving.as_ref()?;
         (moving.kind == kind && moving.link == link && moving.nth == nth).then(|| moving.pos())
     }

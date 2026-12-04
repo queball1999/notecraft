@@ -21,6 +21,7 @@ pub mod space;
 mod svg;
 pub mod text;
 pub mod viewport;
+pub mod zorder;
 
 pub use paper::{PaperSize, RuleKind, RuleLines};
 pub use viewport::Viewport;

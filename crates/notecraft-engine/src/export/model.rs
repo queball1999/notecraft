@@ -86,6 +86,9 @@ pub struct PdfPage {
     pub strokes: Vec<Stroke>,
     /// Shapes, in paint order (over the text, under the ink).
     pub shapes: Vec<Shape>,
+    /// The `z` list of the canvas block: the paint order across ink, shapes, pictures, files,
+    /// and containers (docs/markdown.md section 3.4). Empty for the default order.
+    pub z: Vec<String>,
     pub style: PageStyle,
 }
 

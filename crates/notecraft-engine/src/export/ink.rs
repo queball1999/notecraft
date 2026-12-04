@@ -45,7 +45,7 @@ pub fn shapes(strokes: &[Stroke], textured: bool) -> Vec<InkShape> {
     let mut total = 0usize;
     let mut pixels_left = MAX_PAGE_PIXELS;
     let mut images: HashMap<InkTexture, Option<TextureImage>> = HashMap::new();
-    for stroke in strokes {
+    for (src, stroke) in strokes.iter().enumerate() {
         if total >= MAX_TRIANGLES {
             break;
         }
@@ -120,6 +120,7 @@ pub fn shapes(strokes: &[Stroke], textured: bool) -> Vec<InkShape> {
             pixels_left = pixels_left.saturating_sub(used);
         }
         out.push(InkShape {
+            src,
             triangles,
             color,
             opacity,

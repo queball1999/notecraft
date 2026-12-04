@@ -6,8 +6,9 @@
 
 use crate::i18n::tr;
 use egui::{CursorIcon, EventFilter, Id, PointerButton, Pos2, Rect, Sense, Stroke};
-use notecraft_core::Vec2;
+use notecraft_core::{Aabb, Vec2};
 use notecraft_engine::cmd::{ids, CommandId, Value};
+use notecraft_engine::selection::ObjectRef;
 use notecraft_engine::{DrawTool, Session};
 use notecraft_markdown::ContainerRun;
 use notecraft_model::Container;
@@ -15,6 +16,7 @@ use notecraft_model::Container;
 use super::flow::{self, Flow};
 use super::keymap::{self, Action};
 use super::rawtext::Raw;
+use super::select_ui::{view_box, SnapContext};
 use super::{PageToScreen, Parsed};
 use crate::ribbon::Clicked;
 use crate::themes::{mix, ThemeTokens};
@@ -35,10 +37,14 @@ const HIT_SLOP: f32 = 6.0;
 enum Drag {
     /// Dragging out a text selection.
     Select,
-    /// Moving container `id`, which was at `start`.
+    /// Moving container `id`, which was at `start` and filled `bounds`. `raw` is how far the
+    /// pointer has moved it; `delta` is that after snapping to the rule lines and nearby
+    /// objects (Alt turns snapping off).
     Move {
         id: String,
         start: Vec2,
+        bounds: Aabb,
+        raw: Vec2,
         delta: Vec2,
     },
     /// Resizing container `id`, which was `start` wide.
@@ -64,7 +70,9 @@ impl EditUi {
             .map(|run| {
                 let mut container = session.container(page, &run.id);
                 match &self.drag {
-                    Some(Drag::Move { id, start, delta }) if *id == run.id => {
+                    Some(Drag::Move {
+                        id, start, delta, ..
+                    }) if *id == run.id => {
                         container.pos =
                             Some(notecraft_model::container::clamp_pos(*start + *delta));
                     }
@@ -334,6 +342,8 @@ fn handles(
             edit.drag = Some(Drag::Move {
                 id: run.id.clone(),
                 start,
+                bounds: Aabb::new(start, Vec2::new(container.rect.max.x, container.rect.max.y)),
+                raw: Vec2::ZERO,
                 delta: Vec2::ZERO,
             });
         }
@@ -347,8 +357,26 @@ fn handles(
         if bar.dragged() || edge.dragged() {
             let moved = bar.drag_delta() + edge.drag_delta();
             match &mut edit.drag {
-                Some(Drag::Move { delta, .. }) if bar.dragged() => {
-                    *delta = *delta + Vec2::new(moved.x, moved.y) / zoom;
+                Some(Drag::Move {
+                    id,
+                    bounds,
+                    raw,
+                    delta,
+                    ..
+                }) if bar.dragged() => {
+                    *raw = *raw + Vec2::new(moved.x, moved.y) / zoom;
+                    // The container lines up with the rule lines and nearby objects, ink
+                    // included; Alt turns that off.
+                    let snap = SnapContext::new(
+                        ui,
+                        frame.session,
+                        Some(frame.flow),
+                        &frame.parsed.runs,
+                        (zoom, view_box(ui, map)),
+                        None,
+                    );
+                    *delta =
+                        snap.snap(ui.ctx(), *bounds, *raw, &[ObjectRef::Container(id.clone())]);
                 }
                 Some(Drag::Resize { delta, .. }) if edge.dragged() => *delta += moved.x / zoom,
                 _ => {}
@@ -373,7 +401,9 @@ fn handles(
 /// The command that commits a finished container drag.
 fn finish_drag(drag: &Drag) -> Option<Clicked> {
     match drag {
-        Drag::Move { id, start, delta } => {
+        Drag::Move {
+            id, start, delta, ..
+        } => {
             let to = *start + *delta;
             Some(command(
                 ids::CONTAINER_MOVE,

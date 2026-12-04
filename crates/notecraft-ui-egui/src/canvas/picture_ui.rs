@@ -201,7 +201,10 @@ pub(super) fn show(
             nth: hit.nth,
         };
         let editable = editable && !locked.contains(&own);
-        let sense = if editable {
+        let covered = cache.moving.is_none() && snap.blocked_by_above(&own);
+        let sense = if covered {
+            Sense::hover()
+        } else if editable {
             Sense::click_and_drag()
         } else {
             Sense::click()
@@ -280,7 +283,10 @@ pub(super) fn files(
             nth: hit.nth,
         };
         let movable = movable && !locked.contains(&own);
-        let sense = if movable {
+        let covered = cache.moving.is_none() && snap.blocked_by_above(&own);
+        let sense = if covered {
+            Sense::hover()
+        } else if movable {
             Sense::click_and_drag()
         } else {
             Sense::click()

@@ -6,12 +6,13 @@ use egui::containers::scroll_area::{DragScroll, ScrollSource};
 use egui::{CursorIcon, PointerButton, Rect, ScrollArea, Sense, UiBuilder};
 use notecraft_core::{Gesture, Vec2};
 use notecraft_engine::cmd::{ids, Map, Value};
+use notecraft_engine::selection::ObjectRef;
 use notecraft_engine::{mock, DrawTool, Session};
 
 use super::spell_ui;
 use super::{
     editing, flow, ink, link_picker, links, paper, picture_ui, pictures, ruler_ui, select_ui,
-    shape_ui, title, touch_ui, CanvasUi, PageToScreen,
+    shape_ui, title, touch_ui, zpaint, CanvasUi, PageToScreen,
 };
 use crate::ribbon::Clicked;
 use crate::themes::ThemeTokens;
@@ -49,6 +50,11 @@ pub fn show(
     // The page text, laid out in flow layout (read-only). One seam: the page source text.
     let mut cache = std::mem::take(&mut state.pictures);
     cache.begin_frame(session.selection().page.as_deref());
+    // A drag of the selection shows its pictures, files, and containers moving live.
+    let live = state.select.live_move();
+    cache.live = live.clone();
+    // The strokes and shapes of that drag are drawn moving, by a pass of their own.
+    let live_ink = state.select.live_ink();
     // Page links resolve against the pages of the notebook shown.
     let link_pages = state.link_index(session);
     let link_from = session.current_page_path().unwrap_or_default();
@@ -60,7 +66,14 @@ pub fn show(
     });
     let page = session.current_page_source().map(|source| {
         let parsed = state.document(source);
-        let geometry = state.edit.geometry(session, source.page_id, &parsed.runs);
+        let mut geometry = state.edit.geometry(session, source.page_id, &parsed.runs);
+        if let Some(live) = &live {
+            for (container, run) in geometry.iter_mut().zip(&parsed.runs) {
+                if let Some(pos) = live.pos_of(&ObjectRef::Container(run.id.clone())) {
+                    container.pos = Some(notecraft_model::container::clamp_pos(pos));
+                }
+            }
+        }
         let cursor = session.text_cursor();
         let preedit = if cursor.is_some() {
             state.edit.preedit.clone()
@@ -91,6 +104,19 @@ pub fn show(
     });
     state.pictures = cache;
     let flow = page.as_ref().map(|(_, _, _, laid)| laid);
+    // The paint order across kinds: `None` for the default (text, then shapes, then ink).
+    let zplan = zpaint::plan(session);
+    #[cfg(test)]
+    {
+        state.seen.boxes = match (&page, flow) {
+            (Some((_, _, parsed, _)), Some(flow)) => select_ui::layout_boxes(flow, &parsed.runs),
+            _ => Vec::new(),
+        };
+        state.seen.passes = zplan.as_ref().map(|plan| plan.passes.len());
+        state.seen.live_ink = live_ink
+            .as_ref()
+            .map(|l| (l.sets.strokes.len(), l.sets.shapes.len(), l.delta));
+    }
     // Find on page: the matches on screen, and a scroll to the current one when asked.
     let find = find_hits(session, flow);
     let scroll = session.find().scroll;
@@ -195,7 +221,17 @@ pub fn show(
                 // Dragged objects snap to the rule lines and to each other.
                 let runs: &[notecraft_markdown::ContainerRun] =
                     page.as_ref().map_or(&[], |(_, _, parsed, _)| &parsed.runs);
-                let snap = select_ui::SnapContext::new(ui, session, flow, runs, zoom);
+                let pointer = ui
+                    .input(|input| input.pointer.press_origin().or(input.pointer.hover_pos()))
+                    .map(|at| map.page(at));
+                let snap = select_ui::SnapContext::new(
+                    ui,
+                    session,
+                    flow,
+                    runs,
+                    (zoom, ink::visible_box(map, shown)),
+                    pointer,
+                );
                 let locked = session.selected_objects();
                 // The ruler and the shapes get the pointer before the page text does.
                 let replaying = session.replay().is_some();
@@ -238,7 +274,12 @@ pub fn show(
                 }
                 if let Some((page_id, text, parsed, flow)) = &page {
                     paint_find(ui.painter(), map, &find, tokens);
-                    flow::paint(ui.painter(), map, flow, tokens);
+                    match &zplan {
+                        Some(plan) => {
+                            flow::paint_flow(ui.painter(), map, flow, tokens, &plan.listed)
+                        }
+                        None => flow::paint(ui.painter(), map, flow, tokens),
+                    }
                     let type_tool = session.ink().tool() == DrawTool::Type;
                     picture_ui::files(
                         ui,
@@ -324,27 +365,69 @@ pub fn show(
                         tokens.accent,
                     );
                 }
-                shape_ui::paint(
-                    ui,
-                    map,
-                    ink::visible_box(map, shown),
-                    session,
-                    &state.shapes,
-                    tokens,
-                );
-                if multiply {
-                    paint_highlights(ui, session, state, map, shown, (&frame, ink_layer), None);
+                state
+                    .ink
+                    .skip_strokes(live_ink.as_ref().map(|l| l.sets.strokes.clone()));
+                let skip_shapes = live_ink.as_ref().map(|l| l.sets.shapes.clone());
+                match &zplan {
+                    None => {
+                        shape_ui::paint_shapes(
+                            ui,
+                            map,
+                            ink::visible_box(map, shown),
+                            session,
+                            &state.shapes,
+                            (None, skip_shapes.as_deref()),
+                        );
+                        shape_ui::paint_overlay(ui, map, session, &state.shapes, tokens);
+                        if multiply {
+                            paint_highlights(
+                                ui,
+                                session,
+                                state,
+                                map,
+                                shown,
+                                (&frame, ink_layer),
+                                None,
+                            );
+                        }
+                        paint_pens(
+                            ui,
+                            &response,
+                            session,
+                            state,
+                            map,
+                            shown,
+                            (&frame, ink_layer),
+                            tokens,
+                        );
+                    }
+                    Some(plan) => {
+                        let flow = page.as_ref().map(|(_, _, _, laid)| laid);
+                        paint_passes(
+                            ui,
+                            &response,
+                            session,
+                            state,
+                            (map, shown),
+                            (&frame, ink_layer),
+                            (plan, flow, multiply),
+                            skip_shapes.as_deref(),
+                            tokens,
+                        );
+                    }
                 }
-                paint_pens(
-                    ui,
-                    &response,
-                    session,
-                    state,
-                    map,
-                    shown,
-                    (&frame, ink_layer),
-                    tokens,
-                );
+                state.ink.skip_strokes(None);
+                if let Some(live) = &live_ink {
+                    paint_live_ink(
+                        (ui, &response),
+                        session,
+                        state,
+                        (map, shown),
+                        (&frame, ink_layer, multiply),
+                        (live, tokens),
+                    );
+                }
                 select_ui::paint(ui, map, session, flow, runs, &state.select, tokens, shown);
                 ruler_ui::paint(ui, map, session, tokens);
                 if response.has_focus() {
@@ -381,6 +464,132 @@ pub fn show(
         ui.ctx().set_cursor_icon(CursorIcon::Grab);
     }
     output.inner_rect.width()
+}
+
+/// Draw the passes of a page whose paint order is not the default (docs/markdown.md section
+/// 3.4): each run of containers, pictures, and files; shapes; or ink in turn. The text that
+/// flows was drawn before the page's overlays; the stroke being drawn, the eraser circle, and
+/// the selected shape's handles go over everything.
+#[allow(clippy::too_many_arguments)]
+fn paint_passes(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    session: &Session,
+    state: &mut CanvasUi,
+    (map, shown): (PageToScreen, Rect),
+    (frame, layer): (&InkFrame, Option<&notecraft_canvas::ink::InkLayer>),
+    (plan, flow, multiply): (&zpaint::Plan, Option<&flow::Flow>, bool),
+    skip_shapes: Option<&std::collections::HashSet<String>>,
+    tokens: &ThemeTokens,
+) {
+    let visible = ink::visible_box(map, shown);
+    let owner_ranges = flow.map(flow::Flow::owner_ranges).unwrap_or_default();
+    let last_ink = plan
+        .passes
+        .iter()
+        .rposition(|pass| matches!(pass, zpaint::Pass::Ink(_)));
+    for (n, pass) in plan.passes.iter().enumerate() {
+        match pass {
+            zpaint::Pass::Layout(owners) => {
+                let Some(flow) = flow else {
+                    continue;
+                };
+                for owner in owners {
+                    if let Some(ranges) = owner_ranges.get(owner) {
+                        flow::paint_owner(ui.painter(), map, flow, tokens, ranges);
+                    }
+                }
+            }
+            zpaint::Pass::Shapes(ids) => {
+                shape_ui::paint_shapes(
+                    ui,
+                    map,
+                    visible,
+                    session,
+                    &state.shapes,
+                    (Some(ids), skip_shapes),
+                );
+            }
+            zpaint::Pass::Ink(ids) => {
+                let last = last_ink == Some(n);
+                state.ink.draw_only(Some(ids.clone()), last);
+                if multiply {
+                    paint_highlights(ui, session, state, map, shown, (frame, layer), None);
+                }
+                paint_pens(
+                    ui,
+                    response,
+                    session,
+                    state,
+                    map,
+                    shown,
+                    (frame, layer),
+                    tokens,
+                );
+                state.ink.draw_only(None, true);
+            }
+        }
+    }
+    if last_ink.is_none() {
+        // No ink pass: still draw the stroke being drawn and the eraser circle.
+        state.ink.draw_only(Some(Default::default()), true);
+        if multiply {
+            paint_highlights(ui, session, state, map, shown, (frame, layer), None);
+        }
+        paint_pens(
+            ui,
+            response,
+            session,
+            state,
+            map,
+            shown,
+            (frame, layer),
+            tokens,
+        );
+        state.ink.draw_only(None, true);
+    }
+    shape_ui::paint_overlay(ui, map, session, &state.shapes, tokens);
+}
+
+/// The strokes and shapes a drag moves, drawn where the drag would leave them: the page shifted
+/// by the drag, with only those objects (the pass before skipped them). They are over the rest
+/// while they move; none of them crosses the others' paint order, because they move together.
+fn paint_live_ink(
+    (ui, response): (&egui::Ui, &egui::Response),
+    session: &Session,
+    state: &mut CanvasUi,
+    (map, shown): (PageToScreen, Rect),
+    (frame, layer, multiply): (&InkFrame, Option<&notecraft_canvas::ink::InkLayer>, bool),
+    (live, tokens): (&select_ui::LiveInk, &ThemeTokens),
+) {
+    let shifted = PageToScreen {
+        origin: map.origin + egui::vec2(live.delta.x, live.delta.y) * map.zoom,
+        zoom: map.zoom,
+    };
+    let visible = ink::visible_box(shifted, shown);
+    shape_ui::paint_shapes(
+        ui,
+        shifted,
+        visible,
+        session,
+        &state.shapes,
+        (Some(&live.sets.shapes), None),
+    );
+    state.ink.draw_only(Some(live.sets.strokes.clone()), false);
+    if multiply {
+        paint_highlights(ui, session, state, shifted, shown, (frame, layer), None);
+    }
+    paint_pens(
+        ui,
+        response,
+        session,
+        state,
+        shifted,
+        shown,
+        (frame, layer),
+        tokens,
+    );
+    state.ink.draw_only(None, true);
 }
 
 /// The find on page matches on screen this frame.
@@ -603,7 +812,11 @@ fn paint_pens(
         layer,
         preview,
     );
-    if frame.tool == DrawTool::Eraser && response.hovered() && !space_held(ui) {
+    if frame.tool == DrawTool::Eraser
+        && state.ink.finishing()
+        && response.hovered()
+        && !space_held(ui)
+    {
         let hover = ui.input(|input| input.pointer.hover_pos());
         if let Some(at) = hover.filter(|at| shown.contains(*at)) {
             let radius = ink::eraser_reach_px(
