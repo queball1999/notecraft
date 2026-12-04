@@ -15,10 +15,34 @@ use crate::themes::ThemeTokens;
 /// Width the pane starts at, in points.
 pub(crate) const WIDTH: f32 = 320.0;
 
-/// What the pane remembers between frames: the name typed for a new template.
+/// Size of a template's thumbnail, in points (the proportions of a letter page).
+const THUMB: egui::Vec2 = egui::vec2(66.0, 85.0);
+/// Most thumbnails kept; past it the cache starts over.
+const MAX_PREVIEWS: usize = 64;
+
+/// A template drawn small: the page it reads as and its cached layout.
+#[derive(Debug, Default)]
+struct Thumb {
+    view: Option<std::sync::Arc<notecraft_engine::PageView>>,
+    ui: crate::canvas::preview::PreviewUi,
+}
+
+/// What the pane remembers between frames: the name typed for a new template and the
+/// thumbnails of the templates, which are made once and kept until the list changes.
 #[derive(Debug, Default)]
 pub(crate) struct TemplatesUi {
     pub name: String,
+    previews: std::collections::HashMap<String, Thumb>,
+    /// The `TemplatesState::generation` the thumbnails were made for.
+    seen: u64,
+}
+
+#[cfg(test)]
+impl TemplatesUi {
+    /// How many thumbnails are kept (tests).
+    pub(crate) fn thumbnail_count(&self) -> usize {
+        self.previews.len()
+    }
 }
 
 fn named(response: egui::Response, name: String) -> egui::Response {
@@ -58,6 +82,12 @@ pub(crate) fn show(
     ui.label(RichText::new(tr("templates-click-a-template-to-add-a")).color(t.text_muted));
     ui.add_space(4.0);
 
+    // A template saved or deleted, or the pane opened again: make the thumbnails again.
+    let generation = session.templates_state().generation;
+    if state.seen != generation || state.previews.len() > MAX_PREVIEWS {
+        state.previews.clear();
+        state.seen = generation;
+    }
     let all = session.page_templates();
     let section = session.selection().section.clone();
     let default = session.templates_state().default.clone();
@@ -76,47 +106,79 @@ pub(crate) fn show(
                     .show(ui, |ui| {
                         for template in items {
                             ui.horizontal(|ui| {
-                                let is_default = default.as_deref() == Some(template.id.as_str());
-                                let label = if is_default {
-                                    tr_args(
-                                        "templates-default-suffix",
-                                        &[("name", template.name.as_str().into())],
-                                    )
-                                } else {
-                                    template.name.clone()
-                                };
-                                let button = named(
-                                    ui.button(label).on_hover_text(tr(
-                                        "templates-add-a-page-from-this-template",
-                                    )),
-                                    tr_args(
-                                        "templates-use-name",
-                                        &[("name", template.name.as_str().into())],
-                                    ),
-                                );
-                                if button.clicked() {
-                                    out.push(command(
-                                        ids::INSERT_PAGE_TEMPLATE,
-                                        &[("template", &template.id)],
-                                    ));
+                                let thumb = state
+                                    .previews
+                                    .entry(template.id.clone())
+                                    .or_insert_with(|| Thumb {
+                                        view: session
+                                            .template_view(&template.id)
+                                            .map(std::sync::Arc::new),
+                                        ui: crate::canvas::preview::PreviewUi::default(),
+                                    });
+                                if let Some(view) = thumb.view.clone() {
+                                    let drawn = thumb.ui.show_thumbnail(
+                                        ui,
+                                        &template.id,
+                                        &view,
+                                        THUMB,
+                                        t,
+                                        session,
+                                    );
+                                    drawn.widget_info(|| {
+                                        egui::WidgetInfo::labeled(
+                                            egui::WidgetType::Other,
+                                            true,
+                                            tr_args(
+                                                "templates-preview-of",
+                                                &[("name", template.name.as_str().into())],
+                                            ),
+                                        )
+                                    });
                                 }
-                                if template.user {
-                                    let delete = named(
-                                        ui.small_button(tr("dialog-delete")).on_hover_text(tr(
-                                            "templates-delete-this-template-for-good",
+                                ui.vertical(|ui| {
+                                    let is_default =
+                                        default.as_deref() == Some(template.id.as_str());
+                                    let label = if is_default {
+                                        tr_args(
+                                            "templates-default-suffix",
+                                            &[("name", template.name.as_str().into())],
+                                        )
+                                    } else {
+                                        template.name.clone()
+                                    };
+                                    let button = named(
+                                        ui.button(label).on_hover_text(tr(
+                                            "templates-add-a-page-from-this-template",
                                         )),
                                         tr_args(
-                                            "templates-delete-name",
+                                            "templates-use-name",
                                             &[("name", template.name.as_str().into())],
                                         ),
                                     );
-                                    if delete.clicked() {
+                                    if button.clicked() {
                                         out.push(command(
-                                            ids::INSERT_PAGE_TEMPLATE_DELETE,
+                                            ids::INSERT_PAGE_TEMPLATE,
                                             &[("template", &template.id)],
                                         ));
                                     }
-                                }
+                                    if template.user {
+                                        let delete = named(
+                                            ui.small_button(tr("dialog-delete")).on_hover_text(tr(
+                                                "templates-delete-this-template-for-good",
+                                            )),
+                                            tr_args(
+                                                "templates-delete-name",
+                                                &[("name", template.name.as_str().into())],
+                                            ),
+                                        );
+                                        if delete.clicked() {
+                                            out.push(command(
+                                                ids::INSERT_PAGE_TEMPLATE_DELETE,
+                                                &[("template", &template.id)],
+                                            ));
+                                        }
+                                    }
+                                });
                             });
                         }
                     });
@@ -163,7 +225,7 @@ pub(crate) fn show(
                 );
             } else {
                 ui.label(
-                    RichText::new(tr("templates-text-is-kept-ink-and-positions"))
+                    RichText::new(tr("templates-the-whole-page-is-kept"))
                         .size(11.5)
                         .color(t.text_muted),
                 );

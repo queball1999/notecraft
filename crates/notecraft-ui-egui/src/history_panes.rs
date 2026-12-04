@@ -14,6 +14,12 @@ use crate::themes::{mix, ThemeTokens};
 /// Width the panes start at, in points.
 pub(crate) const WIDTH: f32 = 340.0;
 
+/// What the Page Versions pane remembers between frames: the drawing of the version shown.
+#[derive(Debug, Default)]
+pub(crate) struct VersionsUi {
+    preview: crate::canvas::preview::PreviewUi,
+}
+
 fn plain(id: notecraft_engine::cmd::CommandId) -> Clicked {
     Clicked {
         command: id,
@@ -128,6 +134,7 @@ fn pick_row(
 pub(crate) fn show_versions(
     ui: &mut Ui,
     session: &Session,
+    state_ui: &mut VersionsUi,
     t: &ThemeTokens,
     out: &mut Vec<Clicked>,
 ) {
@@ -168,12 +175,26 @@ pub(crate) fn show_versions(
             for version in &state.rows {
                 let selected = state.selected.as_deref() == Some(version.file.as_str());
                 let when = session.time_text(version.taken);
-                let lines = [
+                let mut lines = vec![
                     (when.clone(), 13.0, t.sidebar_text),
                     (size_text(version.size), 11.5, t.text_muted),
                 ];
+                // OneNote shows who made each version.
+                let name = match version.author.as_deref() {
+                    Some(author) => {
+                        lines.push((
+                            tr_args("history-version-by", &[("author", author.into())]),
+                            11.5,
+                            t.text_muted,
+                        ));
+                        tr_args(
+                            "history-version-name-by",
+                            &[("when", when.as_str().into()), ("author", author.into())],
+                        )
+                    }
+                    None => tr_args("history-version-name", &[("when", when.as_str().into())]),
+                };
                 let response = pick_row(ui, selected, &lines, t);
-                let name = tr_args("history-version-name", &[("when", when.as_str().into())]);
                 let response = named(response, name);
                 if response.clicked() {
                     out.push(command(
@@ -208,18 +229,38 @@ pub(crate) fn show_versions(
         }
     });
     ui.add_space(4.0);
-    ui.label(RichText::new(tr("history-read-only-preview-text-only")).color(t.text_muted));
-    let preview = state.preview.as_deref().unwrap_or_default();
+    ui.label(RichText::new(tr("history-read-only-view")).color(t.text_muted));
+    let page_title = session
+        .current_page()
+        .map(|page| page.title.clone())
+        .unwrap_or_default();
     egui::ScrollArea::vertical()
         .id_salt("page_versions_preview")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            if preview.is_empty() {
-                ui.label(RichText::new(tr("history-this-version-has-no-text")).color(t.text_muted));
-            } else {
-                // A plain label: nothing here can be edited.
-                ui.add(egui::Label::new(RichText::new(preview).color(t.sidebar_text)).wrap());
-            }
+            match state.view.as_deref() {
+                Some(view) if view.text.trim().is_empty() && !view.has_canvas_content() => {
+                    ui.label(
+                        RichText::new(tr("history-this-version-has-no-text")).color(t.text_muted),
+                    );
+                }
+                // The page as it was, drawn as the canvas draws it. Nothing here can be edited.
+                Some(view) => {
+                    state_ui.preview.show_page(
+                        ui,
+                        view,
+                        &page_title,
+                        &tr("history-version-view"),
+                        t,
+                        session,
+                    );
+                }
+                None => {
+                    ui.label(
+                        RichText::new(tr("history-this-version-has-no-text")).color(t.text_muted),
+                    );
+                }
+            };
         });
 }
 
