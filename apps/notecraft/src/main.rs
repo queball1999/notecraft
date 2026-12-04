@@ -185,6 +185,8 @@ impl eframe::App for App {
         self.store.update(|p| p.spelling.observe(spelling));
         let quick_access = self.shell.quick_access().to_vec();
         self.store.update(|p| p.quick_access.observe(&quick_access));
+        let below = self.shell.quick_access_below();
+        self.store.update(|p| p.quick_access.observe_below(below));
         self.save_user_dictionary();
 
         // Remember the window geometry; update() only marks the store dirty on a real change.
@@ -363,6 +365,7 @@ fn main() -> eframe::Result<()> {
     let snap = store.get().snap.clone();
     let spelling = store.get().spelling.enabled;
     let quick_access = store.get().quick_access.commands.clone();
+    let quick_access_below = store.get().quick_access.below_ribbon;
     let user_dictionary = store.dir().map(|dir| dir.join(USER_DICTIONARY));
     let user_words = user_dictionary
         .as_deref()
@@ -441,6 +444,7 @@ fn main() -> eframe::Result<()> {
             shell.set_snap(snap.grid, snap.guides);
             shell.set_spelling(spelling, &user_words);
             shell.set_quick_access(quick_access);
+            shell.set_quick_access_below(quick_access_below);
             shell.set_clock(clock::local());
             // A path on the command line wins; if it cannot open (the shell toasts why), or
             // none was given, reopen what was open last. With nothing recent, the start page

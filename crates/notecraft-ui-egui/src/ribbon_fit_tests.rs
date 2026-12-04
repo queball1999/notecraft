@@ -18,7 +18,13 @@ type Harness = egui_kittest::Harness<'static, AppShell>;
 const TABLE_PAGE: &str = "Intro\n\n| Name | Qty |\n| --- | --- |\n| Apple | 3 |\n| Pear | 12 |\n";
 
 fn harness(width: f32) -> Harness {
+    harness_at(width, false)
+}
+
+/// A harness with the Quick Access Toolbar above the ribbon, or below it.
+fn harness_at(width: f32, below: bool) -> Harness {
     let mut shell = AppShell::new();
+    shell.set_quick_access_below(below);
     shell.set_page_source(WELCOME_ID, TABLE_PAGE);
     let mut harness = egui_kittest::Harness::builder()
         .with_size(egui::vec2(width, 800.0))
@@ -104,10 +110,10 @@ fn problems(harness: &Harness, width: f32, tab: &str) -> Vec<String> {
     found
 }
 
-fn check_every_tab(locale: Locale) {
+fn check_every_tab(locale: Locale, below: bool) {
     with_locale(locale, || {
         for width in [1280.0, 1024.0, 800.0] {
-            let mut harness = harness(width);
+            let mut harness = harness_at(width, below);
             // Put the caret in the table so the Table Layout tab shows too.
             let at =
                 harness.get_by_label(&tr("region-canvas")).rect().min + egui::vec2(120.0, 135.0);
@@ -138,12 +144,18 @@ fn check_every_tab(locale: Locale) {
 
 #[test]
 fn every_tab_fits_at_common_widths_in_english() {
-    check_every_tab(Locale::EnUs);
+    check_every_tab(Locale::EnUs, false);
 }
 
 #[test]
 fn every_tab_fits_at_common_widths_in_the_pseudo_locale() {
-    check_every_tab(Locale::Pseudo);
+    check_every_tab(Locale::Pseudo, false);
+}
+
+#[test]
+fn every_tab_fits_with_the_toolbar_below_the_ribbon() {
+    check_every_tab(Locale::EnUs, true);
+    check_every_tab(Locale::Pseudo, true);
 }
 
 /// The Draw tab group that holds the Eraser button (a split button).

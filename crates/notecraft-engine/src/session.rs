@@ -209,7 +209,14 @@ impl Session {
 
     /// Restore the toolbar from the app settings; `None` (nothing saved) gives the defaults.
     pub fn set_quick_access(&mut self, saved: Option<Vec<String>>) {
+        let below = self.quick_access.below();
         self.quick_access = crate::quick_access::QuickAccess::from_saved(saved);
+        self.quick_access.set_below(below);
+    }
+
+    /// Restore where the toolbar is shown from the app settings.
+    pub fn set_quick_access_below(&mut self, below: bool) {
+        self.quick_access.set_below(below);
     }
 
     /// Use `clock` for the time Insert > Date and Time read. The default is UTC; the desktop

@@ -602,6 +602,10 @@ command_ids! {
     QAT_REMOVE = "qat.remove";
     /// Put the Quick Access Toolbar back to Undo, Redo, and Back.
     QAT_RESET = "qat.reset";
+    /// Move an item of the Quick Access Toolbar to another place.
+    QAT_MOVE = "qat.move";
+    /// Show the Quick Access Toolbar above or below the ribbon.
+    QAT_POSITION = "qat.position";
 
     // Search (Phase 2)
     /// Show the search box, ready to type in.

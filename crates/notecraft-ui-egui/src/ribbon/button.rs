@@ -249,24 +249,25 @@ fn show_enabled(
         Menu::Combo(_) => {}
     }
 
-    // Right-click: put the command on the Quick Access Toolbar, or take it off. Only buttons
-    // whose click runs a command with no arguments can go there.
-    if button.args.is_empty() && matches!(button.menu, Menu::None | Menu::Split(_)) {
-        let on = look
-            .quick_access
-            .iter()
-            .any(|have| have == button.command.as_str());
-        response.context_menu(|ui| {
-            let (label, id) = if on {
-                (tr("ribbon-qat-remove"), ids::QAT_REMOVE)
-            } else {
-                (tr("ribbon-qat-add"), ids::QAT_ADD)
-            };
-            if ui.button(label).clicked() {
-                out.push(super::qat::qat_click(id, button.command.as_str()));
-                ui.close();
-            }
-        });
+    // Right-click: put the button on the Quick Access Toolbar, or take it off. A button whose
+    // click runs a command with no arguments goes there as the command; a color picker as its
+    // control.
+    if let Some(item) = super::qat::item_of(button) {
+        let on = look.quick_access.iter().any(|have| have == item);
+        // Its own popup id: a color picker button has a menu popup on the default one.
+        Popup::context_menu(&response)
+            .id(response.id.with("qat_context"))
+            .show(|ui| {
+                let (label, id) = if on {
+                    (tr("ribbon-qat-remove"), ids::QAT_REMOVE)
+                } else {
+                    (tr("ribbon-qat-add"), ids::QAT_ADD)
+                };
+                if ui.button(label).clicked() {
+                    out.push(super::qat::qat_click(id, item));
+                    ui.close();
+                }
+            });
     }
 
     let mut tip = spec.map_or_else(String::new, crate::i18n::command_description);

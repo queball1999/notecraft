@@ -310,6 +310,16 @@ impl AppShell {
         self.session.set_quick_access(saved);
     }
 
+    /// Restore where the Quick Access Toolbar is shown from the settings.
+    pub fn set_quick_access_below(&mut self, below: bool) {
+        self.session.set_quick_access_below(below);
+    }
+
+    /// Whether the Quick Access Toolbar is below the ribbon, for saving in the settings.
+    pub fn quick_access_below(&self) -> bool {
+        self.session.quick_access().below()
+    }
+
     /// The Quick Access Toolbar commands, for saving in the settings.
     pub fn quick_access(&self) -> &[String] {
         self.session.quick_access().commands()
@@ -1180,6 +1190,7 @@ impl AppShell {
             can_back: self.session.can_go_back(),
             can_forward: self.session.can_go_forward(),
             quick_access: self.session.quick_access().commands(),
+            quick_access_below: self.session.quick_access().below(),
             can_convert: self.session.can_convert_to_markdown(),
             tags: &gallery_tags,
             shape: (self.session.ink().tool() == notecraft_engine::DrawTool::Shape)

@@ -4,6 +4,11 @@
 //! startup, so everything restored is checked again here: unknown or badly formed ids are
 //! dropped, duplicates keep their first place, and the list is cut to [`MAX_ITEMS`]. A missing
 //! list means the defaults; a saved empty list is an empty toolbar.
+//!
+//! An item is a command id, or a control id (`control:font_family`): a ribbon box or color
+//! picker that carries its own argument (the font, the size, a color), which the toolbar draws
+//! and opens itself. [`CONTROLS`] says which command each control runs. The toolbar also keeps
+//! where it is shown: above the ribbon (the default) or below it.
 
 /// The commands of a new toolbar: Undo, Redo, and Back, as in OneNote.
 pub const DEFAULTS: [&str; 3] = ["edit.undo", "edit.redo", "nav.back"];
@@ -22,21 +27,41 @@ pub const CHOICES: [&str; 9] = [
     "page.copy_link",
 ];
 
-/// Whether `id` names a command NoteCraft has (Coming Soon ones included).
+/// The controls that can stand on the toolbar: the id of the item and the command it runs.
+/// The front end draws the ribbon's own box or picker for each.
+pub const CONTROLS: [(&str, &str); 5] = [
+    ("control:font_family", "format.font_family"),
+    ("control:font_size", "format.font_size"),
+    ("control:highlight_color", "format.highlight"),
+    ("control:font_color", "format.font_color"),
+    ("control:pen_color", "draw.color"),
+];
+
+/// The command a control id runs, or `None` when `id` is not a control.
+pub fn control_command(id: &str) -> Option<&'static str> {
+    CONTROLS
+        .iter()
+        .find(|(control, _)| *control == id)
+        .map(|(_, command)| *command)
+}
+
+/// Whether `id` names a command NoteCraft has (Coming Soon ones included) or a control.
 pub fn is_known(id: &str) -> bool {
-    crate::cmd::is_known_command(id)
+    control_command(id).is_some() || crate::cmd::is_known_command(id)
 }
 
 /// The commands on the toolbar, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QuickAccess {
     commands: Vec<String>,
+    below: bool,
 }
 
 impl Default for QuickAccess {
     fn default() -> Self {
         Self {
             commands: DEFAULTS.iter().map(|id| (*id).to_owned()).collect(),
+            below: false,
         }
     }
 }
@@ -57,7 +82,35 @@ impl QuickAccess {
                 commands.push(id.to_owned());
             }
         }
-        Self { commands }
+        Self {
+            commands,
+            below: false,
+        }
+    }
+
+    /// Whether the toolbar is shown below the ribbon instead of above it.
+    pub fn below(&self) -> bool {
+        self.below
+    }
+
+    /// Show the toolbar below the ribbon (`true`) or above it. `false` when nothing changed.
+    pub fn set_below(&mut self, below: bool) -> bool {
+        let changed = self.below != below;
+        self.below = below;
+        changed
+    }
+
+    /// Move `id` to place `to` (0 is first; past the end means last). `None` when `id` is not
+    /// on the toolbar, else whether the order changed.
+    pub fn move_to(&mut self, id: &str, to: usize) -> Option<bool> {
+        let from = self.commands.iter().position(|have| have == id)?;
+        let to = to.min(self.commands.len() - 1);
+        if from == to {
+            return Some(false);
+        }
+        let item = self.commands.remove(from);
+        self.commands.insert(to, item);
+        Some(true)
     }
 
     pub fn commands(&self) -> &[String] {
@@ -84,17 +137,20 @@ impl QuickAccess {
         self.commands.len() != before
     }
 
-    /// Back to the defaults. `false` when they were already in place.
+    /// The commands back to the defaults; where the toolbar is shown stays. `false` when they
+    /// were already in place.
     pub fn reset(&mut self) -> bool {
-        let defaults = Self::default();
-        let changed = *self != defaults;
-        *self = defaults;
+        let changed = !self.is_default();
+        *self = Self {
+            below: self.below,
+            ..Self::default()
+        };
         changed
     }
 
-    /// Whether the toolbar is the default one.
+    /// Whether the commands are the default ones.
     pub fn is_default(&self) -> bool {
-        *self == Self::default()
+        self.commands == Self::default().commands
     }
 }
 
@@ -157,6 +213,38 @@ mod tests {
         assert!(q.reset());
         assert!(q.is_default());
         assert!(!q.reset());
+    }
+
+    #[test]
+    fn controls_are_items_and_run_real_commands() {
+        let q = QuickAccess::from_saved(saved(&["control:font_size", "control:nope", "edit.undo"]));
+        assert_eq!(q.commands(), ["control:font_size", "edit.undo"]);
+        for (id, command) in CONTROLS {
+            assert!(is_known(id), "{id}");
+            assert!(crate::cmd::is_known_command(command), "{command}");
+            assert_eq!(control_command(id), Some(command));
+        }
+        assert_eq!(control_command("edit.undo"), None);
+    }
+
+    #[test]
+    fn items_move_and_the_position_is_kept_by_reset() {
+        let mut q = QuickAccess::default();
+        assert_eq!(q.move_to("nav.back", 0), Some(true));
+        assert_eq!(q.commands(), ["nav.back", "edit.undo", "edit.redo"]);
+        assert_eq!(q.move_to("nav.back", 0), Some(false));
+        assert_eq!(q.move_to("nav.back", 99), Some(true));
+        assert_eq!(q.commands(), DEFAULTS);
+        assert_eq!(q.move_to("page.new", 0), None);
+        assert!(q.set_below(true));
+        assert!(!q.set_below(true));
+        assert!(q.add("page.new"));
+        assert!(q.reset());
+        assert!(q.below(), "reset leaves the position alone");
+        assert!(q.is_default());
+        let empty = QuickAccess::from_saved(saved(&[]));
+        let mut empty = empty;
+        assert_eq!(empty.move_to("edit.undo", 0), None);
     }
 
     #[test]
