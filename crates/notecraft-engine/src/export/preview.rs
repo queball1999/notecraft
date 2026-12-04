@@ -89,7 +89,7 @@ pub(super) fn build(input: &PdfInput<'_>, max: usize) -> Result<Vec<PreviewSheet
         return Err(PdfError::NoPages);
     }
     let max = max.min(MAX_PREVIEW_SHEETS);
-    let (planned, _tiles, _faces) = super::plan(input)?;
+    let (planned, _tiles, _faces) = super::plan(false, input)?;
     let total: usize = planned.iter().map(|p| p.tiles.len()).sum();
     let mut sheets = Vec::new();
     let mut number = 0usize;

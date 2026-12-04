@@ -39,6 +39,10 @@ use notecraft_canvas::paper::RuleKind;
 pub const MAX_HTML_BYTES: usize = 64 * 1024 * 1024;
 /// Largest picture file embedded, in bytes.
 pub const MAX_PICTURE_BYTES: usize = 16 * 1024 * 1024;
+/// Largest file attachment embedded as a download link by default, in bytes (1 MiB).
+pub const MAX_HTML_FILE_BYTES: usize = 1024 * 1024;
+/// Most attachment bytes embedded in one file by default (8 MiB); later files stay icon and name.
+pub const MAX_HTML_FILES_TOTAL: usize = 8 * 1024 * 1024;
 /// Deepest block nesting walked.
 const MAX_DEPTH: usize = 32;
 /// Most table columns written.
@@ -64,6 +68,10 @@ pub struct HtmlOptions {
     pub page_style: bool,
     /// The cap on the size of the file, in bytes.
     pub max_bytes: usize,
+    /// The largest file attachment embedded as a download link, in bytes.
+    pub max_file_bytes: usize,
+    /// The most attachment bytes embedded in the file; later files stay icon and name.
+    pub max_files_total: usize,
 }
 
 impl Default for HtmlOptions {
@@ -72,6 +80,8 @@ impl Default for HtmlOptions {
             include_title: true,
             page_style: true,
             max_bytes: MAX_HTML_BYTES,
+            max_file_bytes: MAX_HTML_FILE_BYTES,
+            max_files_total: MAX_HTML_FILES_TOTAL,
         }
     }
 }
@@ -89,6 +99,12 @@ pub struct HtmlAsset {
 pub trait HtmlAssets {
     /// The file for `link` as written on page `page_id`, or a short plain reason.
     fn asset(&self, page_id: &str, link: &str) -> Result<HtmlAsset, String>;
+
+    /// The bytes of the attached file `link` as written on page `page_id`, when it is at most
+    /// `max` bytes, to embed as a download link; or a short plain reason.
+    fn file(&self, _page_id: &str, _link: &str, _max: usize) -> Result<Vec<u8>, String> {
+        Err("the file is not available".to_owned())
+    }
 }
 
 /// An asset source with no pictures: every picture is a placeholder.
@@ -136,6 +152,11 @@ pub struct HtmlOutput {
     pub pages: usize,
     /// Pictures written as a placeholder because the file would pass its size cap.
     pub pictures_left_out: usize,
+    /// File attachments written as a download link with the file inside.
+    pub files_embedded: usize,
+    /// File attachments written as icon and name only: the file is missing, over the per-file
+    /// cap, or would pass the total or file size cap.
+    pub files_left_out: usize,
     /// The text of some page passed the cap: the pages after that point are not in the file.
     pub truncated: bool,
 }
@@ -175,6 +196,9 @@ pub fn export_html(input: &HtmlInput<'_>) -> Result<HtmlOutput, HtmlError> {
         limit: input.options.max_bytes.saturating_sub(RESERVE).max(RESERVE),
         out: String::new(),
         left_out: 0,
+        files_embedded: 0,
+        files_left_out: 0,
+        files_bytes: 0,
         truncated: false,
         cur: PageState::default(),
     };
@@ -212,6 +236,10 @@ struct Gen<'a> {
     limit: usize,
     out: String,
     left_out: usize,
+    files_embedded: usize,
+    files_left_out: usize,
+    /// Bytes of attachments embedded so far (before base64).
+    files_bytes: usize,
     truncated: bool,
     cur: PageState,
 }
@@ -382,7 +410,7 @@ impl Gen<'_> {
             self.page(i + 1, page);
             written += 1;
         }
-        if self.truncated || self.left_out > 0 {
+        if self.truncated || self.left_out > 0 || self.files_left_out > 0 {
             let mut note = String::new();
             if self.truncated {
                 let _ = write!(
@@ -400,6 +428,15 @@ impl Gen<'_> {
                     opts.max_bytes / (1024 * 1024)
                 );
             }
+            if self.files_left_out > 0 {
+                let _ = write!(
+                    note,
+                    " {} attached file(s) are shown as an icon and name only (missing, or over the size limit of {} KB each and {} MB in all).",
+                    self.files_left_out,
+                    opts.max_file_bytes / 1024,
+                    opts.max_files_total / (1024 * 1024)
+                );
+            }
             let _ = writeln!(self.out, "<p class=\"limit\">{}</p>", escape(note.trim()));
         }
         self.out.push_str("</main>\n</body>\n</html>\n");
@@ -407,6 +444,8 @@ impl Gen<'_> {
             html: std::mem::take(&mut self.out),
             pages: written,
             pictures_left_out: self.left_out,
+            files_embedded: self.files_embedded,
+            files_left_out: self.files_left_out,
             truncated: self.truncated,
         }
     }
@@ -1038,7 +1077,40 @@ impl Gen<'_> {
         Ok((uri, size))
     }
 
-    /// A file attachment: icon and name (the file itself is not embedded).
+    /// The data URI of the attached file `link`, or why it stays icon and name. Counts the file
+    /// in `files_embedded` or `files_left_out`.
+    fn embed_file(&mut self, link: &str, name: &str) -> Option<String> {
+        let opts = self.input.options;
+        let bytes = if objects::is_file_link(link) {
+            self.input
+                .assets
+                .file(&self.cur.id, link, opts.max_file_bytes)
+                .ok()
+        } else {
+            None
+        };
+        let fits = bytes.as_ref().is_some_and(|b| {
+            b.len() <= opts.max_file_bytes
+                && self.files_bytes + b.len() <= opts.max_files_total
+                && self.used() + b.len().div_ceil(3) * 4 + 80 <= self.limit
+        });
+        let Some(bytes) = bytes.filter(|_| fits) else {
+            self.files_left_out += 1;
+            return None;
+        };
+        let uri = format!(
+            "data:{};base64,{}",
+            super::write::mime_for(name),
+            base64(&bytes)
+        );
+        self.files_bytes += bytes.len();
+        self.files_embedded += 1;
+        self.cur.pending += uri.len();
+        Some(uri)
+    }
+
+    /// A file attachment: icon and name, and a download link with the file inside when it is
+    /// small enough (see [`HtmlOptions::max_file_bytes`]).
     fn file(&mut self, run: &Run, out: &mut String) {
         let link = run.link.clone().unwrap_or_default();
         let name = run.text.trim().to_owned();
@@ -1052,12 +1124,29 @@ impl Gen<'_> {
             .rsplit_once('.')
             .map(|(_, e)| e.chars().take(4).collect::<String>().to_uppercase())
             .unwrap_or_default();
-        let markup = format!(
-            "<div class=\"file\" title=\"{}\"><svg class=\"file-icon\" xmlns=\"http://www.w3.org/2000/svg\" width=\"26\" height=\"32\" viewBox=\"0 0 26 32\" aria-hidden=\"true\"><path d=\"M1 1H18L25 8V31H1Z\" fill=\"none\" stroke=\"#1b5faa\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M18 1V8H25\" fill=\"none\" stroke=\"#1b5faa\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><text x=\"13\" y=\"24\" text-anchor=\"middle\" font-size=\"7\" fill=\"#1b5faa\" font-family=\"sans-serif\">{}</text></svg><span class=\"file-name\">{}</span></div>",
-            escape(&link),
+        let download = file_name(&link);
+        let download = if download.is_empty() {
+            name.clone()
+        } else {
+            download
+        };
+        let embedded = self.embed_file(&link, &download);
+        let inner = format!(
+            "<svg class=\"file-icon\" xmlns=\"http://www.w3.org/2000/svg\" width=\"26\" height=\"32\" viewBox=\"0 0 26 32\" aria-hidden=\"true\"><path d=\"M1 1H18L25 8V31H1Z\" fill=\"none\" stroke=\"#1b5faa\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><path d=\"M18 1V8H25\" fill=\"none\" stroke=\"#1b5faa\" stroke-width=\"1.5\" stroke-linejoin=\"round\"/><text x=\"13\" y=\"24\" text-anchor=\"middle\" font-size=\"7\" fill=\"#1b5faa\" font-family=\"sans-serif\">{}</text></svg><span class=\"file-name\">{}</span>",
             escape(&ext),
             escape(&name)
         );
+        let markup = match embedded {
+            Some(uri) => format!(
+                "<div class=\"file\" title=\"{}\"><a class=\"file-link\" download=\"{}\" href=\"{uri}\">{inner}</a></div>",
+                escape(&link),
+                escape(&download)
+            ),
+            None => format!(
+                "<div class=\"file\" title=\"{}\">{inner}</div>",
+                escape(&link)
+            ),
+        };
         match place {
             Some((x, y)) => {
                 let _ = write!(
@@ -1160,6 +1249,8 @@ img.math{vertical-align:middle}img.math.display{display:block;margin:.4em auto}\
 .missing-picture{display:inline-block;padding:8px;border:1px solid #bfbfbf;border-radius:4px;background:#f2f2f2;color:#6b6b6b;font-size:.85em;max-width:320px}\n\
 .file{display:inline-flex;align-items:center;gap:8px;min-width:180px;max-width:360px;padding:6px 8px;border:1px solid #bfbfbf;border-radius:4px;background:#f2f2f2;margin:0 0 .6em}\n\
 .file-name{font-size:.85em;overflow-wrap:anywhere}\n\
+.file-link{display:inline-flex;align-items:center;gap:8px;color:inherit;text-decoration:none}\n\
+.file-link:hover .file-name{text-decoration:underline}\n\
 figure.placed{margin:0}\n\
 svg.ink{position:absolute;left:0;top:0;pointer-events:none;overflow:visible}\n\
 .limit{max-width:720px;padding:8px 12px;border:1px solid #e09a9a;border-radius:4px;background:#fff}\n\

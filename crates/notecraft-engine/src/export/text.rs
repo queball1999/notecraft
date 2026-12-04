@@ -46,7 +46,8 @@ struct Sty {
 
 #[derive(Clone, Debug)]
 struct Cluster {
-    ch: char,
+    /// The characters this glyph stands for: one, or several for a ligature.
+    text: String,
     glyph: Glyph,
     /// Width in page units.
     width: f32,
@@ -181,11 +182,43 @@ impl Layout<'_> {
         }
     }
 
-    /// Words and spaces of `text`, each measured in the face for `sty`.
+    /// Words and spaces of `text`, each measured in the face for `sty`. A word is shaped as a
+    /// whole, so kerning and ligatures change its width (and a ligature is one cluster that
+    /// stands for two or more characters).
     fn tokenize(&mut self, text: &str, index: usize, sty: &Sty, atoms: &mut Vec<Atom>) {
-        let mut current: Option<(bool, Vec<Cluster>)> = None;
-        let flush = |current: &mut Option<(bool, Vec<Cluster>)>, atoms: &mut Vec<Atom>| {
-            if let Some((space, clusters)) = current.take() {
+        let mut current: Option<(bool, Vec<char>)> = None;
+        let flush =
+            |this: &mut Self, current: &mut Option<(bool, Vec<char>)>, atoms: &mut Vec<Atom>| {
+                let Some((space, chars)) = current.take() else {
+                    return;
+                };
+                let clusters: Vec<Cluster> = if space {
+                    chars
+                        .iter()
+                        .map(|c| {
+                            let glyph = this.faces.glyph(*c, sty.style);
+                            Cluster {
+                                text: c.to_string(),
+                                glyph,
+                                width: glyph.advance * sty.size,
+                            }
+                        })
+                        .collect()
+                } else {
+                    this.faces
+                        .shape(&chars, sty.style)
+                        .into_iter()
+                        .map(|shaped| Cluster {
+                            text: chars
+                                .get(shaped.chars.clone())
+                                .unwrap_or_default()
+                                .iter()
+                                .collect(),
+                            glyph: shaped.glyph,
+                            width: shaped.glyph.advance * sty.size,
+                        })
+                        .collect()
+                };
                 let width = clusters.iter().map(|c| c.width).sum();
                 atoms.push(Atom {
                     kind: if space { Kind::Space } else { Kind::Word },
@@ -193,12 +226,11 @@ impl Layout<'_> {
                     clusters,
                     width,
                 });
-            }
-        };
+            };
         for ch in text.chars() {
             match ch {
                 '\n' | '\r' => {
-                    flush(&mut current, atoms);
+                    flush(self, &mut current, atoms);
                     if ch == '\n' {
                         atoms.push(Atom {
                             kind: Kind::Newline,
@@ -215,23 +247,17 @@ impl Layout<'_> {
                         c if c.is_control() => continue,
                         c => (false, c),
                     };
-                    let glyph = self.faces.glyph(ch, sty.style);
-                    let cluster = Cluster {
-                        ch,
-                        glyph,
-                        width: glyph.advance * sty.size,
-                    };
                     match &mut current {
-                        Some((s, clusters)) if *s == space => clusters.push(cluster),
+                        Some((s, chars)) if *s == space => chars.push(ch),
                         _ => {
-                            flush(&mut current, atoms);
-                            current = Some((space, vec![cluster]));
+                            flush(self, &mut current, atoms);
+                            current = Some((space, vec![ch]));
                         }
                     }
                 }
             }
         }
-        flush(&mut current, atoms);
+        flush(self, &mut current, atoms);
     }
 
     fn formula_atom(&mut self, run: &Run, spec: Spec, stys: &mut Vec<Sty>) -> Option<Atom> {
@@ -439,7 +465,7 @@ impl Layout<'_> {
                         }
                         if let Some((_, _, _, _, run)) = run_state.as_mut() {
                             let start = run.text.len();
-                            run.text.push(cluster.ch);
+                            run.text.push_str(&cluster.text);
                             run.glyphs.push(PlacedGlyph {
                                 id: g.id,
                                 advance: g.advance,

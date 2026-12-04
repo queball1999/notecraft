@@ -1,4 +1,4 @@
-//! Command-line arguments: `notecraft [--version] [--help] [--control <port>] [--perf-log] [<notebook folder, page file, or notecraft:// link>]`.
+//! Command-line arguments: `notecraft [--version] [--help] [--control <port>] [--perf-log] [--new-instance] [<notebook folder, page file, or notecraft:// link>]`.
 //!
 //! Parsing works on `OsString` so a path that is not valid UTF-8 is carried through intact.
 
@@ -18,6 +18,8 @@ pub enum Cli {
         control: Option<u16>,
         /// Log the start-up time and the frame times (docs/architecture.md section 17).
         perf_log: bool,
+        /// Start a new process even if NoteCraft is already running (`--new-instance`).
+        new_instance: bool,
     },
     /// Print the version line and exit.
     Version,
@@ -59,6 +61,9 @@ Options:
       --control PORT
                  Serve the UI test control channel on 127.0.0.1:PORT (off by default;
                  writes control.token in the settings folder)
+      --new-instance
+                 Start a new process even when NoteCraft is already running (by default
+                 a path or notecraft:// link is handed to the running app, which opens it)
       --perf-log Log the time to the first frame and per-second frame statistics to the
                  log file (for measuring start-up and frame rate; off by default)
 ";
@@ -75,6 +80,7 @@ where
     let mut help = false;
     let mut control = None;
     let mut perf_log = false;
+    let mut new_instance = false;
     let mut options_done = false;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -89,6 +95,10 @@ where
             }
             if arg == OsStr::new("--help") || arg == OsStr::new("-h") {
                 help = true;
+                continue;
+            }
+            if arg == OsStr::new("--new-instance") {
+                new_instance = true;
                 continue;
             }
             if arg == OsStr::new("--perf-log") {
@@ -131,6 +141,7 @@ where
             url,
             control,
             perf_log,
+            new_instance,
         }
     })
 }
@@ -161,7 +172,8 @@ mod tests {
                 open: None,
                 url: None,
                 control: None,
-                perf_log: false
+                perf_log: false,
+                new_instance: false
             })
         );
     }
@@ -177,6 +189,21 @@ mod tests {
         assert!(log(&["--perf-log"]));
         assert!(log(&["--perf-log", "Notes"]));
         assert!(log(&["Notes", "--perf-log", "--control", "9000"]));
+    }
+
+    #[test]
+    fn new_instance_is_off_unless_given() {
+        let flag = |args: &[&str]| match p(args) {
+            Ok(Cli::Launch { new_instance, .. }) => new_instance,
+            _ => false,
+        };
+        assert!(!flag(&["Notes"]));
+        assert!(flag(&["--new-instance"]));
+        assert!(flag(&[
+            "--new-instance",
+            "notecraft://open?notebook=a&page=b"
+        ]));
+        assert!(flag(&["Notes", "--new-instance"]));
     }
 
     #[test]
@@ -196,7 +223,8 @@ mod tests {
                 open: Some(PathBuf::from("Notes/Work")),
                 url: None,
                 control: None,
-                perf_log: false
+                perf_log: false,
+                new_instance: false
             })
         );
     }
@@ -209,7 +237,8 @@ mod tests {
                 open: Some(PathBuf::from("-odd")),
                 url: None,
                 control: None,
-                perf_log: false
+                perf_log: false,
+                new_instance: false
             })
         );
     }
@@ -223,7 +252,8 @@ mod tests {
                 open: None,
                 url: Some(link.to_owned()),
                 control: None,
-                perf_log: false
+                perf_log: false,
+                new_instance: false
             })
         );
         assert!(matches!(
@@ -290,7 +320,8 @@ mod tests {
                 open: Some(PathBuf::from("Notes")),
                 url: None,
                 control: Some(9000),
-                perf_log: false
+                perf_log: false,
+                new_instance: false
             })
         );
     }
@@ -327,7 +358,8 @@ mod tests {
                 open: Some(PathBuf::from(odd)),
                 url: None,
                 control: None,
-                perf_log: false
+                perf_log: false,
+                new_instance: false
             })
         );
     }
@@ -343,7 +375,8 @@ mod tests {
                 open: Some(PathBuf::from(odd)),
                 url: None,
                 control: None,
-                perf_log: false
+                perf_log: false,
+                new_instance: false
             })
         );
     }

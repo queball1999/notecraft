@@ -1,6 +1,6 @@
 //! NoteCraft desktop app: opens the main window on wgpu and hosts the egui front end.
 //!
-//! Usage: `notecraft [--version] [--help] [--control <port>] [--perf-log] [<notebook folder, page file, or notecraft:// link>]`
+//! Usage: `notecraft [--version] [--help] [--control <port>] [--perf-log] [--new-instance] [<notebook folder, page file, or notecraft:// link>]`
 #![deny(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -26,6 +26,7 @@ mod perf;
 mod picker;
 mod prefs;
 mod printing;
+mod single;
 
 use craft_settings::{Location, SaveStatus, SettingsStore};
 use notecraft_engine::io::SessionIo;
@@ -34,6 +35,7 @@ use notecraft_ui_egui::themes::OsFonts;
 use notecraft_ui_egui::{AppInfo, AppShell};
 use prefs::Prefs;
 use std::io::Write;
+use std::sync::Arc;
 use std::time::Instant;
 
 /// Reverse-DNS app ID: window class on Linux, matches the desktop entry and icon names.
@@ -82,6 +84,31 @@ fn read_user_words(path: &std::path::Path) -> Vec<String> {
 }
 
 impl App {
+    /// Open what a second launch handed over, then bring the window to the front.
+    fn run_forwarded(&mut self, ctx: &egui::Context) {
+        let Some(single) = &self.single else {
+            return;
+        };
+        let mut handled = false;
+        for _ in 0..single::PER_FRAME {
+            let Some(request) = single.try_request() else {
+                break;
+            };
+            handled = true;
+            match request {
+                single::Request::Url(url) => {
+                    self.shell.open_url(&url);
+                }
+                single::Request::Path(path) => {
+                    self.shell.open_path(&path);
+                }
+            }
+        }
+        if handled {
+            single::bring_to_front(ctx);
+        }
+    }
+
     /// Write the user dictionary when "Add to Dictionary" changed it.
     fn save_user_dictionary(&mut self) {
         let revision = self.shell.session().user_dictionary_revision();
@@ -111,6 +138,8 @@ struct App {
     user_dictionary: Option<(std::path::PathBuf, u64)>,
     /// Start-up and frame timing, when started with `--perf-log`.
     perf: Option<perf::PerfLog>,
+    /// Listens for a second launch that hands over a path or link (not with `--control`).
+    single: Option<single::Listener>,
 }
 
 impl eframe::App for App {
@@ -123,6 +152,7 @@ impl eframe::App for App {
         if let Some(control) = &mut self.control {
             control.poll(ctx, &mut self.shell);
         }
+        self.run_forwarded(ctx);
         self.shell.logic(ctx);
 
         // Remember the theme; commands change it in the session.
@@ -202,6 +232,9 @@ impl eframe::App for App {
         if let Some(control) = &self.control {
             control.shutdown();
         }
+        if let Some(single) = &self.single {
+            single.shutdown();
+        }
         if let Err(e) = self.store.flush() {
             tracing::warn!(error = %e, "saving settings on exit failed");
         }
@@ -245,28 +278,30 @@ fn open_settings() -> SettingsStore<Prefs> {
 
 fn main() -> eframe::Result<()> {
     let started = Instant::now();
-    let (open, url, control_port, perf_log) = match args::parse(std::env::args_os().skip(1)) {
-        Ok(args::Cli::Version) => {
-            // A closed stdout is not an error worth crashing over.
-            let _ = writeln!(std::io::stdout(), "{}", version_line());
-            return Ok(());
-        }
-        Ok(args::Cli::Help) => {
-            let _ = write!(std::io::stdout(), "{}", args::USAGE);
-            return Ok(());
-        }
-        Ok(args::Cli::Launch {
-            open,
-            url,
-            control,
-            perf_log,
-        }) => (open, url, control, perf_log),
-        Err(e) => {
-            let _ = writeln!(std::io::stderr(), "notecraft: {e}\n");
-            let _ = write!(std::io::stderr(), "{}", args::USAGE);
-            std::process::exit(2);
-        }
-    };
+    let (open, url, control_port, perf_log, new_instance) =
+        match args::parse(std::env::args_os().skip(1)) {
+            Ok(args::Cli::Version) => {
+                // A closed stdout is not an error worth crashing over.
+                let _ = writeln!(std::io::stdout(), "{}", version_line());
+                return Ok(());
+            }
+            Ok(args::Cli::Help) => {
+                let _ = write!(std::io::stdout(), "{}", args::USAGE);
+                return Ok(());
+            }
+            Ok(args::Cli::Launch {
+                open,
+                url,
+                control,
+                perf_log,
+                new_instance,
+            }) => (open, url, control, perf_log, new_instance),
+            Err(e) => {
+                let _ = writeln!(std::io::stderr(), "notecraft: {e}\n");
+                let _ = write!(std::io::stderr(), "{}", args::USAGE);
+                std::process::exit(2);
+            }
+        };
     let log_path = logging::init();
     tracing::info!(
         version = env!("CARGO_PKG_VERSION"),
@@ -282,6 +317,21 @@ fn main() -> eframe::Result<()> {
     }
 
     let store = open_settings();
+    // A second launch with a path or a link hands it to the running app and exits, as OneNote
+    // does. Not with --new-instance or --control, and not without a settings folder (the
+    // instance file lives there).
+    let single_dir = store
+        .dir()
+        .filter(|_| !new_instance && control_port.is_none());
+    if let (Some(dir), Some(request)) = (
+        single_dir,
+        single::request_for(open.as_deref(), url.as_deref()),
+    ) {
+        if single::forward(dir, &request, single::FORWARD_TIMEOUT) == single::Delivery::Delivered {
+            tracing::info!("handed the request to the running NoteCraft; exiting");
+            return Ok(());
+        }
+    }
     let about = about_info(store.dir(), log_path.as_deref());
     // The control token lives beside config.toml; with no settings folder (NOTECRAFT_NO_PREFS)
     // there is nowhere to put it, so refuse rather than listen without a way to log in.
@@ -306,6 +356,8 @@ fn main() -> eframe::Result<()> {
     let tag_set = store.get().tags.tag_set();
     let default_rules = store.get().draw.default_rules().to_owned();
     let update_links = store.get().links.update_on_rename;
+    let history = store.get().history.clone();
+    let author = history.author_name(prefs::os_user().as_deref());
     let ink_to_shape = store.get().draw.ink_to_shape;
     let draw_with_touch = store.get().draw.draw_with_touch;
     let snap = store.get().snap.clone();
@@ -379,6 +431,11 @@ fn main() -> eframe::Result<()> {
             shell.set_templates_dir(store.dir().map(|dir| dir.join("templates")));
             shell.set_default_rule_lines(&default_rules);
             shell.set_link_update_on_rename(update_links);
+            shell.set_history(
+                history.keep as usize,
+                history.interval_secs(),
+                author.as_deref(),
+            );
             shell.set_ink_to_shape(ink_to_shape);
             shell.set_draw_with_touch(draw_with_touch);
             shell.set_snap(snap.grid, snap.guides);
@@ -422,6 +479,20 @@ fn main() -> eframe::Result<()> {
                 }
                 None => None,
             };
+            let single = match (store.dir(), control_dir.is_none()) {
+                (Some(dir), true) => {
+                    let wake_ctx = cc.egui_ctx.clone();
+                    match single::Listener::start(dir, Arc::new(move || wake_ctx.request_repaint()))
+                    {
+                        Ok(listener) => Some(listener),
+                        Err(e) => {
+                            tracing::warn!(error = %e, "single-instance listener not started");
+                            None
+                        }
+                    }
+                }
+                _ => None,
+            };
             let perf = perf_log.then(|| perf::PerfLog::new(started));
             if let Some(perf) = &perf {
                 perf.app_ready();
@@ -433,6 +504,7 @@ fn main() -> eframe::Result<()> {
                 logged_save_error: None,
                 user_dictionary: user_dictionary.map(|path| (path, 0)),
                 perf,
+                single,
             }))
         }),
     );

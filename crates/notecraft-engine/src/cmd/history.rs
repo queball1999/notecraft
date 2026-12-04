@@ -38,6 +38,7 @@ fn versions_value(session: &Session) -> Value {
                 "taken": v.taken,
                 "time": session.time_text(v.taken),
                 "size": v.size,
+                "author": v.author,
             })
         })
         .collect();

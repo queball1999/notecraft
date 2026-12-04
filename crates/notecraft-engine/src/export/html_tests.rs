@@ -20,6 +20,19 @@ const PNG: &[u8] = &[
 struct Assets;
 
 impl HtmlAssets for Assets {
+    fn file(&self, _page_id: &str, link: &str, max: usize) -> Result<Vec<u8>, String> {
+        let bytes = match link {
+            "attachments/budget.xlsx" => b"hello file".to_vec(),
+            "attachments/notes.txt" => b"second file!".to_vec(),
+            "attachments/big.bin" => vec![7u8; 2 * 1024 * 1024],
+            _ => return Err("the file is missing".to_owned()),
+        };
+        if bytes.len() > max {
+            return Err("the file is too large to embed".to_owned());
+        }
+        Ok(bytes)
+    }
+
     fn asset(&self, _page_id: &str, link: &str) -> Result<HtmlAsset, String> {
         match link {
             "missing.png" => Err("the file is missing".to_owned()),
@@ -218,6 +231,56 @@ fn placed_pictures_files_and_containers_sit_at_their_place() {
 }
 
 #[test]
+fn small_attachments_are_download_links_with_the_file_inside() {
+    let text = "[budget.xlsx](attachments/budget.xlsx)\n\n[notes.txt](attachments/notes.txt)\n";
+    let out = export(&[page("nb/f.md", "Files", text)]);
+    let html = &out.html;
+    assert_eq!(out.files_embedded, 2);
+    assert_eq!(out.files_left_out, 0);
+    // "hello file" in base64, as a download link with the file's name.
+    assert!(
+        html.contains(
+            "<a class=\"file-link\" download=\"budget.xlsx\" href=\"data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,aGVsbG8gZmlsZQ==\">"
+        ),
+        "{html}"
+    );
+    assert!(html.contains("download=\"notes.txt\" href=\"data:text/plain;base64,"));
+    // Icon and name stay inside the link, and the file still loads nothing from outside.
+    assert!(html.contains("budget.xlsx</span></a></div>"));
+    assert!(!html.contains("href=\"http"));
+}
+
+#[test]
+fn attachments_over_the_caps_stay_icon_and_name_and_are_counted() {
+    let text = "[big](attachments/big.bin)\n\n[gone](attachments/gone.txt)\n\n[a](attachments/budget.xlsx)\n\n[b](attachments/notes.txt)\n";
+    let page = page("nb/f.md", "Files", text);
+    // The default per-file cap is 1 MiB: big.bin (2 MiB) and the missing file are left out.
+    let out = export(std::slice::from_ref(&page));
+    assert_eq!(out.files_embedded, 2);
+    assert_eq!(out.files_left_out, 2);
+    assert!(!out.html.contains("download=\"big.bin\""));
+    assert!(out
+        .html
+        .contains("<div class=\"file\" title=\"attachments/big.bin\"><svg"));
+    assert!(out
+        .html
+        .contains("attached file(s) are shown as an icon and name only"));
+    // A small total cap keeps the first file and leaves the second out.
+    let tight = run_with(
+        std::slice::from_ref(&page),
+        &HtmlOptions {
+            max_files_total: 12,
+            ..HtmlOptions::default()
+        },
+        None,
+    );
+    assert_eq!(tight.files_embedded, 1);
+    assert_eq!(tight.files_left_out, 3);
+    assert!(tight.html.contains("download=\"budget.xlsx\""));
+    assert!(!tight.html.contains("download=\"notes.txt\""));
+}
+
+#[test]
 fn equations_are_inline_images_with_their_source_as_alt_text() {
     let out = export(&[page(
         "nb/m.md",
@@ -300,16 +363,69 @@ fn ink_and_shapes_are_one_inline_svg_in_paint_order() {
         .find("stroke=\"#c80000\" stroke-width=\"4\"")
         .expect("red outline");
     let highlighter = html.find("mix-blend-mode:multiply").expect("highlighter");
-    let magenta = html.find("stroke=\"#ff00ff\"").expect("pen");
-    let green = html.find("stroke=\"#008000\"").expect("pressure pen");
+    let magenta = html.find("fill=\"#ff00ff\"").expect("pen");
+    let green = html.find("fill=\"#008000\"").expect("pressure pen");
     // Shapes, then the highlighter, then the pens.
     assert!(shape < outline && outline < highlighter && highlighter < magenta && magenta < green);
     // The rotated rectangle's first corner is exact (same geometry as the PDF).
     assert!(html.contains("M138.4 156.7L311.6 256.7"), "{html}");
     assert!(html.contains("opacity=\"0.5\""), "highlighter strength");
-    // The pen with varying pressure is written in several pieces of different width.
-    let pieces = html[green..].matches("<path d=").count();
-    assert!(pieces >= 1);
+    // Every stroke is exactly one filled outline path, with no stroke attributes.
+    let overlay = &html[html.find("<svg class=\"ink\"").unwrap_or(0)..];
+    for color in ["#ff00ff", "#ffeb3b", "#008000"] {
+        assert_eq!(
+            overlay.matches(&format!("fill=\"{color}\"")).count(),
+            1,
+            "{color}"
+        );
+    }
+    assert!(!overlay.contains("stroke-linecap=\"round\" stroke-linejoin=\"round\"><path"));
+}
+
+/// The points of one path's ribbon before its first arc: the left side of the stroke.
+fn left_side(html: &str, color: &str) -> Vec<(f32, f32)> {
+    let at = html.find(&format!("fill=\"{color}\"")).expect("the stroke");
+    let start = html[..at].rfind("<path d=\"").expect("a path") + "<path d=\"".len();
+    let d = &html[start..start + html[start..].find('"').expect("end of d")];
+    let ribbon = &d[..d.find('A').expect("a cap")];
+    ribbon
+        .split(['M', 'L'])
+        .filter(|part| !part.trim().is_empty())
+        .map(|part| {
+            let mut n = part
+                .split_whitespace()
+                .map(|v| v.parse::<f32>().unwrap_or(0.0));
+            (n.next().unwrap_or(0.0), n.next().unwrap_or(0.0))
+        })
+        .collect()
+}
+
+#[test]
+fn ink_pressure_is_the_width_function_of_the_pdf_in_one_outline_path() {
+    // A straight stroke whose pressure goes from none to full: the half width at each end is
+    // `width_at(width, pressure) / 2`, the same as the canvas mesh the PDF writes.
+    let mut p = page("nb/w.md", "W", "x\n");
+    p.strokes = vec![Stroke {
+        id: "w".into(),
+        tool: InkTool::Pen,
+        color: InkColor([1, 2, 3, 255]),
+        width: 20.0,
+        texture: InkTexture::Plain,
+        points: vec![
+            InkPoint::new(50.0, 100.0, 0.0),
+            InkPoint::new(150.0, 100.0, 0.5),
+            InkPoint::new(250.0, 100.0, 1.0),
+        ],
+    }];
+    let out = export(&[p]);
+    let left = left_side(&out.html, "#010203");
+    let (first, last) = (left.first().copied(), left.last().copied());
+    let (first, last) = (first.expect("a first point"), last.expect("a last point"));
+    let half = |pressure: f32| notecraft_canvas::ink::width_at(20.0, pressure) / 2.0;
+    assert!((first.0 - 50.0).abs() < 0.1 && ((first.1 - 100.0).abs() - half(0.0)).abs() < 0.1);
+    assert!((last.0 - 250.0).abs() < 0.1 && ((last.1 - 100.0).abs() - half(1.0)).abs() < 0.1);
+    assert!(half(1.0) > half(0.0) * 1.5, "the pen really varies");
+    assert_eq!(out.html.matches("fill=\"#010203\"").count(), 1);
 }
 
 #[test]

@@ -77,6 +77,8 @@ fn laid(page: &PdfPage) -> display::Laid {
         pictures: &NoPictures,
         export_pages: &export_pages,
         options: &options,
+        original_budget: std::cell::Cell::new(0),
+        full_quality: false,
     };
     layout::lay_page(&env, &mut faces, page)
 }

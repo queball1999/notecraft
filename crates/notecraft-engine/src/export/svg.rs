@@ -2,12 +2,12 @@
 //!
 //! Tag icons reuse the display-list items of the PDF export (`tags::icon_items`), so the two
 //! formats draw the same flat icons. Shapes reuse the canvas geometry through
-//! `shapes::draw`. Ink is written as the centerline of each stroke with a round pen whose
-//! width follows pressure in short pieces, which keeps the file small (the PDF writes the
-//! canvas's full triangle mesh).
+//! `shapes::draw`. Ink is one filled outline path per stroke, built from the same width
+//! function (`width_at`) and smoothed centerline as the canvas mesh the PDF writes.
 
 use std::fmt::Write;
 
+use notecraft_canvas::ink::tessellate::smooth_centerline;
 use notecraft_canvas::ink::width_at;
 use notecraft_core::{InkTool, Shape, Stroke};
 use notecraft_markdown::TagIcon;
@@ -15,8 +15,6 @@ use notecraft_markdown::TagIcon;
 use super::display::{Item, Rect, Rgb, ShapeDraw};
 use super::{shapes, tags};
 
-/// Most points kept for one stroke piece.
-const PIECE_POINTS: usize = 6;
 /// The highlighter's strength when its color has no alpha of its own (same as the canvas).
 const HIGHLIGHT_ALPHA: f32 = 0.5;
 /// Room kept around the content of the ink overlay, in page units.
@@ -266,14 +264,151 @@ fn stroke_look(stroke: &Stroke) -> (Rgb, f32, bool) {
     (color, opacity, highlighter)
 }
 
-fn stroke_group(stroke: &Stroke, out: &mut String) {
-    let points: Vec<(f32, f32, f32)> = stroke
-        .points
-        .iter()
-        .filter(|p| p.x.is_finite() && p.y.is_finite())
-        .map(|p| (p.x, p.y, width_at(stroke.width, p.pressure)))
+/// A turn sharper than this (cosine of the angle between segments) gets a round join, as in
+/// the canvas's tessellation.
+const JOIN_COS: f32 = 0.85;
+/// The outline's offset at a bend is stretched by at most this factor (as on the canvas).
+const MAX_MITER: f32 = 2.0;
+/// Centerline points closer than this to the previous one are skipped.
+const MIN_STEP: f32 = 0.2;
+
+fn unit(v: (f32, f32)) -> (f32, f32) {
+    let len = v.0.hypot(v.1);
+    if len > 1.0e-6 && len.is_finite() {
+        (v.0 / len, v.1 / len)
+    } else {
+        (0.0, 0.0)
+    }
+}
+
+/// The outline of a stroke as one closed path, `None` for a stroke with no usable point. The
+/// half width at every point is `width_at(width, pressure) / 2`, the function the canvas mesh
+/// (and so the PDF) uses, along the same smoothed centerline; the ends are round caps and a
+/// sharp turn gets a round join disc. One subpath for the ribbon plus one per join, all wound
+/// the same way so the nonzero fill leaves no hole.
+fn outline_path(stroke: &Stroke) -> Option<String> {
+    let mut nodes: Vec<((f32, f32), f32)> = Vec::new();
+    for p in smooth_centerline(&stroke.points) {
+        if !(p.x.is_finite() && p.y.is_finite()) {
+            continue;
+        }
+        let r = width_at(stroke.width, p.pressure) / 2.0;
+        match nodes.last_mut() {
+            Some(last) if (last.0 .0 - p.x).hypot(last.0 .1 - p.y) < MIN_STEP => {
+                last.1 = last.1.max(r);
+            }
+            _ => nodes.push(((p.x, p.y), r)),
+        }
+    }
+    let first = *nodes.first()?;
+    let mut d = String::new();
+    let circle = |d: &mut String, c: (f32, f32), r: f32, sweep: u8| {
+        let r = r.max(0.05);
+        let _ = write!(
+            d,
+            "M{} {}A{r} {r} 0 1 {sweep} {} {}A{r} {r} 0 1 {sweep} {} {}Z",
+            num(c.0 + r),
+            num(c.1),
+            num(c.0 - r),
+            num(c.1),
+            num(c.0 + r),
+            num(c.1),
+            r = num(r),
+        );
+    };
+    if nodes.len() == 1 {
+        circle(&mut d, first.0, first.1, 1);
+        return Some(d);
+    }
+    let dirs: Vec<(f32, f32)> = nodes
+        .windows(2)
+        .map(|w| match w {
+            [a, b] => unit((b.0 .0 - a.0 .0, b.0 .1 - a.0 .1)),
+            _ => (0.0, 0.0),
+        })
         .collect();
-    let Some(first) = points.first().copied() else {
+    let dir_at = |i: usize| dirs.get(i).copied().unwrap_or((0.0, 0.0));
+    let perp = |v: (f32, f32)| (v.1, -v.0);
+    let mut left = Vec::with_capacity(nodes.len());
+    let mut right = Vec::with_capacity(nodes.len());
+    let mut joins = Vec::new();
+    for (i, (pos, r)) in nodes.iter().enumerate() {
+        let offset = if i == 0 {
+            perp(dir_at(0))
+        } else if i + 1 == nodes.len() {
+            perp(dir_at(i - 1))
+        } else {
+            let (a, b) = (dir_at(i - 1), dir_at(i));
+            let n = unit((perp(a).0 + perp(b).0, perp(a).1 + perp(b).1));
+            let cos_half = (n.0 * perp(a).0 + n.1 * perp(a).1).max(1.0 / MAX_MITER);
+            if a.0 * b.0 + a.1 * b.1 < JOIN_COS {
+                joins.push((*pos, *r));
+            }
+            (n.0 / cos_half, n.1 / cos_half)
+        };
+        left.push((pos.0 + offset.0 * r, pos.1 + offset.1 * r));
+        right.push((pos.0 - offset.0 * r, pos.1 - offset.1 * r));
+    }
+    // Orientation of the outline (positive area is the positive angle direction in SVG's
+    // y-down space): the caps and join discs are swept the same way.
+    let cap_sweep = |center: (f32, f32), from: (f32, f32), forward: (f32, f32)| -> u8 {
+        let a = (from.0 - center.0, from.1 - center.1);
+        u8::from(a.0 * forward.1 - a.1 * forward.0 > 0.0)
+    };
+    let (Some(last_node), Some(&last_left), Some(&last_right)) =
+        (nodes.last(), left.last(), right.last())
+    else {
+        return None;
+    };
+    let (&first_left, &first_right) = (left.first()?, right.first()?);
+    let end_dir = dir_at(dirs.len().saturating_sub(1));
+    let start_dir = dir_at(0);
+    let end_c = last_node.0;
+    let end_r = last_node.1.max(0.05);
+    let start_c = first.0;
+    let start_r = first.1.max(0.05);
+    let end_front = (end_c.0 + end_dir.0 * end_r, end_c.1 + end_dir.1 * end_r);
+    let start_front = (
+        start_c.0 - start_dir.0 * start_r,
+        start_c.1 - start_dir.1 * start_r,
+    );
+    let end_sweep = cap_sweep(end_c, last_left, end_front);
+    let start_sweep = cap_sweep(start_c, first_right, start_front);
+    for (i, p) in left.iter().enumerate() {
+        let _ = write!(
+            d,
+            "{}{} {}",
+            if i == 0 { "M" } else { "L" },
+            num(p.0),
+            num(p.1)
+        );
+    }
+    let _ = write!(
+        d,
+        "A{r} {r} 0 0 {end_sweep} {} {}",
+        num(last_right.0),
+        num(last_right.1),
+        r = num(end_r)
+    );
+    for p in right.iter().rev().skip(1) {
+        let _ = write!(d, "L{} {}", num(p.0), num(p.1));
+    }
+    let _ = write!(
+        d,
+        "A{r} {r} 0 0 {start_sweep} {} {}Z",
+        num(first_left.0),
+        num(first_left.1),
+        r = num(start_r)
+    );
+    // Round joins at sharp turns, wound like the ribbon (the cap sweep says which way that is).
+    for (pos, r) in joins {
+        circle(&mut d, pos, r, end_sweep);
+    }
+    Some(d)
+}
+
+fn stroke_group(stroke: &Stroke, out: &mut String) {
+    let Some(d) = outline_path(stroke) else {
         return;
     };
     let (color, opacity, highlighter) = stroke_look(stroke);
@@ -284,62 +419,7 @@ fn stroke_group(stroke: &Stroke, out: &mut String) {
     if highlighter {
         style.push_str(" style=\"mix-blend-mode:multiply\"");
     }
-    if points.len() == 1 {
-        let _ = write!(
-            out,
-            "<circle cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{}\"{style}/>",
-            num(first.0),
-            num(first.1),
-            num((first.2 / 2.0).max(0.1)),
-            hex(color)
-        );
-        return;
-    }
-    let _ = write!(
-        out,
-        "<g fill=\"none\" stroke=\"{}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"{style}>",
-        hex(color)
-    );
-    let widths: Vec<f32> = points.iter().map(|p| p.2).collect();
-    let mean = widths.iter().sum::<f32>() / widths.len() as f32;
-    let (min, max) = widths
-        .iter()
-        .fold((f32::MAX, f32::MIN), |(lo, hi), w| (lo.min(*w), hi.max(*w)));
-    let path = |slice: &[(f32, f32, f32)], width: f32, out: &mut String| {
-        let mut d = String::new();
-        for (i, p) in slice.iter().enumerate() {
-            let _ = write!(
-                d,
-                "{}{} {}",
-                if i == 0 { "M" } else { "L" },
-                num(p.0),
-                num(p.1)
-            );
-        }
-        let _ = write!(
-            out,
-            "<path d=\"{d}\" stroke-width=\"{}\"/>",
-            num(width.max(0.1))
-        );
-    };
-    if max - min <= mean * 0.15 {
-        path(&points, mean, out);
-    } else {
-        // Pieces that share an end point, each at its own mean width.
-        let mut start = 0usize;
-        while start + 1 < points.len() {
-            let end = (start + PIECE_POINTS).min(points.len());
-            if let Some(slice) = points.get(start..end) {
-                let w = slice.iter().map(|p| p.2).sum::<f32>() / slice.len() as f32;
-                path(slice, w, out);
-            }
-            if end >= points.len() {
-                break;
-            }
-            start = end - 1;
-        }
-    }
-    out.push_str("</g>");
+    let _ = write!(out, "<path d=\"{d}\" fill=\"{}\"{style}/>", hex(color));
 }
 
 /// The ink and shapes of a page as one inline `<svg>` laid over the page, or `None` when the

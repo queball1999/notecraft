@@ -21,7 +21,8 @@ use super::Session;
 use crate::export::{
     export_html, export_pdf, preview_sheets, sniff_mime, HtmlAsset, HtmlAssets, HtmlError,
     HtmlInput, HtmlOptions, HtmlOutput, PdfError, PdfFonts, PdfInput, PdfOptions, PdfOutput,
-    PdfPage, PictureSource, PreviewSheet, MAX_PICTURE_BYTES,
+    PdfPage, PictureSource, PreviewSheet, MAX_ATTACHMENT_BYTES, MAX_ORIGINAL_BYTES,
+    MAX_PICTURE_BYTES,
 };
 use crate::view::PageStyle;
 
@@ -150,6 +151,27 @@ impl HtmlAssets for PdfJob {
             sniff_mime(&bytes).ok_or_else(|| "not a PNG, JPEG, WebP, or SVG picture".to_owned())?;
         Ok(HtmlAsset { mime, bytes })
     }
+
+    fn file(&self, page_id: &str, link: &str, max: usize) -> Result<Vec<u8>, String> {
+        self.read_file(page_id, link, max)
+    }
+}
+
+impl PdfJob {
+    /// The bytes of the local file `link` names on page `page_id`, if it is at most `max` bytes.
+    fn read_file(&self, page_id: &str, link: &str, max: usize) -> Result<Vec<u8>, String> {
+        let folder = self.folders.get(page_id).map(PathBuf::as_path);
+        let path = attachment_path_in(folder, link)
+            .ok_or_else(|| "not a file in this notebook".to_owned())?;
+        let meta = std::fs::metadata(&path).map_err(|_| "the file is missing".to_owned())?;
+        if !meta.is_file() {
+            return Err("the file is missing".to_owned());
+        }
+        if meta.len() > max as u64 {
+            return Err("the file is too large to embed".to_owned());
+        }
+        std::fs::read(&path).map_err(|_| "the file could not be read".to_owned())
+    }
 }
 
 impl PictureSource for PdfJob {
@@ -158,6 +180,14 @@ impl PictureSource for PdfJob {
         let path = attachment_path_in(folder, link)
             .ok_or_else(|| "not a picture file in this notebook".to_owned())?;
         load_picture(&path).map_err(|err| err.to_string())
+    }
+
+    fn original(&self, page_id: &str, link: &str) -> Result<Vec<u8>, String> {
+        self.read_file(page_id, link, MAX_ORIGINAL_BYTES)
+    }
+
+    fn file(&self, page_id: &str, link: &str) -> Result<Vec<u8>, String> {
+        self.read_file(page_id, link, MAX_ATTACHMENT_BYTES)
     }
 }
 

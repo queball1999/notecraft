@@ -124,6 +124,9 @@ pub struct Bitmap {
     pub height: u32,
     /// `width * height` pixels, four bytes each, not premultiplied.
     pub rgba: Arc<Vec<u8>>,
+    /// The picture file itself (PNG, JPEG, or WebP) when the writer may embed it as is, at its
+    /// full resolution; `rgba` is then only the fallback.
+    pub original: Option<Arc<Vec<u8>>>,
 }
 
 /// A drawing item.
@@ -228,6 +231,27 @@ pub struct InkShape {
     /// Drawn with the multiply blend mode.
     pub highlighter: bool,
     pub bounds: Rect,
+    /// A textured pen: the stroke's texture rendered to pixels over `bounds`. The writer clips
+    /// it to the stroke shape; `color` is the fallback.
+    pub texture: Option<InkFill>,
+}
+
+/// The pixels of a textured stroke.
+#[derive(Clone, Debug)]
+pub struct InkFill {
+    pub bitmap: Bitmap,
+    /// Where the bitmap sits, in page units.
+    pub rect: Rect,
+}
+
+/// A file attachment drawn on the page, which the PDF may also carry inside it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FileRef {
+    /// The link as written on the page.
+    pub link: String,
+    /// The name shown beside the icon.
+    pub name: String,
+    pub rect: Rect,
 }
 
 /// One part of a drawn shape: a polygon or polyline, with the shape's turn already applied.
@@ -257,6 +281,8 @@ pub struct Laid {
     /// Shapes in paint order: over the text, under the ink.
     pub shapes: Vec<ShapeDraw>,
     pub ink: Vec<InkShape>,
+    /// File attachments, in page order.
+    pub files: Vec<FileRef>,
     /// The vertical extent of every line of text, for finding places to cut.
     pub text_bands: Vec<(f32, f32)>,
     /// Who the items belong to, as a change log: from item index `n` on, items belong to the

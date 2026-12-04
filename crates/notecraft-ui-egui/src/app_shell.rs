@@ -94,9 +94,17 @@ fn export_done_text(value: &Value) -> String {
         .get("path")
         .and_then(Value::as_str)
         .unwrap_or_default();
+    let files_left_out = value
+        .get("files_left_out")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
     tr_args(
         "toast-export-pdf-done",
-        &[("pages", pages.into()), ("path", path.into())],
+        &[
+            ("pages", pages.into()),
+            ("path", path.into()),
+            ("files_left_out", files_left_out.into()),
+        ],
     )
 }
 
@@ -121,6 +129,14 @@ fn export_html_done_text(value: &Value) -> String {
             ("limit_mb", limit_mb.into()),
             ("truncated", (if truncated { "yes" } else { "no" }).into()),
             ("left_out", left_out.into()),
+            (
+                "files_left_out",
+                value
+                    .get("files_left_out")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    .into(),
+            ),
         ],
     )
 }
@@ -174,6 +190,7 @@ pub struct AppShell {
     search_ui: crate::search_pane::SearchUi,
     /// The name typed in the Templates pane for a new template.
     templates_ui: crate::templates_pane::TemplatesUi,
+    versions_ui: crate::history_panes::VersionsUi,
     /// Asked for a path when a file command arrives without one.
     picker: Box<dyn FilePicker>,
     shortcuts: Shortcuts,
@@ -253,6 +270,7 @@ impl AppShell {
             canvas: CanvasUi::default(),
             search_ui: crate::search_pane::SearchUi::default(),
             templates_ui: crate::templates_pane::TemplatesUi::default(),
+            versions_ui: crate::history_panes::VersionsUi::default(),
             picker: Box::new(NoPicker),
             paste_temp: None,
             paste_seen: false,
@@ -415,6 +433,14 @@ impl AppShell {
         self.session.set_user_words(user_words);
     }
 
+    /// Restore the `[history]` settings: versions kept per page, seconds between two versions,
+    /// and the author name recorded on them (`None` records none).
+    pub fn set_history(&mut self, keep: usize, interval_secs: i64, author: Option<&str>) {
+        self.session.set_versions_keep(keep);
+        self.session.set_versions_interval_secs(interval_secs);
+        self.session.set_author(author);
+    }
+
     /// Restore `links.update_on_rename` from the saved settings.
     pub fn set_link_update_on_rename(&mut self, on: bool) {
         self.session.set_link_update_on_rename(on);
@@ -428,6 +454,12 @@ impl AppShell {
     /// Restore the saved note tag gallery.
     pub fn set_tag_set(&mut self, tags: notecraft_markdown::TagSet) {
         self.session.set_tags(tags);
+    }
+
+    /// How many template thumbnails are kept (tests).
+    #[cfg(test)]
+    pub(crate) fn thumbnail_count(&self) -> usize {
+        self.templates_ui.thumbnail_count()
     }
 
     /// Keep the user's own page templates in `dir` (the `templates` folder of the settings
@@ -1254,12 +1286,19 @@ impl AppShell {
                 });
         }
         if session.versions().open {
+            let versions_ui = &mut self.versions_ui;
             egui::Panel::right("page_versions")
                 .default_size(crate::history_panes::WIDTH)
                 .resizable(true)
                 .frame(panel.fill(tokens.sidebar_bg))
                 .show(ui, |ui| {
-                    crate::history_panes::show_versions(ui, session, &tokens, &mut clicked)
+                    crate::history_panes::show_versions(
+                        ui,
+                        session,
+                        versions_ui,
+                        &tokens,
+                        &mut clicked,
+                    )
                 });
         }
         if session.recycle().open {

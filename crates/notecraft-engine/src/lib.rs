@@ -54,8 +54,8 @@ pub use search::{
 };
 pub use session::{
     AttachKind, Attached, ConvertOutcome, ExtraWindow, InsertError, LinkFixOffer, LinkUpdateReport,
-    PageNotice, PageSource, ReadPurpose, ReadRequest, RecoveryItem, Restored, SaveOutcome,
-    SaveState, Selection, Session, SpellHit, TextCursor, UrlPasteOffer, Utf8Outcome,
+    PageNotice, PageSource, PageView, ReadPurpose, ReadRequest, RecoveryItem, Restored,
+    SaveOutcome, SaveState, Selection, Session, SpellHit, TextCursor, UrlPasteOffer, Utf8Outcome,
 };
 pub use tag_summary::{
     ItemGroup, SummaryGroup, SummaryItem, SummaryLink, TagSummary, TagSummaryState,

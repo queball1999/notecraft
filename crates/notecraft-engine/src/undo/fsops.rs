@@ -27,6 +27,9 @@ pub enum Content {
     Text(String),
     /// A copy of the file at this notebook-relative path.
     CopyOf(String),
+    /// A copy of the file at this absolute path, outside the notebook (a picture a template
+    /// keeps in the settings folder).
+    CopyFrom(PathBuf),
 }
 
 /// One reversible change to the files of a notebook.
@@ -156,6 +159,7 @@ impl FsOp {
                 let extra = match content {
                     Content::Dir => 0,
                     Content::Text(text) | Content::CopyOf(text) => text.len(),
+                    Content::CopyFrom(path) => path.as_os_str().len(),
                 };
                 BASE + notebook.len() + rel.len() + slot.len() + extra
             }
@@ -266,6 +270,7 @@ fn create(
             Content::Dir => create_dir_new(&target),
             Content::Text(text) => create_file_new(&target, text),
             Content::CopyOf(source) => copy_file_new(&path_of(&root, source)?, &target),
+            Content::CopyFrom(source) => copy_file_new(source, &target),
         }
     };
     done.map_err(|err| err.to_string())?;
