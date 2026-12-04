@@ -12,6 +12,7 @@
 //! at least the threshold, and a stroke under [`MIN_SIZE`] stays ink.
 
 mod fits;
+mod more;
 mod poly;
 mod score;
 #[cfg(test)]
@@ -26,6 +27,8 @@ pub const MIN_SIZE: f32 = 48.0;
 pub const THRESHOLD: f32 = 0.6;
 /// Most corners a polygon may have.
 pub const MAX_CORNERS: usize = 8;
+/// How much more sure a rounded rectangle must be than a rectangle to win.
+const ROUNDED_MARGIN: f32 = 0.04;
 /// Points the stroke is resampled to.
 pub(crate) const SAMPLES: usize = 128;
 
@@ -159,9 +162,31 @@ pub fn recognize_with(points: &[InkPoint], threshold: f32) -> Option<Recognition
     {
         return Some(found);
     }
-    [fits::ellipse(&trace), poly::polygon(&trace)]
-        .into_iter()
-        .flatten()
-        .filter(|found| found.confidence >= threshold)
-        .max_by(|a, b| a.confidence.total_cmp(&b.confidence))
+    let found: Vec<Recognition> = [
+        fits::ellipse(&trace),
+        poly::polygon(&trace),
+        more::rounded_rectangle(&trace),
+        more::star(&trace),
+        more::pentagram(&trace),
+        more::cloud(&trace),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|found| found.confidence >= threshold)
+    .collect();
+    // A cloud's lobes are round with a notch between them, which no polygon is, so a stroke
+    // that passes as a cloud is one.
+    if let Some(cloud) = found.iter().find(|f| f.kind == ShapeKind::Cloud) {
+        return Some(cloud.clone());
+    }
+    // A rounded rectangle has to beat a plain one by a margin: a rectangle drawn with soft
+    // corners is a rectangle.
+    let rank = |found: &Recognition| {
+        if found.kind == ShapeKind::RoundedRectangle {
+            found.confidence - ROUNDED_MARGIN
+        } else {
+            found.confidence
+        }
+    };
+    found.into_iter().max_by(|a, b| rank(a).total_cmp(&rank(b)))
 }

@@ -166,17 +166,10 @@ pub(super) fn arrow(t: &Trace) -> Option<Recognition> {
     })
 }
 
-/// An ellipse, turned or not: the stroke circles a center once, and the RMS of its distance
-/// from the center, in units of the fitted ellipse's radius in that direction, is small.
-/// Nearly round ellipses become circles, and ellipses within seven degrees of upright are
-/// made upright.
-pub(super) fn ellipse(t: &Trace) -> Option<Recognition> {
-    if t.gap() > 0.22 {
-        return None;
-    }
-    let n = t.pts.len() as f32;
-    let c = t.pts.iter().fold(Vec2::ZERO, |acc, p| acc + *p) / n;
-    // The stroke must go around the center once, in one direction.
+/// How far the stroke turns about `c` (radians, signed) and how far it turns counting each
+/// step without its sign. A stroke that goes once around has a sweep near a full turn and a
+/// travel close to it.
+pub(super) fn winding(t: &Trace, c: Vec2) -> (f32, f32) {
     let (mut sweep, mut travel) = (0.0_f32, 0.0_f32);
     let mut previous: Option<f32> = None;
     for p in &t.pts {
@@ -193,6 +186,71 @@ pub(super) fn ellipse(t: &Trace) -> Option<Recognition> {
         }
         previous = Some(angle);
     }
+    (sweep, travel)
+}
+
+/// The ellipse around a stroke that goes once around a center: the box of the stroke in the
+/// frame of its principal axes.
+pub(super) struct EllipseFit {
+    pub c: Vec2,
+    /// The turn of the first (longer) axis, in radians.
+    pub theta: f32,
+    pub a: f32,
+    pub b: f32,
+    /// Each sample's distance from the center in units of the ellipse's radius that way.
+    pub normalized: Vec<f32>,
+}
+
+/// The box and the pose of an ellipse with half axes `a` and `b` at `theta` radians: nearly
+/// round ellipses are circles, and ones within seven degrees of upright are made upright.
+/// Gives the half axes and the turn in degrees.
+pub(super) fn ellipse_pose(theta: f32, mut a: f32, mut b: f32) -> (f32, f32, f32) {
+    let mut degrees = theta.to_degrees().rem_euclid(180.0);
+    if a / b < 1.12 {
+        let r = (a + b) / 2.0;
+        (a, b) = (r, r);
+        degrees = 0.0;
+    } else if !(7.0..=173.0).contains(&degrees) {
+        degrees = 0.0;
+    } else if (degrees - 90.0).abs() < 7.0 {
+        (a, b) = (b, a);
+        degrees = 0.0;
+    }
+    (a, b, degrees)
+}
+
+/// An ellipse, turned or not: the stroke circles a center once, and the RMS of its distance
+/// from the center, in units of the fitted ellipse's radius in that direction, is small.
+/// Nearly round ellipses become circles, and ellipses within seven degrees of upright are
+/// made upright.
+pub(super) fn ellipse(t: &Trace) -> Option<Recognition> {
+    let fit = ellipse_fit(t, 0.2)?;
+    let (a, b, degrees) = ellipse_pose(fit.theta, fit.a, fit.b);
+    let c = fit.c;
+    Some(with_confidence(
+        t,
+        Recognition {
+            kind: ShapeKind::Ellipse,
+            x: c.x - a,
+            y: c.y - b,
+            w: 2.0 * a,
+            h: 2.0 * b,
+            rot: degrees,
+            confidence: 0.0,
+        },
+    ))
+}
+
+/// The ellipse around a closed stroke that circles once, when the spread of its normalized
+/// radius is at most `max_spread`.
+pub(super) fn ellipse_fit(t: &Trace, max_spread: f32) -> Option<EllipseFit> {
+    if t.gap() > 0.22 {
+        return None;
+    }
+    let n = t.pts.len() as f32;
+    let c = t.pts.iter().fold(Vec2::ZERO, |acc, p| acc + *p) / n;
+    // The stroke must go around the center once, in one direction.
+    let (sweep, travel) = winding(t, c);
     if sweep.abs() < 5.2 || sweep.abs() < 0.9 * travel {
         return None;
     }
@@ -234,7 +292,7 @@ pub(super) fn ellipse(t: &Trace) -> Option<Recognition> {
         v1 = v1.max(d.dot(f));
     }
     let c = c + e * ((u0 + u1) / 2.0) + f * ((v0 + v1) / 2.0);
-    let (mut a, mut b) = ((u1 - u0) / 2.0, (v1 - v0) / 2.0);
+    let (a, b) = ((u1 - u0) / 2.0, (v1 - v0) / 2.0);
     if b < 0.15 * a || b < MIN_SIZE * 0.2 {
         return None;
     }
@@ -257,30 +315,14 @@ pub(super) fn ellipse(t: &Trace) -> Option<Recognition> {
         .sum::<f32>()
         / n)
         .sqrt();
-    if spread > 0.2 {
+    if spread > max_spread {
         return None;
     }
-    let mut degrees = theta.to_degrees().rem_euclid(180.0);
-    if a / b < 1.12 {
-        let r = (a + b) / 2.0;
-        (a, b) = (r, r);
-        degrees = 0.0;
-    } else if !(7.0..=173.0).contains(&degrees) {
-        degrees = 0.0;
-    } else if (degrees - 90.0).abs() < 7.0 {
-        (a, b) = (b, a);
-        degrees = 0.0;
-    }
-    Some(with_confidence(
-        t,
-        Recognition {
-            kind: ShapeKind::Ellipse,
-            x: c.x - a,
-            y: c.y - b,
-            w: 2.0 * a,
-            h: 2.0 * b,
-            rot: degrees,
-            confidence: 0.0,
-        },
-    ))
+    Some(EllipseFit {
+        c,
+        theta,
+        a,
+        b,
+        normalized,
+    })
 }

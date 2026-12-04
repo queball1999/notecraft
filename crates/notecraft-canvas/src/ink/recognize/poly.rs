@@ -6,6 +6,8 @@ use notecraft_core::geometry::distance_to_segment;
 use notecraft_core::{ShapeKind, Vec2};
 
 use super::fits::with_confidence;
+use super::more::boxed;
+use super::score;
 use super::{Recognition, Trace, MAX_CORNERS};
 
 /// Tolerances for the Ramer-Douglas-Peucker pass, as shares of the stroke's diagonal, tried
@@ -385,8 +387,17 @@ fn triangle(verts: &[Vec2], apex: usize) -> Option<Recognition> {
     if w <= f32::EPSILON || h <= f32::EPSILON {
         return None;
     }
+    // A scalene triangle has its apex off the middle of the base. The preset's apex is over
+    // the middle, so the axis goes halfway between the two: both are then half as far off.
+    let slide = (a - mid).dot(e) / 2.0;
     let rot = snap_quarter(up.x.atan2(-up.y).to_degrees());
-    Some(found(ShapeKind::Triangle, mid + up * (h / 2.0), w, h, rot))
+    Some(found(
+        ShapeKind::Triangle,
+        mid + e * slide + up * (h / 2.0),
+        w,
+        h,
+        rot,
+    ))
 }
 
 /// The right triangle of the preset with its right angle at corner `at`, whose legs run to
@@ -410,6 +421,50 @@ fn right_triangle(verts: &[Vec2], at: usize, first: usize) -> Option<Recognition
         h,
         rot,
     ))
+}
+
+/// A parallelogram or trapezoid, upright or turned: the box of the corners in a frame set by
+/// one edge. A parallelogram has an edge along the box's width; a trapezoid has its shorter
+/// parallel edge across the top, so the frame is the one whose top faces away from the
+/// middle through that edge. Every edge is tried, and a turn near a quarter turn is also
+/// tried made exact.
+fn turned_quad(verts: &[Vec2], kind: ShapeKind) -> Vec<Recognition> {
+    let n = verts.len();
+    let center = verts.iter().fold(Vec2::ZERO, |acc, p| acc + *p) / n.max(1) as f32;
+    let mut turns: Vec<f32> = Vec::new();
+    for i in 0..n {
+        let (a, b) = (at(verts, i), at(verts, (i + 1) % n));
+        let e = unit(b - a);
+        if e == Vec2::ZERO {
+            continue;
+        }
+        let turn = if kind == ShapeKind::Trapezoid {
+            let mut out = Vec2::new(e.y, -e.x);
+            if ((a + b) / 2.0 - center).dot(out) < 0.0 {
+                out = -out;
+            }
+            out.x.atan2(-out.y).to_degrees().rem_euclid(360.0)
+        } else {
+            e.y.atan2(e.x).to_degrees().rem_euclid(180.0)
+        };
+        for turn in [turn, snap_quarter(turn)] {
+            let turn = if kind == ShapeKind::Trapezoid {
+                turn
+            } else {
+                turn.rem_euclid(180.0)
+            };
+            if !turns.iter().any(|t| (t - turn).abs() < 1e-3) {
+                turns.push(turn);
+            }
+        }
+    }
+    turns
+        .into_iter()
+        .map(|turn| {
+            let (c, w, h) = boxed(verts, turn);
+            found(kind, c, w, h, turn)
+        })
+        .collect()
 }
 
 /// Every preset that a polygon with these corners could be.
@@ -436,9 +491,8 @@ fn candidates(verts: &[Vec2]) -> Vec<Recognition> {
         4 => {
             out.extend(rectangle(verts));
             out.extend(diamond(verts));
-            out.extend(upright(verts, ShapeKind::Parallelogram, 0.0));
-            out.extend(upright(verts, ShapeKind::Trapezoid, 0.0));
-            out.extend(upright(verts, ShapeKind::Trapezoid, 180.0));
+            out.extend(turned_quad(verts, ShapeKind::Parallelogram));
+            out.extend(turned_quad(verts, ShapeKind::Trapezoid));
         }
         5 => {
             out.extend(upright(verts, ShapeKind::Pentagon, 0.0));
@@ -459,7 +513,61 @@ pub(super) fn polygon(t: &Trace) -> Option<Recognition> {
     TOLERANCES
         .iter()
         .filter_map(|frac| corners(t, frac * t.diag))
-        .flat_map(|verts| candidates(&verts))
-        .map(|found| with_confidence(t, found))
+        .flat_map(|verts| {
+            candidates(&verts)
+                .into_iter()
+                .map(|found| score_candidate(t, &verts, found))
+                .collect::<Vec<_>>()
+        })
         .max_by(|a, b| a.confidence.total_cmp(&b.confidence))
+}
+
+/// How far a triangle preset may stray from the corners of a scalene triangle: the share of
+/// the diagonal, as the RMS distance between corners, at which the confidence reaches 0.
+const TRIANGLE_SLACK: f32 = 0.30;
+
+/// The confidence of `found` for the stroke whose corners are `verts`. A triangle preset has
+/// its apex over the middle of its base (or a right angle), so a scalene triangle is never
+/// near its outline; it is a triangle all the same. For three corners the confidence is
+/// therefore also the lesser of how straight the sides of the stroke are and how near the
+/// preset's corners are to the stroke's, and the better of the two measures counts.
+fn score_candidate(t: &Trace, verts: &[Vec2], found: Recognition) -> Recognition {
+    let mut found = with_confidence(t, found);
+    if verts.len() != 3 {
+        return found;
+    }
+    let preset = found.to_shape("probe", notecraft_core::InkColor::BLACK, 1.0);
+    let Some(path) = crate::shape::paths(&preset).into_iter().next() else {
+        return found;
+    };
+    let own = score::confidence(score::error_segments(&score::ring_segments(verts), t));
+    // The corners match in whichever order and direction fits best.
+    let mut worst = f32::MAX;
+    for flip in [false, true] {
+        for shift in 0..3 {
+            let sum: f32 = (0..3)
+                .map(|i| {
+                    let j = if flip {
+                        (3 - i + shift) % 3
+                    } else {
+                        (i + shift) % 3
+                    };
+                    let d = at(&path.points, j).distance(at(verts, i));
+                    d * d
+                })
+                .sum();
+            worst = worst.min((sum / 3.0).sqrt());
+        }
+    }
+    let near = (1.0 - worst / (TRIANGLE_SLACK * t.diag.max(f32::EPSILON))).clamp(0.0, 1.0);
+    // A thin sliver is nothing like a preset, however near its corners are.
+    let longest = (0..3)
+        .map(|i| at(verts, i).distance(at(verts, (i + 1) % 3)))
+        .fold(0.0_f32, f32::max);
+    let (a, b, c) = (at(verts, 0), at(verts, 1), at(verts, 2));
+    let area = ((b - a).x * (c - a).y - (b - a).y * (c - a).x).abs() / 2.0;
+    if longest > f32::EPSILON && 2.0 * area / longest >= 0.25 * longest {
+        found.confidence = found.confidence.max(own.min(near));
+    }
+    found
 }
