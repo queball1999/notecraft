@@ -9,11 +9,11 @@ use notecraft_engine::cmd::{ids, Map, Value};
 use notecraft_engine::selection::ObjectRef;
 use notecraft_engine::{mock, DrawTool, Session};
 
-use super::spell_ui;
 use super::{
     editing, flow, ink, link_picker, links, paper, picture_ui, pictures, ruler_ui, select_ui,
     shape_ui, title, touch_ui, zpaint, CanvasUi, PageToScreen,
 };
+use super::{spell_ui, stroke_menu};
 use crate::ribbon::Clicked;
 use crate::themes::ThemeTokens;
 
@@ -334,6 +334,16 @@ pub fn show(
                     let marks = state.spell.marks(ui.ctx(), flow, session, visible, caret);
                     spell_ui::paint(ui.painter(), map, &marks);
                     spell_ui::interact(ui, &response, &frame, &marks, &mut state.spell, clicked);
+                    stroke_menu::interact(
+                        ui,
+                        &response,
+                        session,
+                        page_id,
+                        map,
+                        state.spell.menu_open(),
+                        &mut state.stroke_menu,
+                        clicked,
+                    );
                     let select_took = !took_pointer
                         && select_ui::interact(
                             ui,

@@ -81,6 +81,11 @@ fn blanked(text: &str, skip: &[Range<usize>]) -> String {
 }
 
 impl SpellUi {
+    /// The suggestion menu is open.
+    pub(super) fn menu_open(&self) -> bool {
+        self.menu.is_some()
+    }
+
     /// The misspelled words in the part of the page that shows (`visible`, in page units).
     /// `caret` is the caret's page offset, whose word is left alone. Asks for another frame
     /// when it had more new text than one frame checks.

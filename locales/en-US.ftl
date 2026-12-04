@@ -1195,6 +1195,7 @@ canvas-no-pages-match = No pages match.
 canvas-opens-the-linked-notecraft-page = Opens the linked NoteCraft page
 canvas-more-than-one-page-matches-opens = More than one page matches. Opens the closest:
 canvas-ignore-all = Ignore All
+canvas-replay-from-here = Replay from Here
 canvas-add-to-dictionary = Add to Dictionary
 
 ## About page

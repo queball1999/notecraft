@@ -420,3 +420,94 @@ fn the_speed_buttons_set_the_speed_and_the_clock_follows() {
     let fast = frames(&mut harness, 4.0);
     assert!(fast > slow * 2.0, "slow {slow} fast {fast}");
 }
+
+// --- Replay from Here (the stroke menu) ------------------------------------------------------
+
+/// A right click at `pos`.
+fn right_click(harness: &mut Harness, pos: egui::Pos2) {
+    harness.hover_at(pos);
+    harness.run_steps(2);
+    for pressed in [true, false] {
+        harness.event(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+    }
+    harness.run_steps(3);
+}
+
+/// The screen point of page point (`x`, `y`), found from where the canvas puts a stroke the pen
+/// draws at a known screen point (the stroke is undone again).
+fn page_to_screen(harness: &mut Harness, x: f32, y: f32) -> egui::Pos2 {
+    command(harness, "draw.pen", json!({ "width": 2 }));
+    let before = strokes(harness);
+    let (sx, sy) = (900.0, 600.0);
+    pen_path(harness, &[(sx, sy), (sx + 20.0, sy), (sx + 40.0, sy)]);
+    assert_eq!(strokes(harness), before + 1);
+    let layer = session(harness).current_ink().expect("ink");
+    let first = layer.strokes().last().expect("the new stroke").points[0];
+    let origin = at(harness, sx, sy) - egui::vec2(first.x, first.y);
+    harness
+        .state_mut()
+        .dispatch("edit.undo", serde_json::Value::Null);
+    harness.run_steps(2);
+    assert_eq!(strokes(harness), before);
+    origin + egui::vec2(x, y)
+}
+
+#[test]
+fn a_right_click_on_a_stroke_offers_replay_from_here() {
+    let mut harness = harness();
+    three_strokes(&mut harness);
+    let ids: Vec<String> = session(&harness)
+        .current_ink()
+        .unwrap()
+        .strokes()
+        .iter()
+        .map(|s| s.id.clone())
+        .collect();
+    assert_eq!(ids.len(), 3);
+    // The second stroke runs from x=100 to 300 at y=200.
+    let on_second = page_to_screen(&mut harness, 200.0, 200.0);
+    right_click(&mut harness, on_second);
+    assert_eq!(strokes(&harness), 3, "a right click draws nothing");
+    harness.get_by_label("Replay from Here").click();
+    harness.run_steps(3);
+    // The replay is open and starts as the second stroke begins (1.25 s): the first is whole.
+    let (playing, time) = replay_state(&harness);
+    assert!(playing);
+    assert!((1.25..1.6).contains(&time), "{time}");
+    let drawn = session(&harness).replay_strokes().unwrap();
+    assert_eq!(drawn.len(), 2);
+    assert_eq!(drawn[0].id, ids[0]);
+    assert!(harness.query_by_label("Replay from Here").is_none());
+}
+
+#[test]
+fn a_right_click_away_from_the_ink_opens_no_menu() {
+    let mut harness = harness();
+    three_strokes(&mut harness);
+    let empty = page_to_screen(&mut harness, 200.0, 400.0);
+    right_click(&mut harness, empty);
+    assert!(harness.query_by_label("Replay from Here").is_none());
+    assert!(session(&harness).replay().is_none());
+}
+
+#[test]
+fn the_stroke_menu_closes_on_escape_and_starts_at_the_stroke_it_was_opened_on() {
+    let mut harness = harness();
+    three_strokes(&mut harness);
+    let on_third = page_to_screen(&mut harness, 400.0, 250.0);
+    right_click(&mut harness, on_third);
+    harness.get_by_label("Replay from Here");
+    harness.key_press(egui::Key::Escape);
+    harness.run_steps(2);
+    assert!(harness.query_by_label("Replay from Here").is_none());
+    right_click(&mut harness, on_third);
+    harness.get_by_label("Replay from Here").click();
+    harness.run_steps(3);
+    let (_, time) = replay_state(&harness);
+    assert!((2.0..2.4).contains(&time), "{time}");
+}
