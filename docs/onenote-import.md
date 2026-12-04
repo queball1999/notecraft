@@ -1,6 +1,6 @@
 # OneNote import: design for the file reader (PR 3.16) and the import (PR 3.17)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-09. Last updated: 2026-12-04. Change: section 10 (new): the reader as built (PR 3.16, feat/onenote-reader); earlier: maintainer decisions on all open questions (section 9); earlier: verified every spec reference, section number, name, and constant against the published specs; answered the ink, equation, `.onex`, and OneNote 2007 questions from them; corrected the mapping table and estimates (branch docs/onenote-import-design), awaiting maintainer review before any crate code.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-09. Last updated: 2026-12-04. Change: section 11 (new): the import as built (PR 3.17, feat/onenote-import); earlier: section 10 (new): the reader as built (PR 3.16, feat/onenote-reader); earlier: maintainer decisions on all open questions (section 9); earlier: verified every spec reference, section number, name, and constant against the published specs; answered the ink, equation, `.onex`, and OneNote 2007 questions from them; corrected the mapping table and estimates (branch docs/onenote-import-design), awaiting maintainer review before any crate code.
 
 This doc is the design review step of PR 3.16 (build_plan/05-phase-3-polish-parity.md). It fixes the scope, the spec sections the reader implements (checked against the specs, section 0.1), the reader architecture, the mapping table PR 3.17 implements, the test corpus the maintainer builds in OneNote, and the testing plan. No crate code exists yet. The maintainer reviews this doc first.
 
@@ -530,6 +530,65 @@ Page warnings are on `Page::warnings`; section level ones on `Section::warnings`
 
 Unit tests per primitive (cursor, GUIDs, compact integers, extended GUIDs, stream object headers, file node references, property sets, inflate, CSUMCompute, path checks, time conversions). Integration tests build spec made inputs byte by byte (`tests/common/`): sections after the [MS-ONE] 3.1 example, every content type, both layouts (the packaged file reads the same tree as the desktop file), notebooks, packages, truncation at every offset, flipped bytes, a fragment cycle, every limit, and the Cabinet name and size caps. [MS-ONESTORE] section 3 prints its example values as parsed fields, not as bytes, so only the Header example and the file node header example are reproduced. Fuzz targets `onenote_section`, `onenote_toc`, and `onenote_package` (`fuzz/`) share their checks with the stable mutation tests in `tests/fuzz_props.rs`; a 120,000 case run of each came back clean.
 
+## 11. As built (PR 3.17, branch feat/onenote-import)
+
+### 11.1 What exists
+
+| Part | Where | Layer |
+|---|---|---|
+| Mapping: the reader's tree in, folders, file names, and page text out (no file I/O, builds for wasm32) | crate `notecraft-onenote-import` (`import_notebook`, `import_section`, `Imported`) | L4 |
+| Disk side: `DiskFolder` (the reader's `Folder` trait with listing caps), sniffing by content, `import_to_folder`, attachments through `store_attachment_bytes`, `notebook.toml` and `.section.toml` through the normal writers | `crates/notecraft-engine/src/onenote_import.rs` | L5 |
+| Command `file.import_onenote { path, out, open? }` | `crates/notecraft-engine/src/cmd/onenote.rs` | L5 |
+| Command line `notecraft-cli import-onenote <file> --out <folder>` (runs the command above on an empty session); `file.import_onenote` is blocked for the MCP server (it writes a folder) | `apps/notecraft-cli/src/import.rs`, `mcp/guard.rs` | app |
+| File > Open and drag and drop of `.one`, `.onetoc2`, `.onepkg` ask where to put the notebook, then run the command | `crates/notecraft-ui-egui/src/app_shell.rs` | L6 |
+
+The import report is the first section of the new notebook (`Import report/Import report.md`). It has a summary table, one list per kind of finding (what was left out and why, with the page it came from), and a fixed "Never imported" list. Nothing is dropped silently: every reader warning that matters, every skipped page or section, and every content type below the "reported" rows lands in it.
+
+### 11.2 Decisions and deviations
+
+1. The mapping crate is L4, not L3 (decision 10 named L3). It writes page text with the markdown writer of `notecraft-markdown` (L3), and `cargo xtask layers` allows a crate to depend only on strictly lower layers. It still has no file I/O.
+2. Page file names come from the title (markdown.md 2.3). A page with a canvas (positioned outlines, placed pictures or files) is a `.notecraft` page; the rest are `.md`.
+3. Names: the reader exposes neither the section file name nor the section color, so a section is named by its display name, then by the file stem of a single `.one` file, then `Section N`. Section and notebook colors are not set (gaps.md).
+4. Page levels: `level - 1`, at most 2, and never more than one deeper than the page before it.
+5. Pictures and files are stored by the engine with `store_attachment_bytes`; the mapping writes the placeholder token `import-attachment-N-end` and the engine replaces it with the stored link. Identical bytes share one token. A failed store leaves an empty link and is counted in the report.
+6. Links: the reader keeps no target for text links (decision 9). The mapping keeps the text and reports each link; a run whose text is itself an `onenote:` URL naming a page of the notebook becomes `[[Page]]` (the stem when unique, otherwise the section path). The GUID layout it scans for is unverified against real files.
+7. Tables are GFM tables with an empty header row. Widths, shading, hidden borders, and cells with more than one paragraph are reported, since the table form has no place for them.
+8. Note tags map by label to the default gallery slug, otherwise to a custom tag (dot icon, checkbox icon when checkable) added to the session `TagSet` (at most 50 per import; the rest are reported). A plain "To Do" tag is a task item. The app saves custom tags through its normal preference observer.
+9. The destination folder must not exist or must be empty; the import never writes into a folder that has files in it.
+10. `.onex` is refused with a plain message (decision 6). A password protected section gives the "unlock it in OneNote" message (decision 11).
+11. The CLI reports engine argument errors with exit code 2, like the other commands that run through the registry.
+
+### 11.3 Mapping table and its tests
+
+Tests are in `crates/notecraft-onenote-import/tests/map.rs` unless named otherwise. The corpus goldens of section 5 are not written yet (tests/README.md in that crate lists them).
+
+| Content type | Result | Test |
+|---|---|---|
+| Notebook, sections, pages, levels, dates | folders, files, frontmatter | `structure_levels_titles_and_dates`, `titles_and_file_names`, `unnamed_sections_use_the_fallback_name` |
+| Section groups | folders ordered by name, reported | `groups_follow_sections_and_are_reported` |
+| Page size | `notecraft.paper_size` | `paper_size_is_written_when_it_matches` |
+| Outlines | containers with x, y, width | `outline_position_and_width`, `an_unpositioned_page_is_markdown` |
+| Character formatting | bold, italic, underline, strike, sub, superscript, highlight | `character_formatting`, `body_font_and_size_are_not_repeated` |
+| Styles | headings, code, quote | `style_names_become_headings_code_and_quotes` |
+| Paragraph alignment | align comment | `alignment_comment_goes_above_the_paragraph` |
+| Lists | bullets, numbers, levels | `bullet_and_number_lists_with_levels`, `other_number_styles_are_reported` |
+| Tables | GFM, formatting reported | `tables_become_gfm_tables_and_formatting_is_reported` |
+| Pictures | attachment, width, placed or inline | `pictures_inline_and_placed`, `an_emf_picture_is_a_file_with_a_report_line` |
+| Attached files | attachment link, canvas file object | `files_become_links_and_no_data_is_reported` |
+| Note tags | default, custom, To Do, checked | `tags_default_custom_and_to_do` |
+| Equations | inline math or plain text | `equations_are_inline_math_or_plain_text` |
+| Page links | `[[Page]]` | `links_to_pages_in_the_notebook_become_page_links`, `duplicate_names_link_with_the_section_path` |
+| Deleted, conflict, encrypted, unreadable pages and sections | skipped, counted, listed | `skipped_pages_and_sections_are_counted_and_listed` |
+| Reader warnings (ink, shapes, page color, rule lines, merged cells, crop, rotation, printouts) | report lines | `reader_warnings_flow_into_the_report` |
+| Deep nesting | bounded | `deep_nesting_is_bounded` |
+| End to end, headless, command arguments, busy folder, `.onex`, packaged and cabinet input | folder on disk | `crates/notecraft-engine/tests/onenote_import.rs` |
+| Command line | `import-onenote` | `apps/notecraft-cli/tests/import.rs` |
+| File > Open, destination picker, cancel, drop with no notebook | UI flow | `crates/notecraft-ui-egui/src/onenote_import_tests.rs` |
+
+### 11.4 What waits for the corpus
+
+Verification of every row against real files (FM-09 and FM-10 are P with that as the Missing part), the section and notebook colors, the real section names (a table of contents entry gives the file name), where text link targets live and the `onenote:` syntax, and what ink, shapes, page color, rule lines, merged cells, crop, rotation, and printouts look like in real files. Goldens go to `crates/notecraft-onenote-import/tests/golden/` (marked in `tests/corpus_goldens.rs`).
+
 ## Revision history
 
 | Date | Phase | Change |
@@ -538,3 +597,4 @@ Unit tests per primitive (cursor, GUIDs, compact integers, extended GUIDs, strea
 | 2026-11-09 | 3 | Verified against the published specs: all section numbers, structure and property names, GUIDs, and constants marked (V) with their sections; added the transaction log, file node ids, onefiles lookup, packaged layout GUIDs, CAB details; answered ink, equations, `.onex`, OneNote 2007, and file type GUID questions from the specs; corrected the mapping table (versions, section groups, page size, pictures, tags, tables) and marked what the specs do not contain; updated the estimates and open questions. |
 | 2026-12-04 | 3 | Section 9: the maintainer's decisions on all 13 open questions; the questions move to 9a. |
 | 2026-12-04 | 3 | Section 10 (new): As built for PR 3.16 (crate, entry points, specification sections used, warnings, differences from the design, what waits for the corpus, tests). |
+| 2026-12-04 | 3 | Section 11 (new): As built for PR 3.17 (mapping crate, engine writer, command, command line, File > Open and drop, report page, mapping table with tests, what waits for the corpus). |

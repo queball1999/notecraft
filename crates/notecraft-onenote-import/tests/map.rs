@@ -474,7 +474,7 @@ fn tags_default_custom_and_to_do() {
         rt.tags = vec![tag];
         element(vec![ElementContent::Text(rt)])
     };
-    let t = |label: &str, shape, checkable, completed| NoteTag {
+    let def = |label: &str, shape, checkable, completed| NoteTag {
         label: Some(label.into()),
         shape,
         checkable,
@@ -485,10 +485,10 @@ fn tags_default_custom_and_to_do() {
         "P",
         1,
         vec![outline(vec![
-            tagged("call", t("Important", 13, false, false)),
-            tagged("open task", t("To Do", 1, true, false)),
-            tagged("done task", t("To Do", 1, true, true)),
-            tagged("special", t("Ship it", 40, false, false)),
+            tagged("call", def("Important", 13, false, false)),
+            tagged("open task", def("To Do", 1, true, false)),
+            tagged("done task", def("To Do", 1, true, true)),
+            tagged("special", def("Ship it", 40, false, false)),
         ])],
     )]);
     let text = &first(&imp).text;
