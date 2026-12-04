@@ -80,7 +80,8 @@
   </array>
 
   <!-- The notecraft:// URL scheme (docs/markdown.md section 5.5). macOS hands the URL to the
-       app as an Apple event, not as an argument; the app side is in the report of PR 3.9. -->
+       app as an Apple event, not as an argument; the app does not read it yet (docs/markdown.md
+       section 5.5). -->
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
