@@ -11,8 +11,8 @@ use super::shape;
 use super::touch;
 use super::{
     attach, canvas, draw, edit, equation, export, file, find, format, history, ids, layout, links,
-    nav, onenote, print, spell, stamp, structure, table, tag_summary, tags, templates, text, theme, url,
-    window, ArgKind, ArgSpec, CommandId, CommandSpec, Handler,
+    nav, onenote, print, spell, stamp, structure, table, tag_summary, tags, templates, text, theme,
+    url, window, ArgKind, ArgSpec, CommandId, CommandSpec, Handler,
 };
 
 const FIND_ARGS: &[ArgSpec] = &[ArgSpec::optional(

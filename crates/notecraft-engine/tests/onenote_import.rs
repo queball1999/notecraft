@@ -122,11 +122,7 @@ fn onex_is_refused_with_a_clear_message() {
 #[test]
 fn a_packaged_section_imports() {
     let tmp = tempfile::tempdir().unwrap();
-    let spec = section_spec(
-        "Packed",
-        vec![(0x30, 1, example_page(0x30, "First", 1))],
-        1,
-    );
+    let spec = section_spec("Packed", vec![(0x30, 1, example_page(0x30, "First", 1))], 1);
     let src = write(tmp.path(), "Packed.one", &build_packaged(&spec));
     let out = tmp.path().join("Packed");
     let written = import_to_folder(Path::new(&src), &out, &TagSet::default()).unwrap();

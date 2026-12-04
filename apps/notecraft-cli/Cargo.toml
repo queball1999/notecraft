@@ -21,6 +21,7 @@ craft-atomic.workspace = true
 craft-print.workspace = true
 
 [dev-dependencies]
+notecraft-onenote.workspace = true
 tempfile.workspace = true
 lopdf.workspace = true
 image.workspace = true

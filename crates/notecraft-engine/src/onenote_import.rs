@@ -24,9 +24,7 @@ use notecraft_storage::attachments::store_attachment_bytes;
 use notecraft_storage::notebook_dir::derived_id;
 use notecraft_storage::section_toml::SECTION_FILE_NAME;
 use notecraft_storage::structure::{render_notebook_config, render_section_config, write_text};
-use notecraft_storage::{
-    write_page_text, NotebookConfig, PageListing, SectionConfig, SectionKind,
-};
+use notecraft_storage::{write_page_text, NotebookConfig, PageListing, SectionConfig, SectionKind};
 
 /// File extensions the import accepts, lowercase (`.onex` is not read, decision 3).
 pub const ONENOTE_EXTENSIONS: [&str; 3] = ["one", "onetoc2", "onepkg"];
@@ -286,11 +284,7 @@ pub struct Written {
 }
 
 /// Import `source` into the new folder `out`. The folder must not exist or must be empty.
-pub fn import_to_folder(
-    source: &Path,
-    out: &Path,
-    tags: &TagSet,
-) -> Result<Written, ImportError> {
+pub fn import_to_folder(source: &Path, out: &Path, tags: &TagSet) -> Result<Written, ImportError> {
     if out.exists() {
         let empty = out.is_dir()
             && fs::read_dir(out)
@@ -302,7 +296,10 @@ pub fn import_to_folder(
                 out.display()
             ));
         }
-    } else if !out.parent().is_none_or(|p| p.as_os_str().is_empty() || p.is_dir()) {
+    } else if !out
+        .parent()
+        .is_none_or(|p| p.as_os_str().is_empty() || p.is_dir())
+    {
         return fail(format!(
             "The folder for the converted notebook cannot be made because its parent folder was not found: {}",
             out.display()
@@ -343,11 +340,7 @@ pub fn import_to_folder(
     })
 }
 
-fn write_nodes(
-    parent: &Path,
-    nodes: &[ImportNode],
-    failed: &mut usize,
-) -> Result<(), ImportError> {
+fn write_nodes(parent: &Path, nodes: &[ImportNode], failed: &mut usize) -> Result<(), ImportError> {
     let io = |what: &str, err: &dyn fmt::Display| ImportError(format!("{what}: {err}"));
     for node in nodes {
         match node {

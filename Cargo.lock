@@ -3379,6 +3379,7 @@ dependencies = [
  "lopdf",
  "notecraft-engine",
  "notecraft-markdown",
+ "notecraft-onenote",
  "notecraft-storage",
  "serde_json",
  "tempfile",
