@@ -360,6 +360,7 @@ dependencies = [
  "libfuzzer-sys",
  "notecraft-core",
  "notecraft-markdown",
+ "notecraft-onenote",
  "notecraft-storage",
  "tempfile",
 ]
@@ -381,6 +382,10 @@ version = "0.0.3"
 dependencies = [
  "notecraft-core",
 ]
+
+[[package]]
+name = "notecraft-onenote"
+version = "0.0.3"
 
 [[package]]
 name = "notecraft-storage"
