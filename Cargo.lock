@@ -3409,6 +3409,8 @@ dependencies = [
  "notecraft-i18n",
  "notecraft-markdown",
  "notecraft-model",
+ "notecraft-onenote",
+ "notecraft-onenote-import",
  "notecraft-storage",
  "rustybuzz",
  "serde_json",
