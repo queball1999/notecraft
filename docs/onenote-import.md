@@ -1,6 +1,6 @@
 # OneNote import: design for the file reader (PR 3.16) and the import (PR 3.17)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-09. Last updated: 2026-12-04. Change: section 11 (new): the import as built (PR 3.17, feat/onenote-import); earlier: section 10 (new): the reader as built (PR 3.16, feat/onenote-reader); earlier: maintainer decisions on all open questions (section 9); earlier: verified every spec reference, section number, name, and constant against the published specs; answered the ink, equation, `.onex`, and OneNote 2007 questions from them; corrected the mapping table and estimates (branch docs/onenote-import-design), awaiting maintainer review before any crate code.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-09. Last updated: 2026-12-04. Change: section 9b (new): observed structures, OneNote save and export in Phase 3, private real files, LZX; earlier: section 11 (new): the import as built (PR 3.17, feat/onenote-import); earlier: section 10 (new): the reader as built (PR 3.16, feat/onenote-reader); earlier: maintainer decisions on all open questions (section 9); earlier: verified every spec reference, section number, name, and constant against the published specs; answered the ink, equation, `.onex`, and OneNote 2007 questions from them; corrected the mapping table and estimates (branch docs/onenote-import-design), awaiting maintainer review before any crate code.
 
 This doc is the design review step of PR 3.16 (build_plan/05-phase-3-polish-parity.md). It fixes the scope, the spec sections the reader implements (checked against the specs, section 0.1), the reader architecture, the mapping table PR 3.17 implements, the test corpus the maintainer builds in OneNote, and the testing plan. No crate code exists yet. The maintainer reviews this doc first.
 
@@ -15,6 +15,8 @@ NoteCraft implements these formats only from Microsoft's published specification
 - Ink Serialized Format: published as a PDF, "Ink Serialized Format (ISF) Specification", on the Microsoft Download Center and linked from learn.microsoft.com/en-us/uwp/specifications/ink-serialized-format. It is not an `[MS-ISF]` open specification. Only its landing page was read; see section 9, question 1.
 
 No other implementation's source code or reverse-engineering notes are read, searched, or described, and none is cited here. Code comments cite spec sections.
+
+Exception (maintainer decision, 2026-12-04, section 9b): where the specs above say nothing (ink, shapes, file printouts, page color, rule lines, text link targets, and anything else section 5 marks "not in specs"), the format may be worked out by examining the bytes of OneNote files the maintainer made for this purpose. Only those files are studied; other programs' code, notes, or descriptions of the format are still never read. Every such fact is marked (observed) in this doc, with the sample it came from described structurally, and the reader treats observed structures leniently: anything that does not match is reported, never guessed.
 
 ### 0.1 Verification pass (2026-11-09)
 
@@ -412,6 +414,17 @@ The maintainer answered every open question below on 2026-12-04. These decisions
 | 12 | Page color, rule lines, merged cells, crop and rotation, printouts | Reported as not readable in the import report, with a docs/gaps.md note. |
 | 13 | Spec conflicts | Follow [MS-ONESTORE] over [MS-ONE] for FileNodeIDs; accept both documented packaging header values and let the corpus decide. |
 
+## 9b. Maintainer decisions, second round (2026-12-04)
+
+After the first real files arrived (two sections and one package, kept private and not committed):
+
+| # | Question | Decision |
+|---:|---|---|
+| 14 | Content the specs do not describe (ink, shapes, printouts, page color, link targets) | Work it out from the bytes of the maintainer's own sample files (section 0 exception), marked (observed). This replaces decisions 1, 9, and 12 where an observed structure is found and verified; until then they stay reported. The maintainer supplies small controlled samples (for example one page with known pen strokes). |
+| 15 | Saving and exporting in OneNote's own format | In Phase 3, before the beta: NoteCraft writes `.one` sections and `.onepkg` packages (File > Export, Save As), and a notebook can be stored in OneNote format. Markdown stays the default; the user can switch a notebook's format at any time. The maintainer confirms each writer output opens in OneNote. |
+| 16 | Real sample files | Kept private: used for local checks only, never committed. Committed tests use files built from the specs and from observed structures; an opt-in test reads private files from a path in an environment variable. Decision 2's committed corpus is replaced by this. |
+| 17 | LZX in `.onepkg` | Needed (the real package uses Cabinet LZX), read from Microsoft's published LZX spec ([MS-PATCH] LZXD). Replaces the LZX part of decision 6. |
+
 ## 9a. Open questions (answered, kept for the record)
 
 Answered by the specs in the verification pass (kept short for the record):
@@ -598,3 +611,4 @@ Verification of every row against real files (FM-09 and FM-10 are P with that as
 | 2026-12-04 | 3 | Section 9: the maintainer's decisions on all 13 open questions; the questions move to 9a. |
 | 2026-12-04 | 3 | Section 10 (new): As built for PR 3.16 (crate, entry points, specification sections used, warnings, differences from the design, what waits for the corpus, tests). |
 | 2026-12-04 | 3 | Section 11 (new): As built for PR 3.17 (mapping crate, engine writer, command, command line, File > Open and drop, report page, mapping table with tests, what waits for the corpus). |
+| 2026-12-04 | 3 | Section 9b (new): second round of decisions (observed structures from the maintainer's own files, OneNote format save and export in Phase 3, private real files, LZX); section 0 exception added. |
