@@ -66,6 +66,8 @@ egui_kittest = "0.36"
 egui-wgpu = { version = "0.36", default-features = false }
 # Same font parser egui uses; checks OS fonts before egui loads them.
 skrifa = "0.44"
+# Kerning and ligatures in the PDF export (EX-02): a pure Rust port of the HarfBuzz shaping algorithm. MIT; builds for wasm32; its dependencies are ttf-parser (MIT OR Apache-2.0), bitflags, bytemuck, core_maths, log, smallvec, unicode-bidi-mirroring, unicode-ccc, unicode-properties, and unicode-script (all MIT OR Apache-2.0 or compatible). docs/architecture.md section 13.6 records the decision.
+rustybuzz = { version = "0.20", default-features = false, features = ["std"] }
 # Native open dialogs; only the desktop app (L7) uses them.
 rfd = "0.15"
 # Open an attachment in the default app, and read a picture from the clipboard (app only). The first is MIT, the second MIT OR Apache-2.0.

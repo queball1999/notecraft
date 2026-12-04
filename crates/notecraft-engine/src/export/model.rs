@@ -93,7 +93,29 @@ pub struct PdfPage {
 pub trait PictureSource {
     /// The decoded picture for `link` as written on page `page_id`, or a short plain reason.
     fn picture(&self, page_id: &str, link: &str) -> Result<Picture, String>;
+
+    /// The bytes of the picture file itself, so the PDF can carry a PNG, JPEG, or WebP at its
+    /// full resolution instead of the decoded copy (at most 2048 pixels a side). A source that
+    /// cannot give them (or a picture over [`MAX_ORIGINAL_BYTES`]) keeps the decoded copy.
+    fn original(&self, _page_id: &str, _link: &str) -> Result<Vec<u8>, String> {
+        Err("the original file is not available".to_owned())
+    }
+
+    /// The bytes of an attached file, to embed in the PDF. A file over
+    /// [`MAX_ATTACHMENT_BYTES`] is not embedded.
+    fn file(&self, _page_id: &str, _link: &str) -> Result<Vec<u8>, String> {
+        Err("the file is not available".to_owned())
+    }
 }
+
+/// Largest picture file kept as is in the PDF, in bytes (16 MiB).
+pub const MAX_ORIGINAL_BYTES: usize = 16 * 1024 * 1024;
+/// Most picture file bytes kept as is in one PDF (128 MiB); later pictures use the decoded copy.
+pub const MAX_ORIGINALS_TOTAL: usize = 128 * 1024 * 1024;
+/// Largest file attachment embedded in a PDF, in bytes (16 MiB).
+pub const MAX_ATTACHMENT_BYTES: usize = 16 * 1024 * 1024;
+/// Most attachment bytes embedded in one PDF (64 MiB); later files are left out.
+pub const MAX_ATTACHMENTS_TOTAL: usize = 64 * 1024 * 1024;
 
 /// A picture source with no pictures: every picture is a labeled box.
 #[derive(Clone, Copy, Debug, Default)]
@@ -136,6 +158,12 @@ pub struct PdfOutput {
     pub page_count: usize,
     /// One entry per PDF page, in order.
     pub tiles: Vec<Tile>,
+    /// File attachments embedded in the PDF (each distinct file once).
+    pub files_embedded: usize,
+    /// File attachments drawn as icon and name only, because the file is missing, over the
+    /// per-file cap ([`MAX_ATTACHMENT_BYTES`]), or would pass the total cap
+    /// ([`MAX_ATTACHMENTS_TOTAL`]).
+    pub files_left_out: usize,
 }
 
 /// Why an export did not produce a PDF.

@@ -9,6 +9,7 @@
 //! Shapes (PR 3.1) become [`super::display::ShapeDraw`] values from the canvas's own geometry
 //! (`super::shapes`), drawn after the text and before the ink, as on the canvas.
 
+use std::cell::Cell as StdCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -21,9 +22,9 @@ use notecraft_markdown::{
 };
 use notecraft_model::{Container, ObjectKind, PlacedObject};
 
-use super::display::{mix, palette, Bitmap, Item, Laid, LinkTarget, Rect, Rgb};
+use super::display::{mix, palette, Bitmap, FileRef, Item, Laid, LinkTarget, Rect, Rgb};
 use super::fonts::FaceSet;
-use super::model::{PdfOptions, PdfPage, PictureSource};
+use super::model::{PdfOptions, PdfPage, PictureSource, MAX_ORIGINAL_BYTES};
 use super::tags::{self, TagInput};
 use super::text::Spec;
 
@@ -81,6 +82,11 @@ pub struct Env<'a> {
     /// The ids of the pages in this export, which links may jump to.
     pub export_pages: &'a HashSet<String>,
     pub options: &'a PdfOptions,
+    /// Picture file bytes the export may still keep as they are (shared by every page).
+    pub original_budget: StdCell<usize>,
+    /// Full-resolution pictures and textured ink (off for the print preview, which only needs
+    /// the layout).
+    pub full_quality: bool,
 }
 
 /// A loaded picture, shared by every use of its link.
@@ -148,7 +154,7 @@ pub fn lay_page(env: &Env<'_>, faces: &mut FaceSet, page: &PdfPage) -> Laid {
         }
     }
     layout.laid.shapes = super::shapes::draw(&page.shapes);
-    layout.laid.ink = super::ink::shapes(&page.strokes);
+    layout.laid.ink = super::ink::shapes(&page.strokes, env.full_quality);
     layout.laid
 }
 
@@ -414,6 +420,7 @@ impl Layout<'_> {
     fn load_picture(&mut self, link: &str) -> &Result<Loaded, String> {
         if !self.pictures.contains_key(link) {
             let loaded = if objects::is_file_link(link) {
+                let original = self.original_of(link);
                 self.env
                     .pictures
                     .picture(&self.page.id, link)
@@ -424,6 +431,7 @@ impl Layout<'_> {
                             width: p.texture_width,
                             height: p.texture_height,
                             rgba: Arc::new(p.rgba),
+                            original,
                         },
                     })
             } else {
@@ -435,6 +443,23 @@ impl Layout<'_> {
             Some(found) => found,
             None => &NOT_LOADED,
         }
+    }
+
+    /// The picture file's own bytes, when it is a PNG, JPEG, or WebP within the size caps. The
+    /// writer embeds them as they are; anything else keeps the decoded copy.
+    fn original_of(&self, link: &str) -> Option<Arc<Vec<u8>>> {
+        let bytes = self.env.pictures.original(&self.page.id, link).ok()?;
+        let embeddable = bytes.starts_with(&[0x89, b'P', b'N', b'G'])
+            || bytes.starts_with(&[0xFF, 0xD8, 0xFF])
+            || (bytes.len() > 12
+                && bytes.starts_with(b"RIFF")
+                && bytes.get(8..12) == Some(b"WEBP"));
+        let left = self.env.original_budget.get();
+        if !embeddable || bytes.len() > MAX_ORIGINAL_BYTES || bytes.len() > left {
+            return None;
+        }
+        self.env.original_budget.set(left - bytes.len());
+        Some(Arc::new(bytes))
     }
 
     fn place_of(&self, kind: ObjectKind, link: &str, nth: usize) -> Option<(f32, f32)> {
@@ -508,7 +533,7 @@ impl Layout<'_> {
         }
     }
 
-    /// A file attachment: icon and name (the file itself is not embedded).
+    /// A file attachment: icon and name here; the writer also embeds the file in the PDF.
     fn file(&mut self, run: &Run, x: f32, width: f32, y: &mut f32) {
         let link = run.link.clone().unwrap_or_default();
         let name = run.text.trim().to_owned();
@@ -524,6 +549,15 @@ impl Layout<'_> {
         };
         let w = (width * 0.6).clamp(180.0, 360.0).min(width);
         let rect = Rect::from_size(x, top, w, FILE_HEIGHT);
+        self.laid.files.push(FileRef {
+            link: link.clone(),
+            name: if name.is_empty() {
+                file_name(&link)
+            } else {
+                name.clone()
+            },
+            rect,
+        });
         self.push(Item::RoundFill {
             rect,
             color: mix(palette::PAPER, palette::TEXT, 0.05),
@@ -602,6 +636,7 @@ impl Layout<'_> {
                     width: m.texture_width,
                     height: m.texture_height,
                     rgba: Arc::new(m.rgba),
+                    original: None,
                 },
             });
         self.formulas.insert(key, drawn.clone());

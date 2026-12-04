@@ -94,9 +94,17 @@ fn export_done_text(value: &Value) -> String {
         .get("path")
         .and_then(Value::as_str)
         .unwrap_or_default();
+    let files_left_out = value
+        .get("files_left_out")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
     tr_args(
         "toast-export-pdf-done",
-        &[("pages", pages.into()), ("path", path.into())],
+        &[
+            ("pages", pages.into()),
+            ("path", path.into()),
+            ("files_left_out", files_left_out.into()),
+        ],
     )
 }
 
@@ -121,6 +129,14 @@ fn export_html_done_text(value: &Value) -> String {
             ("limit_mb", limit_mb.into()),
             ("truncated", (if truncated { "yes" } else { "no" }).into()),
             ("left_out", left_out.into()),
+            (
+                "files_left_out",
+                value
+                    .get("files_left_out")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    .into(),
+            ),
         ],
     )
 }

@@ -13,6 +13,7 @@ use krilla::annotation::{Annotation, LinkAnnotation, Target};
 use krilla::blend::BlendMode;
 use krilla::color::rgb;
 use krilla::destination::XyzDestination;
+use krilla::embed::{AssociationKind, EmbeddedFile, MimeType};
 use krilla::geom::{PathBuilder, Point, Rect as KRect, Size, Transform};
 use krilla::image::Image;
 use krilla::metadata::Metadata;
@@ -28,7 +29,9 @@ use super::display::{
     palette, Bitmap, InkShape, Item, Laid, LinkTarget, Rect, Rgb, ShapeDraw, TextRun,
 };
 use super::fonts::{FaceSet, Style};
-use super::model::{PdfError, PdfOptions};
+use super::model::{
+    PdfError, PdfOptions, PictureSource, MAX_ATTACHMENTS_TOTAL, MAX_ATTACHMENT_BYTES,
+};
 use super::paginate::{Geometry, FOOTER_PT, MARGIN_PT};
 use crate::view::PageStyle;
 
@@ -159,7 +162,21 @@ impl Images {
         if bitmap.width == 0 || bitmap.height == 0 || bitmap.rgba.len() != expected {
             return None;
         }
-        let image = Image::from_rgba8(bitmap.rgba.as_ref().clone(), bitmap.width, bitmap.height);
+        // The picture file as it is when the layout kept it (full resolution, no re-encoding),
+        // else the decoded pixels.
+        let original = bitmap.original.as_ref().and_then(|bytes| {
+            let data = krilla::Data::from(Arc::clone(bytes));
+            if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+                Image::from_png(data, true).ok()
+            } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+                Image::from_jpeg(data, true).ok()
+            } else {
+                Image::from_webp(data, true).ok()
+            }
+        });
+        let image = original.unwrap_or_else(|| {
+            Image::from_rgba8(bitmap.rgba.as_ref().clone(), bitmap.width, bitmap.height)
+        });
         self.cache.insert(key, image.clone());
         Some(image)
     }
@@ -349,7 +366,7 @@ fn draw_shape(s: &mut Surface, shape: &ShapeDraw) {
     }
 }
 
-fn draw_ink(s: &mut Surface, shape: &InkShape) {
+fn draw_ink(s: &mut Surface, images: &mut Images, shape: &InkShape) {
     let mut b = PathBuilder::new();
     for [a, c, d] in &shape.triangles {
         b.move_to(a.0, a.1);
@@ -360,6 +377,20 @@ fn draw_ink(s: &mut Surface, shape: &InkShape) {
     let Some(path) = b.finish() else {
         return;
     };
+    // A textured pen: its pixels, clipped to the stroke shape.
+    if let Some(texture) = &shape.texture {
+        if let (Some(image), Some(size)) = (
+            images.get(&texture.bitmap),
+            Size::from_wh(texture.rect.width(), texture.rect.height()),
+        ) {
+            s.push_clip_path(&path, &FillRule::NonZero);
+            s.push_transform(&Transform::from_translate(texture.rect.x0, texture.rect.y0));
+            s.draw_image(image, size);
+            s.pop();
+            s.pop();
+            return;
+        }
+    }
     s.set_fill(Some(fill(shape.color, shape.opacity)));
     s.set_stroke(None);
     if shape.highlighter {
@@ -475,13 +506,136 @@ pub(super) fn shows_in(r: Rect, by_middle: bool, top: f32, bottom: f32) -> bool 
     }
 }
 
+/// A finished document.
+pub struct Written {
+    pub bytes: Vec<u8>,
+    pub pages: usize,
+    pub files_embedded: usize,
+    pub files_left_out: usize,
+}
+
+/// The media type of a file from its extension, for the embedded file.
+pub(super) fn mime_for(name: &str) -> &'static str {
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "pdf" => "application/pdf",
+        "txt" | "log" => "text/plain",
+        "md" => "text/markdown",
+        "csv" => "text/csv",
+        "html" | "htm" => "text/html",
+        "json" => "application/json",
+        "xml" => "application/xml",
+        "zip" => "application/zip",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "mp4" => "video/mp4",
+        "doc" => "application/msword",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xls" => "application/vnd.ms-excel",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "ppt" => "application/vnd.ms-powerpoint",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        _ => "application/octet-stream",
+    }
+}
+
+/// A file name safe to show in a viewer's attachment list: no path, no control characters.
+fn attachment_name(name: &str, link: &str) -> String {
+    let pick = |text: &str| -> String {
+        text.rsplit(['/', '\\'])
+            .next()
+            .unwrap_or_default()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(120)
+            .collect::<String>()
+            .trim()
+            .to_owned()
+    };
+    let mut clean = pick(name);
+    if clean.is_empty() {
+        clean = pick(&notecraft_storage::attachments::decode_link_path(link));
+    }
+    if clean.is_empty() {
+        "attachment".to_owned()
+    } else {
+        clean
+    }
+}
+
+/// Put the file attachments of the planned pages into the PDF's embedded files (the document's
+/// name tree, which viewers list as the attachments), each distinct file once. Returns how many
+/// were embedded and how many were left out (missing, over the per-file cap, or past the total).
+fn embed_files(
+    doc: &mut Document,
+    planned: &[Planned],
+    pictures: &dyn PictureSource,
+) -> (usize, usize) {
+    let mut seen: std::collections::HashSet<(&str, &str)> = std::collections::HashSet::new();
+    let mut names: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let (mut embedded, mut left_out, mut total) = (0usize, 0usize, 0usize);
+    for plan in planned {
+        for file in &plan.laid.files {
+            if !seen.insert((plan.id.as_str(), file.link.as_str())) {
+                continue;
+            }
+            let Ok(bytes) = pictures.file(&plan.id, &file.link) else {
+                left_out += 1;
+                continue;
+            };
+            if bytes.len() > MAX_ATTACHMENT_BYTES || total + bytes.len() > MAX_ATTACHMENTS_TOTAL {
+                left_out += 1;
+                continue;
+            }
+            // Names in the list must be unique: "a.txt", "a (2).txt", ...
+            let base = attachment_name(&file.name, &file.link);
+            let mut name = base.clone();
+            let mut n = 1;
+            while !names.insert(name.clone()) {
+                n += 1;
+                name = match base.rsplit_once('.') {
+                    Some((stem, ext)) if !stem.is_empty() => format!("{stem} ({n}).{ext}"),
+                    _ => format!("{base} ({n})"),
+                };
+            }
+            let size = bytes.len();
+            let done = doc.embed_file(EmbeddedFile {
+                path: name.clone(),
+                mime_type: MimeType::new(mime_for(&name)),
+                description: Some(name),
+                association_kind: AssociationKind::Supplement,
+                data: krilla::Data::from(bytes),
+                modification_date: None,
+                compress: None,
+                location: None,
+            });
+            if done.is_some() {
+                total += size;
+                embedded += 1;
+            } else {
+                left_out += 1;
+            }
+        }
+    }
+    (embedded, left_out)
+}
+
 /// Write every planned page into one PDF.
 pub fn write_document(
     planned: &[Planned],
     faces: &mut FaceSet,
     options: &PdfOptions,
     title: &str,
-) -> Result<(Vec<u8>, usize), PdfError> {
+    pictures: &dyn PictureSource,
+) -> Result<Written, PdfError> {
     let total: usize = planned.iter().map(|p| p.tiles.len()).sum();
     let first_of: HashMap<&str, usize> = planned.iter().map(|p| (p.id.as_str(), p.first)).collect();
     let mut doc = Document::new();
@@ -495,6 +649,7 @@ pub fn write_document(
     let mut images = Images {
         cache: HashMap::new(),
     };
+    let (files_embedded, files_left_out) = embed_files(&mut doc, planned, pictures);
     let mut number = 0usize;
     for plan in planned {
         let g = plan.geometry;
@@ -557,12 +712,12 @@ pub fn write_document(
                 }
                 for shape in plan.laid.ink.iter().filter(|i| i.highlighter) {
                     if shows_in(shape.bounds, false, top, bottom) {
-                        draw_ink(&mut s, shape);
+                        draw_ink(&mut s, &mut images, shape);
                     }
                 }
                 for shape in plan.laid.ink.iter().filter(|i| !i.highlighter) {
                     if shows_in(shape.bounds, false, top, bottom) {
-                        draw_ink(&mut s, shape);
+                        draw_ink(&mut s, &mut images, shape);
                     }
                 }
                 if clip_path.is_some() {
@@ -615,5 +770,10 @@ pub fn write_document(
     let bytes = doc
         .finish()
         .map_err(|err| PdfError::Write(format!("{err:?}")))?;
-    Ok((bytes, total))
+    Ok(Written {
+        bytes,
+        pages: total,
+        files_embedded,
+        files_left_out,
+    })
 }

@@ -8,8 +8,11 @@
 //! italic (a shear), so text stays real text. Characters the chosen font lacks fall to the
 //! next font in the list.
 //!
-//! Text is not shaped: each character maps to one glyph through the font's `cmap` and advances
-//! by the glyph's advance width. Kerning, ligatures, and complex scripts are not applied.
+//! Latin, Greek, and Cyrillic words are shaped with `rustybuzz` (a pure Rust port of HarfBuzz),
+//! so the font's kerning and ligatures (the `kern`, `liga`, and `clig` features) apply: see
+//! [`FaceSet::shape`]. Every other character maps to one glyph through the font's `cmap` and
+//! advances by the glyph's advance width; complex scripts (Arabic, Indic, and so on) are not
+//! shaped. Code (the monospace face) is never shaped, so columns stay aligned.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -185,6 +188,7 @@ pub struct Face {
     pub line_gap: f32,
     pub krilla: krilla::text::Font,
     cache: HashMap<char, Option<(u32, f32)>>,
+    weight: Option<f32>,
 }
 
 impl Face {
@@ -215,7 +219,37 @@ impl Face {
             line_gap: metrics.leading.max(0.0) / upem,
             krilla,
             cache: HashMap::new(),
+            weight: source.weight,
         })
+    }
+
+    /// Shape `text` (left to right, one script) with the font's own features. Each result is a
+    /// glyph id, its advance in em with kerning applied, and the byte offset in `text` of the
+    /// first character it stands for. `None` when the face cannot be shaped.
+    fn shape_text(&self, text: &str) -> Option<Vec<RawGlyph>> {
+        let mut face = rustybuzz::Face::from_slice(&self.bytes, self.index)?;
+        if let Some(weight) = self.weight {
+            face.set_variation(rustybuzz::ttf_parser::Tag::from_bytes(b"wght"), weight);
+        }
+        let mut buffer = rustybuzz::UnicodeBuffer::new();
+        buffer.push_str(text);
+        buffer.set_direction(rustybuzz::Direction::LeftToRight);
+        let shaped = rustybuzz::shape(&face, &[], buffer);
+        let upem = face.units_per_em().max(1) as f32;
+        Some(
+            shaped
+                .glyph_infos()
+                .iter()
+                .zip(shaped.glyph_positions())
+                .map(|(info, pos)| {
+                    (
+                        info.glyph_id,
+                        pos.x_advance as f32 / upem,
+                        info.cluster as usize,
+                    )
+                })
+                .collect(),
+        )
     }
 
     /// The glyph id and advance (in em) for `c`, or `None` when the face has no glyph.
@@ -242,6 +276,29 @@ impl Face {
     }
 }
 
+/// One glyph of a shaped word and the characters it stands for.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Shaped {
+    pub glyph: Glyph,
+    /// The characters of the word this glyph draws, as a range of character indexes: one for a
+    /// plain glyph, two or more for a ligature.
+    pub chars: std::ops::Range<usize>,
+}
+
+/// Whether `c` belongs to a script the shaper handles here (Latin, Greek, Cyrillic, their
+/// extensions, and general punctuation): left to right, no reordering or joining.
+fn is_simple_script(c: char) -> bool {
+    c < '\u{0590}'
+        || ('\u{1E00}'..='\u{1FFF}').contains(&c)
+        || ('\u{2000}'..='\u{214F}').contains(&c)
+}
+
+/// A shaped glyph: id, advance in em, and the byte offset in the text of its first character.
+type RawGlyph = (u32, f32, usize);
+
+/// Most shaped words kept.
+const SHAPE_CACHE_MAX: usize = 50_000;
+
 /// The face for a style, and whether bold or italic has to be faked on it.
 #[derive(Clone, Copy)]
 struct Pick {
@@ -260,6 +317,8 @@ pub struct FaceSet {
     mono: Pick,
     mono_bold: Pick,
     fallbacks: Vec<usize>,
+    /// Shaped words by face and text: glyph id, advance in em, first character index.
+    shaped: HashMap<(usize, String), Option<Vec<RawGlyph>>>,
 }
 
 impl FaceSet {
@@ -321,6 +380,7 @@ impl FaceSet {
             mono: mono_pick,
             mono_bold: mono_bold_pick,
             fallbacks,
+            shaped: HashMap::new(),
         })
     }
 
@@ -365,6 +425,127 @@ impl FaceSet {
             synth_bold: false,
             synth_italic: false,
         }
+    }
+
+    /// The glyphs for the characters of one word in the face for `style`, with the font's
+    /// kerning and ligatures applied (Latin, Greek, and Cyrillic text in a face that has the
+    /// glyphs; code is never shaped). Anything the shaper cannot handle falls back to one glyph
+    /// per character (the same as [`FaceSet::glyph`]), so the result always covers every
+    /// character exactly once and in order.
+    pub fn shape(&mut self, word: &[char], style: Style) -> Vec<Shaped> {
+        let glyphs: Vec<Glyph> = word.iter().map(|c| self.glyph(*c, style)).collect();
+        let plain = |range: std::ops::Range<usize>, glyphs: &[Glyph]| -> Vec<Shaped> {
+            range
+                .filter_map(|i| {
+                    glyphs.get(i).map(|g| Shaped {
+                        glyph: *g,
+                        chars: i..i + 1,
+                    })
+                })
+                .collect()
+        };
+        if style.mono {
+            return plain(0..word.len(), &glyphs);
+        }
+        let mut out = Vec::with_capacity(word.len());
+        let mut start = 0;
+        while start < word.len() {
+            let Some(first) = glyphs.get(start).copied() else {
+                break;
+            };
+            let simple = |i: usize| {
+                word.get(i).is_some_and(|c| is_simple_script(*c))
+                    && glyphs.get(i).is_some_and(|g| {
+                        g.face == first.face
+                            && g.synth_bold == first.synth_bold
+                            && g.synth_italic == first.synth_italic
+                            && g.id != 0
+                    })
+            };
+            if !simple(start) {
+                out.extend(plain(start..start + 1, &glyphs));
+                start += 1;
+                continue;
+            }
+            let mut end = start + 1;
+            while end < word.len() && simple(end) {
+                end += 1;
+            }
+            let text: String = word.get(start..end).unwrap_or_default().iter().collect();
+            match self.shape_group(first.face, &text, end - start) {
+                Some(shaped) => {
+                    for (id, advance, from, to) in shaped {
+                        out.push(Shaped {
+                            glyph: Glyph {
+                                id,
+                                advance,
+                                ..first
+                            },
+                            chars: start + from..start + to,
+                        });
+                    }
+                }
+                None => out.extend(plain(start..end, &glyphs)),
+            }
+            start = end;
+        }
+        out
+    }
+
+    /// Shape `text` (`count` characters) in `face`: `(glyph id, advance, first char, end char)`
+    /// for each glyph. `None` unless every glyph covers its own run of characters, in order,
+    /// with no missing glyph; the caller then uses one glyph per character.
+    fn shape_group(
+        &mut self,
+        face: usize,
+        text: &str,
+        count: usize,
+    ) -> Option<Vec<(u32, f32, usize, usize)>> {
+        let key = (face, text.to_owned());
+        if !self.shaped.contains_key(&key) {
+            let result = self.faces.get(face).and_then(|f| f.shape_text(text));
+            if self.shaped.len() < SHAPE_CACHE_MAX {
+                self.shaped.insert(key.clone(), result);
+            } else {
+                return Self::cluster_runs(result?, text, count);
+            }
+        }
+        let result = self.shaped.get(&key)?.clone()?;
+        Self::cluster_runs(result, text, count)
+    }
+
+    /// Turn byte offsets into character indexes and check the glyphs are in order.
+    fn cluster_runs(
+        raw: Vec<RawGlyph>,
+        text: &str,
+        count: usize,
+    ) -> Option<Vec<(u32, f32, usize, usize)>> {
+        let char_at: HashMap<usize, usize> = text
+            .char_indices()
+            .enumerate()
+            .map(|(i, (byte, _))| (byte, i))
+            .collect();
+        let mut starts = Vec::with_capacity(raw.len());
+        for (id, _, cluster) in &raw {
+            if *id == 0 {
+                return None;
+            }
+            starts.push(*char_at.get(cluster)?);
+        }
+        // Strictly increasing, from the first character: one run of characters per glyph.
+        if starts.first() != Some(&0) || starts.windows(2).any(|w| matches!(w, [a, b] if a >= b)) {
+            return None;
+        }
+        Some(
+            raw.iter()
+                .zip(&starts)
+                .enumerate()
+                .map(|(k, ((id, advance, _), from))| {
+                    let to = starts.get(k + 1).copied().unwrap_or(count);
+                    (*id, *advance, *from, to)
+                })
+                .collect(),
+        )
     }
 
     /// The face a glyph came from.
