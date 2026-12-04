@@ -3450,6 +3450,15 @@ name = "notecraft-onenote"
 version = "0.0.3"
 
 [[package]]
+name = "notecraft-onenote-import"
+version = "0.0.3"
+dependencies = [
+ "notecraft-markdown",
+ "notecraft-onenote",
+ "notecraft-storage",
+]
+
+[[package]]
 name = "notecraft-storage"
 version = "0.0.3"
 dependencies = [
