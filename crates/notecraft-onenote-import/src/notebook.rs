@@ -14,10 +14,12 @@ use crate::output::{ImportGroup, ImportNode, ImportPage, ImportSection, Imported
 use crate::page::{map_page, Planned};
 use crate::report::{Kind, Report, Scope};
 use crate::tags::Tags;
-use crate::util::{clip, rgb, Taken};
+use crate::util::{clean_name, clip, is_hollow_stem, rgb, Taken};
 
 /// The name of the report page and its section.
 pub const REPORT_NAME: &str = "Import report";
+/// The name of a page whose title has no text.
+const UNTITLED: &str = "Untitled Page";
 /// Deepest group nesting followed.
 const MAX_GROUPS: usize = 16;
 
@@ -68,6 +70,17 @@ struct Planner<'a> {
     marker: std::marker::PhantomData<&'a ()>,
 }
 
+/// The folder name for a section or group: the sanitized name, or `fallback` when the name has
+/// nothing readable left.
+fn dir_name(name: &str, fallback: &str) -> String {
+    let dir = sanitize_file_name(name);
+    if is_hollow_stem(&dir) {
+        fallback.to_owned()
+    } else {
+        dir
+    }
+}
+
 fn bad_in_link(s: &str) -> bool {
     s.contains(['[', ']', '|'])
 }
@@ -105,13 +118,8 @@ impl<'a> Planner<'a> {
         if depth < MAX_GROUPS {
             for g in groups {
                 self.summary.groups += 1;
-                let name = g.name.trim().to_owned();
-                let name = if name.is_empty() {
-                    "Section group".to_owned()
-                } else {
-                    name
-                };
-                let dir = taken.claim(&sanitize_file_name(&name));
+                let name = clean_name(&g.name).unwrap_or_else(|| "Section group".to_owned());
+                let dir = taken.claim(&dir_name(&name, "Section group"));
                 let mut sub_path = path.to_vec();
                 sub_path.push(dir.clone());
                 let mut inner = Taken::default();
@@ -133,12 +141,7 @@ impl<'a> Planner<'a> {
         path: &[String],
         taken: &mut Taken,
     ) -> PNode<'a> {
-        let named = section
-            .display_name
-            .as_deref()
-            .map(str::trim)
-            .filter(|n| !n.is_empty())
-            .map(str::to_owned);
+        let named = section.display_name.as_deref().and_then(clean_name);
         let name = match named {
             Some(n) => n,
             None => match self.fallback.take() {
@@ -149,19 +152,15 @@ impl<'a> Planner<'a> {
                 }
             },
         };
-        let dir = taken.claim(&sanitize_file_name(&name));
+        let dir = taken.claim(&dir_name(&name, "Section"));
         let mut sec_path = path.to_vec();
         sec_path.push(dir.clone());
         let mut stems = Taken::default();
         let mut pages: Vec<PPage<'a>> = Vec::new();
         let mut prev_level = 0u8;
         for page in &section.pages {
-            let title = page.title.trim();
-            let title = if title.is_empty() {
-                "Untitled Page".to_owned()
-            } else {
-                title.to_owned()
-            };
+            // A title made of ink (object characters only) has no text: "Untitled Page".
+            let title = clean_name(&page.title).unwrap_or_else(|| UNTITLED.to_owned());
             let display = format!("{name} / {title}");
             let skip = |me: &mut Self, kind: Kind, detail: String| {
                 me.report.add(
@@ -195,6 +194,8 @@ impl<'a> Planner<'a> {
             }
             let file = page_file_name(&title, "notecraft");
             let base = file.strip_suffix(".notecraft").unwrap_or(&file);
+            // A name of only substitute characters tells nothing: use the untitled name.
+            let base = if is_hollow_stem(base) { UNTITLED } else { base };
             let stem = stems.claim(base);
             let wanted = page.level.saturating_sub(1).min(2);
             let level = if pages.is_empty() {

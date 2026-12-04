@@ -85,6 +85,10 @@ fn print_report(globals: &Globals, value: &Value) {
         n("sections"),
         field(value, "out").as_str().unwrap_or_default()
     ));
+    let failed = n("failed_attachments");
+    if failed > 0 {
+        out(&format!("{failed} pictures or files were not imported."));
+    }
     if field(value, "has_findings").as_bool().unwrap_or(false) {
         out(&format!(
             "Some content was not imported. See {}.",

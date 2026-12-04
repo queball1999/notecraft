@@ -125,6 +125,8 @@ pub struct Summary {
     pub tables: usize,
     pub pictures: usize,
     pub files: usize,
+    /// Pictures and files the file refers to but holds no data for (not imported).
+    pub missing_data: usize,
     pub lists_items: usize,
     pub tags: usize,
     pub custom_tags: usize,

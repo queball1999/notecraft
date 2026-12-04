@@ -63,6 +63,51 @@ impl Taken {
     }
 }
 
+/// A page, section, or group name made fit to show and to use as a file name: the object
+/// replacement character (U+FFFC, where OneNote put ink or another object in the text),
+/// control characters, and invisible format characters are dropped, runs of blanks become one
+/// space, and the ends are trimmed. `None` when nothing is left (a title made of ink only), so
+/// the caller picks its own name.
+pub(crate) fn clean_name(text: &str) -> Option<String> {
+    let mut out = String::with_capacity(text.len());
+    let mut blank = true;
+    for c in text.chars() {
+        if c.is_whitespace() {
+            if !blank {
+                out.push(' ');
+                blank = true;
+            }
+            continue;
+        }
+        if is_invisible(c) {
+            continue;
+        }
+        out.push(c);
+        blank = false;
+    }
+    let out = out.trim_end().to_owned();
+    (!out.is_empty()).then_some(out)
+}
+
+/// Characters that show nothing and make a poor name: controls, the object replacement and
+/// replacement characters, zero width and bidirectional format characters, and the byte order
+/// mark.
+fn is_invisible(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{FFFC}' | '\u{FFFD}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{00AD}'
+        )
+}
+
+/// Whether a file name stem has nothing in it a person could read: only the substitute
+/// characters the name sanitizer writes, dots, and blanks.
+pub(crate) fn is_hollow_stem(stem: &str) -> bool {
+    stem.chars()
+        .all(|c| matches!(c, '-' | '.' | '_') || c.is_whitespace())
+}
+
 /// `text` cut to at most `max` characters.
 pub(crate) fn clip(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
@@ -90,6 +135,20 @@ mod tests {
         assert_eq!(taken.claim("plan"), "plan 2");
         assert_eq!(taken.claim("PLAN"), "PLAN 3");
         assert_eq!(taken.claim("Other"), "Other");
+    }
+
+    #[test]
+    fn names_lose_object_characters_and_invisible_ones() {
+        assert_eq!(
+            clean_name("  Plan \u{FFFC}\u{FFFC} A\tB  ").as_deref(),
+            Some("Plan A B")
+        );
+        assert_eq!(clean_name("\u{FFFC}\u{FFFC}\u{FFFC}"), None);
+        assert_eq!(clean_name("\u{0}\u{200B} \u{FEFF}"), None);
+        assert_eq!(clean_name("\u{FFFD}"), None);
+        assert_eq!(clean_name("Caf\u{e9} 2"), Some("Caf\u{e9} 2".to_owned()));
+        assert!(is_hollow_stem("--- "));
+        assert!(!is_hollow_stem("-a-"));
     }
 
     #[test]

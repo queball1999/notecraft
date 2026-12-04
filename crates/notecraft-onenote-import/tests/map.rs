@@ -758,3 +758,142 @@ fn deep_nesting_is_bounded() {
     let imp = import(vec![page("P", 1, vec![outline(vec![node])])]);
     assert_eq!(imp.summary.pages, 1);
 }
+
+fn plain_image(data: Option<Vec<u8>>, format: ImageFormat, name: Option<&str>) -> Image {
+    Image {
+        data: data.map(Arc::new),
+        format,
+        alt_text: None,
+        file_name: name.map(str::to_owned),
+        hyperlink: None,
+        width: None,
+        height: None,
+        max_width: None,
+        max_height: None,
+        x: None,
+        y: None,
+        is_background: false,
+        tags: vec![],
+    }
+}
+
+// A real file: a title that is only ink (21 object replacement characters) became the page
+// title and the file name. It is "Untitled Page" now, and two of them are told apart.
+#[test]
+fn a_title_of_object_characters_is_untitled() {
+    let ink = "\u{FFFC}".repeat(21);
+    let imp = import(vec![
+        page(&ink, 1, vec![outline(vec![para("a")])]),
+        page(&ink, 1, vec![outline(vec![para("b")])]),
+        page("\u{0}\u{7} \u{FFFD}", 1, vec![outline(vec![para("c")])]),
+        page("///", 1, vec![outline(vec![para("d")])]),
+        page("Plan \u{FFFC} A", 1, vec![outline(vec![para("e")])]),
+    ]);
+    let s = work(&imp);
+    let files: Vec<&str> = s.pages.iter().map(|p| p.file.as_str()).collect();
+    assert_eq!(
+        files,
+        [
+            "Untitled Page.notecraft",
+            "Untitled Page 2.notecraft",
+            "Untitled Page 3.notecraft",
+            "Untitled Page 4.notecraft",
+            "Plan A.notecraft"
+        ]
+    );
+    for p in &s.pages {
+        assert!(!p.text.contains('\u{FFFC}'), "{}", p.text);
+        assert!(!p.title.contains('\u{FFFC}'));
+    }
+    assert!(report(&imp).is_ascii());
+}
+
+// A section whose name has no readable characters is "Section 1"; one whose name is only
+// characters a file name cannot hold gets a plain folder name.
+#[test]
+fn hollow_section_names_get_a_plain_folder_name() {
+    let pages = || vec![page("P", 1, vec![outline(vec![para("x")])])];
+    let imp = import_section(&section("\u{FFFC}\u{FFFC}", pages()), &[], opts());
+    assert!(matches!(&imp.nodes[1], ImportNode::Section(s) if s.dir == "Section 1"));
+    let imp = import_section(&section("///", pages()), &[], opts());
+    assert!(matches!(&imp.nodes[1], ImportNode::Section(s) if s.dir == "Section"));
+}
+
+// A real file: pictures whose bytes were not found vanished with no count and no line.
+#[test]
+fn a_picture_with_no_data_is_counted_and_reported() {
+    let img = plain_image(None, ImageFormat::Unknown, Some("lost.png"));
+    let placed = plain_image(None, ImageFormat::Unknown, None);
+    let file = EmbeddedFile {
+        name: Some("sheet.pdf".into()),
+        ..EmbeddedFile::default()
+    };
+    let imp = import(vec![page(
+        "P",
+        1,
+        vec![
+            outline(vec![element(vec![
+                ElementContent::Image(img),
+                ElementContent::File(file),
+            ])]),
+            PageContent::Image(placed),
+        ],
+    )]);
+    assert_eq!(imp.summary.missing_data, 3);
+    assert_eq!(imp.summary.pictures, 0);
+    assert!(imp.has_findings);
+    let r = report(&imp);
+    assert!(
+        r.contains("Pictures and files with no data in the file"),
+        "{r}"
+    );
+    assert!(r.contains("picture lost.png"), "{r}");
+    assert!(r.contains("file sheet.pdf"), "{r}");
+    assert!(r.contains("| Pictures and files with no data | 3 |"), "{r}");
+}
+
+// The name of a picture says what its bytes are, whatever OneNote called it.
+#[test]
+fn a_picture_name_gets_the_extension_of_its_bytes() {
+    let jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
+    let png = vec![0x89, b'P', b'N', b'G', 1, 2, 3];
+    let imp = import(vec![page(
+        "P",
+        1,
+        vec![outline(vec![
+            element(vec![ElementContent::Image(plain_image(
+                Some(jpeg),
+                ImageFormat::Jpeg,
+                Some("Untitled picture.png"),
+            ))]),
+            element(vec![ElementContent::Image(plain_image(
+                Some(png),
+                ImageFormat::Png,
+                Some("Scan 1"),
+            ))]),
+        ])],
+    )]);
+    let names: Vec<&str> = first(&imp)
+        .attachments
+        .iter()
+        .map(|a| a.name.as_str())
+        .collect();
+    assert_eq!(names, ["Untitled picture.jpg", "Scan 1.png"]);
+}
+
+// Real files carry properties the specifications do not list on every page and picture, so the
+// reader no longer turns them into per page report lines; ink still is one.
+#[test]
+fn unknown_properties_alone_make_no_report_lines() {
+    let mut p = page("P", 1, vec![outline(vec![para("x")])]);
+    p.warnings = vec![ReadWarning::new(
+        WarnKind::UnknownProperty,
+        0,
+        "property 0x1c9e (type 0x5) on JCID 0x0006000b",
+    )];
+    let imp = import(vec![p]);
+    assert!(!imp.has_findings);
+    let r = report(&imp);
+    assert!(!r.contains("page color, rule lines, or other page settings"));
+    assert!(r.contains("Picture crop and rotation, merged table cells"));
+}

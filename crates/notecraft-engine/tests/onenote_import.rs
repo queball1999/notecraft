@@ -155,3 +155,129 @@ fn names_are_proposed_from_the_source_file() {
     let folder = suggested_folder(Path::new("/x"), Path::new("/x/My Notes.one"));
     assert!(folder.starts_with("/x"));
 }
+
+// A real file: an LZX packed `.onepkg` (Cabinet compression type 3) imported to zero sections
+// and the report said "no table of contents". It unpacks now, for each block kind.
+#[test]
+fn an_lzx_package_imports() {
+    use common::lzx::{compress, BlockKind};
+    for kind in [
+        BlockKind::Verbatim,
+        BlockKind::Aligned,
+        BlockKind::Uncompressed,
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let section = build_store(&example_section());
+        let enc = compress(&section, 18, kind);
+        let cab = build_cab(
+            &[CabFile {
+                name: "Example.one".into(),
+                data: section,
+                folder: 0,
+            }],
+            Compress::Lzx(18, enc.frames),
+            true,
+        );
+        let src = write(tmp.path(), "Book.onepkg", &cab);
+        let out = tmp.path().join("Book");
+        let written = import_to_folder(Path::new(&src), &out, &TagSet::default()).unwrap();
+        assert_eq!(written.summary.sections, 1, "{kind:?}");
+        assert_eq!(written.summary.pages, 1, "{kind:?}");
+    }
+}
+
+// A package whose folder uses a compression this reader does not have is an error with a plain
+// message, never an empty notebook.
+#[test]
+fn an_unsupported_package_compression_is_an_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let section = build_store(&example_section());
+    let mut cab = build_cab(
+        &[CabFile {
+            name: "Example.one".into(),
+            data: section,
+            folder: 0,
+        }],
+        Compress::None,
+        true,
+    );
+    // typeCompress of the only folder: Quantum (2).
+    cab[36 + 6] = 0x02;
+    let src = write(tmp.path(), "Book.onepkg", &cab);
+    let out = tmp.path().join("Book");
+    let err = import_to_folder(Path::new(&src), &out, &TagSet::default()).unwrap_err();
+    assert!(err.to_string().contains("cannot read"), "{err}");
+    assert!(!out.exists(), "no half written notebook");
+}
+
+// A package that holds no sections is an error, not a notebook with an empty report.
+#[test]
+fn a_package_with_no_sections_is_an_error() {
+    let tmp = tempfile::tempdir().unwrap();
+    let cab = build_cab(
+        &[CabFile {
+            name: "readme.txt".into(),
+            data: b"hello".to_vec(),
+            folder: 0,
+        }],
+        Compress::None,
+        true,
+    );
+    let src = write(tmp.path(), "Book.onepkg", &cab);
+    let out = tmp.path().join("Book");
+    let err = import_to_folder(Path::new(&src), &out, &TagSet::default()).unwrap_err();
+    assert!(err.to_string().contains("no OneNote sections"), "{err}");
+    assert!(!out.exists());
+}
+
+// A real file: every picture in the file data store failed with "file data store object not
+// found" because the object padding was read wrong, and a picture with no data left no count.
+#[test]
+fn pictures_from_the_file_data_store_become_attachments() {
+    let tmp = tempfile::tempdir().unwrap();
+    // 17 bytes: the length is 1 mod 8, like the picture of the real file.
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    png.extend_from_slice(&[0, 0, 0, 0, b'I', b'E', b'N', b'D', 7]);
+    let src = write(
+        tmp.path(),
+        "Pics.one",
+        &build_store(&common::samples::picture_section(&png, false)),
+    );
+    let out = tmp.path().join("Pics");
+    let written = import_to_folder(Path::new(&src), &out, &TagSet::default()).unwrap();
+    assert_eq!(written.summary.pictures, 1);
+    assert_eq!(written.failed_attachments, 0);
+    let attach: Vec<_> = fs::read_dir(out.join("Pics/attachments"))
+        .unwrap()
+        .flatten()
+        .collect();
+    assert_eq!(attach.len(), 1);
+    let stored = fs::read(attach[0].path()).unwrap();
+    assert_eq!(stored, png);
+    let page = fs::read_to_string(out.join("Pics/Pictures.md"))
+        .or_else(|_| fs::read_to_string(out.join("Pics/Pictures.notecraft")))
+        .unwrap();
+    assert!(page.contains("![](attachments/"), "{page}");
+}
+
+#[test]
+fn a_picture_with_no_data_is_counted_in_the_result_and_the_report() {
+    let tmp = tempfile::tempdir().unwrap();
+    let png = vec![0x89, b'P', b'N', b'G', 1, 2, 3];
+    let src = write(
+        tmp.path(),
+        "Pics.one",
+        &build_store(&common::samples::picture_section(&png, true)),
+    );
+    let out = tmp.path().join("Pics");
+    let mut session = Session::new();
+    let value = run(
+        &mut session,
+        json!({"path": src, "out": out.to_string_lossy(), "open": false}),
+    )
+    .unwrap();
+    assert_eq!(value["failed_attachments"], 1);
+    assert_eq!(value["has_findings"], true);
+    let report = fs::read_to_string(out.join("Import report/Import report.md")).unwrap();
+    assert!(report.contains("picture lost.png"), "{report}");
+}
