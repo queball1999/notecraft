@@ -1,6 +1,6 @@
 # OneNote import: design for the file reader (PR 3.16) and the import (PR 3.17)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-09. Last updated: 2026-11-09. Change: verified every spec reference, section number, name, and constant against the published specs; answered the ink, equation, `.onex`, and OneNote 2007 questions from them; corrected the mapping table and estimates (branch docs/onenote-import-design), awaiting maintainer review before any crate code.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-09. Last updated: 2026-12-04. Change: maintainer decisions on all open questions (section 9); earlier: verified every spec reference, section number, name, and constant against the published specs; answered the ink, equation, `.onex`, and OneNote 2007 questions from them; corrected the mapping table and estimates (branch docs/onenote-import-design), awaiting maintainer review before any crate code.
 
 This doc is the design review step of PR 3.16 (build_plan/05-phase-3-polish-parity.md). It fixes the scope, the spec sections the reader implements (checked against the specs, section 0.1), the reader architecture, the mapping table PR 3.17 implements, the test corpus the maintainer builds in OneNote, and the testing plan. No crate code exists yet. The maintainer reviews this doc first.
 
@@ -392,7 +392,27 @@ That sits inside the plan's 140-240 range; the low end is 4 hours under it, so t
 
 PR 3.17 plan estimate: 120-200 hours. The mapping table has about 22 implementable rows at roughly 3 to 7 hours each (mapping, golden file, report line), which is 66-154 hours, plus the entry points (File > Open, drag and drop, `file.import_onenote`, CLI) at 16-28 hours and the report page at 8-12 hours: about 90-194 hours in total. That is inside the plan at the middle and top and under it at the low end. The ink, shape, printout, page color, and rule line rows are reports, not imports, which is what removes the ISF risk the first draft carried. If the maintainer finds a spec for ink (open question 1), it is added as a separate 25-45 hours in whichever PR it lands in.
 
-## 9. Open questions for the maintainer
+## 9. Maintainer decisions (2026-12-04)
+
+The maintainer answered every open question below on 2026-12-04. These decisions are binding for PR 3.16 and 3.17:
+
+| # | Question | Decision |
+|---:|---|---|
+| 1 | Ink and shapes (absent from [MS-ONE]) | Not imported. The import report lists each page whose ink or shapes were left out. |
+| 2 | Corpus | The priority set: Basic, Text, Lists, Tables, Tags, Media sections, exported as `.one` and `.onepkg`, plus the notebook folder with `.onetoc2` and a OneDrive download. Ink last (observation only). The maintainer commits it to `crates/notecraft-onenote/tests/corpus/` with a README. |
+| 3 | `.onex` and `.onepkg` | `.onex` is dropped from scope and from the File > Open filter if the corpus shows a layout no Microsoft spec describes (gaps note, no reverse engineering). `.onepkg`: unpack the documented CAB and read the `.one` and `.onetoc2` inside by content. |
+| 4 | Deleted pages | Skipped and counted in the import report. |
+| 5 | Limits | As proposed: 512 MiB per file, 1 GiB per package, 10,000 package entries. |
+| 6 | CAB | The `cab` crate if its license and wasm build check out, else our own bounded MSZIP reader on `flate2`; LZX only if the corpus needs it. |
+| 7 | Section groups | Ordered by name with the default color, reported in the import report. |
+| 8 | Style names | Map the English built-in names (Heading 1 to 6, Code, Quote, Citation); anything else imports as plain formatted text. |
+| 9 | Hyperlink targets | Keep the link text and report the link as dropped, until the corpus shows the storage through documented structures; the same for `onenote:` links. |
+| 10 | Mapping code | A separate L3 crate (for example `notecraft-onenote-import`), so the reader stays free of NoteCraft content types. |
+| 11 | Password protection | PR 4.3 shrinks to detecting protected sections and a clear message (unlock in OneNote, then import); no decryption. |
+| 12 | Page color, rule lines, merged cells, crop and rotation, printouts | Reported as not readable in the import report, with a docs/gaps.md note. |
+| 13 | Spec conflicts | Follow [MS-ONESTORE] over [MS-ONE] for FileNodeIDs; accept both documented packaging header values and let the corpus decide. |
+
+## 9a. Open questions (answered, kept for the record)
 
 Answered by the specs in the verification pass (kept short for the record):
 
@@ -424,3 +444,4 @@ Still open:
 |---|---|---|
 | 2026-11-07 | 3 | Created: design for PR 3.16 and PR 3.17 (scope, file types, reader architecture, mapping table, corpus plan, test plan, estimate check, open questions). |
 | 2026-11-09 | 3 | Verified against the published specs: all section numbers, structure and property names, GUIDs, and constants marked (V) with their sections; added the transaction log, file node ids, onefiles lookup, packaged layout GUIDs, CAB details; answered ink, equations, `.onex`, OneNote 2007, and file type GUID questions from the specs; corrected the mapping table (versions, section groups, page size, pictures, tags, tables) and marked what the specs do not contain; updated the estimates and open questions. |
+| 2026-12-04 | 3 | Section 9: the maintainer's decisions on all 13 open questions; the questions move to 9a. |
