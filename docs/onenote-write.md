@@ -1,6 +1,6 @@
 # OneNote write: design for saving and exporting in OneNote's own format (PR 3.18 to 3.20)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-04. Change: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-04. Change: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
 
 This doc is the design review step of PR 3.18 to 3.20 (build_plan/05-phase-3-polish-parity.md). It answers decision 15 ("NoteCraft writes `.one` sections and `.onepkg` packages (File > Export, Save As), and a notebook can be stored in OneNote format. Markdown stays the default; the user can switch a notebook's format at any time. The maintainer confirms each writer output opens in OneNote."). No crate code exists for it yet. Read docs/onenote-import.md sections 0, 9, 9b, 10, and 11 first: this doc uses their names (the reader `notecraft-onenote`, the mapping crate `notecraft-onenote-import`, "observed", the import report) without repeating them.
 
@@ -412,6 +412,16 @@ A writer PR is not done until items 1, 2, and 4 pass for the structures it adds.
 13. Name of the CLI: extend `export` with `--format onenote-*` and keep `export-onenote` as an alias (recommended), or only a separate `export-onenote` subcommand?
 14. Should the maintainer's real sample files be added to a shared private location for the agents' opt-in test (section 6.5), such as a folder on the build machine and the environment variable? Recommended: yes, a local folder, never committed.
 
+### 7.2a Maintainer decisions (2026-12-04)
+
+| # | Decision |
+|---:|---|
+| 1 | Edit `.one` files directly: option (a2), no working copy in the settings folder. Section 3.2's recommendation of option (a) is overruled; PR 3.20 step 1 rewrites section 3 for (a2) (the engine loads pages from the OneNote tree and saves each change back to the `.one` file through the writer, with craft-atomic, the crash journal, and outside edit detection), and re-estimates PR 3.20. |
+| 3 | Current Microsoft 365 desktop must open every file; OneNote 2016 and 2019 are best effort, results recorded in section 8. |
+| 5 | Drawing is blocked in a notebook stored in OneNote format until PR 3.18 observes ink and the writer writes it: the Draw tab tools are disabled there, with a tooltip that says why. |
+| 6 | Preservation: the hybrid of section 2.2, with a confirmation before the first overwrite of a page that loses content. |
+| 2, 4, 7 to 14 | Not answered individually; the recommended answers in 7.2 apply until the maintainer says otherwise. |
+
 ### 7.3 Estimates per PR
 
 | PR | Hours | Includes |
@@ -432,3 +442,4 @@ Empty until the first hand check. Each entry: date, OneNote version, file, resul
 | Date | Phase | Change |
 |---|---|---|
 | 2026-12-04 | 3 | Created: the design for saving and exporting in OneNote's own format (decision 15): writer, reverse mapping, round trip and preservation, the storage format switch with a working copy and sync layer, UI and commands, layering, tests, risks, open questions, and estimates (PR 3.18 to 3.20). |
+| 2026-12-04 | 3 | Section 7.2a (new): maintainer decisions on open questions 1, 3, 5, 6; the rest take the recommended answers. |

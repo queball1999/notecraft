@@ -501,6 +501,8 @@ PR title: `feat(onenote): write OneNote sections, notebooks, and packages`.
 | Depends on | 3.19 |
 | Rows | FM-12, FM-13 |
 
+Maintainer decision (2026-12-04, docs/onenote-write.md 7.2a): a notebook in OneNote format is edited directly in its `.one` files (option a2), not through a working copy; drawing is blocked there until ink is written. Step 1 of this PR rewrites docs/onenote-write.md section 3 for that and re-estimates the hours (expect them to rise).
+
 Steps (docs/onenote-write.md sections 3 and 4):
 
 - Commands `file.export_onenote_section`, `file.export_onenote_package`, `file.export_onenote_notebook`, `file.save_as`, `notebook.convert`, `notebook.format`, `file.sync_onenote`, and the two section conflict answers; File > Export items, the new File > Save As page, and the export report toast.
