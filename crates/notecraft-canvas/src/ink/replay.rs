@@ -20,6 +20,22 @@ pub const MIN_DURATION: f32 = 0.1;
 /// The most time one stroke takes, in seconds, so one long scribble does not stall a replay.
 pub const MAX_DURATION: f32 = 6.0;
 
+/// The speeds the transport bar offers (times the drawing speed).
+pub const SPEEDS: [f32; 4] = [0.5, 1.0, 2.0, 4.0];
+/// The slowest speed a command may ask for.
+pub const MIN_SPEED: f32 = 0.25;
+/// The fastest speed a command may ask for.
+pub const MAX_SPEED: f32 = 8.0;
+
+/// `speed` kept in range; a value that is not a number is normal speed (1).
+pub fn clamp_speed(speed: f32) -> f32 {
+    if speed.is_finite() {
+        speed.clamp(MIN_SPEED, MAX_SPEED)
+    } else {
+        1.0
+    }
+}
+
 /// When one stroke is drawn.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReplayStep {
@@ -89,6 +105,14 @@ impl ReplayPlan {
     /// Seconds until the last stroke is done (0 for no strokes).
     pub fn total(&self) -> f32 {
         self.steps.last().map_or(0.0, ReplayStep::end)
+    }
+
+    /// When the stroke `id` begins, if the plan has it.
+    pub fn start_of(&self, id: &str) -> Option<f32> {
+        self.steps
+            .iter()
+            .find(|step| step.id == id)
+            .map(|s| s.start)
     }
 
     /// How much of step `index` is drawn at `time`, from 0 (not begun) to 1 (done).
@@ -281,5 +305,18 @@ mod tests {
         // Just after a stroke began, a skip back goes to the one before it.
         assert_eq!(plan.previous_start(starts[2] + 0.2), starts[1]);
         assert_eq!(plan.previous_start(0.3), 0.0);
+    }
+
+    #[test]
+    fn speeds_are_kept_in_range_and_a_stroke_has_a_start() {
+        assert_eq!(clamp_speed(2.0), 2.0);
+        assert_eq!(clamp_speed(0.0), MIN_SPEED);
+        assert_eq!(clamp_speed(1e9), MAX_SPEED);
+        assert_eq!(clamp_speed(f32::NAN), 1.0);
+        assert!(SPEEDS.iter().all(|s| (MIN_SPEED..=MAX_SPEED).contains(s)));
+        let plan = ReplayPlan::new(&[stroke("a", 400.0), stroke("b", 400.0)]);
+        assert_eq!(plan.start_of("a"), Some(0.0));
+        assert_eq!(plan.start_of("b"), Some(plan.steps()[1].start));
+        assert_eq!(plan.start_of("zzz"), None);
     }
 }

@@ -886,10 +886,32 @@ const INK_TO_SHAPE_ARGS: &[ArgSpec] = &[
         "How sure the recognizer must be, 0 to 1 (default 0.6).",
     ),
 ];
-const INK_REPLAY_ARGS: &[ArgSpec] = &[ArgSpec::optional(
-    "enabled",
-    ArgKind::Bool,
-    "Start (true) or end (false) the replay; toggled when left out.",
+const INK_REPLAY_ARGS: &[ArgSpec] = &[
+    ArgSpec::optional(
+        "enabled",
+        ArgKind::Bool,
+        "Start (true) or end (false) the replay; toggled when left out.",
+    ),
+    ArgSpec::optional(
+        "speed",
+        ArgKind::Number,
+        "How fast to play, 0.25 to 8 (1 is normal; the bar offers 0.5, 1, 2, and 4).",
+    ),
+    ArgSpec::optional(
+        "from",
+        ArgKind::String,
+        "The id of the stroke to start from (replay from this point).",
+    ),
+];
+const REPLAY_PLAY_ARGS: &[ArgSpec] = &[ArgSpec::optional(
+    "speed",
+    ArgKind::Number,
+    "How fast to play, 0.25 to 8 (1 is normal).",
+)];
+const REPLAY_SPEED_ARGS: &[ArgSpec] = &[ArgSpec::required(
+    "speed",
+    ArgKind::Number,
+    "How fast to play, 0.25 to 8 (1 is normal; the bar offers 0.5, 1, 2, and 4).",
 )];
 const REPLAY_SEEK_ARGS: &[ArgSpec] = &[ArgSpec::required(
     "time",
@@ -1931,7 +1953,16 @@ pub(super) static SPECS: &[CommandSpec] = &[
     )
     .args(INK_REPLAY_ARGS)
     .ready(),
-    CommandSpec::new(ids::REPLAY_PLAY, "Play", "Play the ink replay.").ready(),
+    CommandSpec::new(ids::REPLAY_PLAY, "Play", "Play the ink replay.")
+        .args(REPLAY_PLAY_ARGS)
+        .ready(),
+    CommandSpec::new(
+        ids::REPLAY_SPEED,
+        "Replay Speed",
+        "Set how fast the ink replay plays.",
+    )
+    .args(REPLAY_SPEED_ARGS)
+    .ready(),
     CommandSpec::new(ids::REPLAY_PAUSE, "Pause", "Pause the ink replay.").ready(),
     CommandSpec::new(
         ids::REPLAY_REWIND,
@@ -2946,6 +2977,7 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (ids::INK_TO_SHAPE, ink_shape::to_shape),
     (ids::DRAW_INK_REPLAY, replay::ink_replay),
     (ids::REPLAY_PLAY, replay::play),
+    (ids::REPLAY_SPEED, replay::speed),
     (ids::REPLAY_PAUSE, replay::pause),
     (ids::REPLAY_REWIND, replay::rewind),
     (ids::REPLAY_SKIP_BACK, replay::skip_back),

@@ -336,6 +336,9 @@ pub struct InkState {
     pub(crate) draw_with_touch: bool,
     /// The Ink Replay in progress, a view aid that is never saved (PR 3.2).
     pub(crate) replay: Option<Replay>,
+    /// How fast a replay runs (1 is the drawing speed); a view setting that lasts until the
+    /// session ends.
+    pub(crate) replay_speed: f32,
     /// The objects chosen with the lasso, a rectangle, or a click (PR 3.3).
     pub(crate) objects: ObjectSelection,
 }
@@ -360,6 +363,7 @@ impl Default for InkState {
             ink_to_shape: false,
             draw_with_touch: false,
             replay: None,
+            replay_speed: 1.0,
             objects: ObjectSelection::default(),
         }
     }

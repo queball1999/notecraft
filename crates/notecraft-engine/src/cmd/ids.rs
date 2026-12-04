@@ -356,6 +356,8 @@ command_ids! {
     REPLAY_SKIP_FORWARD = "replay.skip_forward";
     /// Go to a time in the replay.
     REPLAY_SEEK = "replay.seek";
+    /// Set how fast the replay runs.
+    REPLAY_SPEED = "replay.speed";
     /// Let time pass in the replay.
     REPLAY_ADVANCE = "replay.advance";
     /// End the replay.

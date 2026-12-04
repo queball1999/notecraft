@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use notecraft_canvas::ink::replay::ReplayPlan;
+use notecraft_canvas::ink::replay::{clamp_speed, ReplayPlan};
 
 /// A replay in progress for one page.
 #[derive(Clone, Debug, PartialEq)]
@@ -17,15 +17,18 @@ pub struct Replay {
     pub(crate) plan: Arc<ReplayPlan>,
     pub(crate) time: f32,
     pub(crate) playing: bool,
+    /// How fast time runs: 1 is the drawing speed of the plan.
+    pub(crate) speed: f32,
 }
 
 impl Replay {
-    pub(crate) fn new(page: &str, plan: ReplayPlan) -> Self {
+    pub(crate) fn new(page: &str, plan: ReplayPlan, speed: f32) -> Self {
         Self {
             page: page.to_owned(),
             plan: Arc::new(plan),
             time: 0.0,
             playing: true,
+            speed: clamp_speed(speed),
         }
     }
 
@@ -52,6 +55,11 @@ impl Replay {
     /// Whether time is running.
     pub fn playing(&self) -> bool {
         self.playing
+    }
+
+    /// How fast time runs, times the drawing speed (1 is normal).
+    pub fn speed(&self) -> f32 {
+        self.speed
     }
 
     /// Whether every stroke is drawn.
