@@ -3495,6 +3495,7 @@ dependencies = [
  "notecraft-i18n",
  "notecraft-markdown",
  "notecraft-model",
+ "notecraft-onenote",
  "notecraft-storage",
  "serde_json",
  "skrifa 0.44.0",

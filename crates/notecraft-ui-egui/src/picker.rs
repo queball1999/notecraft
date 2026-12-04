@@ -69,7 +69,12 @@ impl FilePicker for NoPicker {
 /// The file types the page file picker offers: a name and its extensions.
 pub fn page_filters() -> Vec<(String, &'static [&'static str])> {
     vec![
+        (
+            tr("picker-filter-all-openable"),
+            &["md", "notecraft", "one", "onetoc2", "onepkg"],
+        ),
         (tr("picker-filter-pages"), &["md", "notecraft"]),
+        (tr("picker-filter-onenote"), &["one", "onetoc2", "onepkg"]),
         (tr("picker-filter-markdown"), &["md"]),
         (tr("picker-filter-page"), &["notecraft"]),
     ]

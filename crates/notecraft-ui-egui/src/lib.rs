@@ -38,6 +38,8 @@ mod insert_table;
 mod link_tests;
 mod missing_item;
 pub mod nav;
+#[cfg(test)]
+mod onenote_import_tests;
 pub mod picker;
 mod print_dialog;
 #[cfg(test)]
