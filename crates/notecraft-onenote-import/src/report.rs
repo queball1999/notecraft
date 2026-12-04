@@ -17,7 +17,7 @@ pub enum Kind {
     PageConflict,
     PageEncrypted,
     PageUnreadable,
-    /// Ink, shapes, printouts, page color, rule lines, merged cells, crop, and rotation.
+    /// Objects with a JCID the specifications do not list (ink, shapes, and the like).
     NotRead,
     LinkDropped,
     LinkMoved,
@@ -170,6 +170,7 @@ impl Report {
             ("Tables", summary.tables),
             ("Pictures", summary.pictures),
             ("Attached files", summary.files),
+            ("Pictures and files with no data", summary.missing_data),
             ("List items", summary.lists_items),
             ("Note tags", summary.tags),
             ("Custom note tags added", summary.custom_tags),
@@ -224,6 +225,7 @@ impl Report {
         out.push_str("## Never imported\n\n");
         out.push_str("- Ink and shapes: OneNote's file format specifications do not describe them, so NoteCraft cannot read them. Pages that had any are listed above.\n");
         out.push_str("- Section and notebook colors, page color, and rule lines: not readable from the file (same reason).\n");
+        out.push_str("- Picture crop and rotation, merged table cells, and printout layout: not readable from the file (same reason). OneNote writes settings of this kind on every page and picture, so pages are not flagged one by one.\n");
         out.push_str("- Page authors, page version history, and the recycle bin: NoteCraft keeps its own history.\n");
         out.push_str("- Password protected sections and pages: unlock them in OneNote first.\n");
         out

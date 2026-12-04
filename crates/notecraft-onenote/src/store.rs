@@ -339,8 +339,8 @@ impl<'a> Store<'a> {
     }
 }
 
-/// Read a FileDataStoreObject: header GUID, cbLength, 4 unused, 8 reserved, data, padding to 8
-/// bytes, footer GUID ([MS-ONESTORE] 2.6.13).
+/// Read a FileDataStoreObject: header GUID, cbLength, 4 unused, 8 reserved, data, padding so the
+/// whole object is a multiple of 8 bytes, footer GUID ([MS-ONESTORE] 2.6.13).
 pub fn read_fdso<'a>(file: &'a [u8], fcr: Fcr, limits: &Limits) -> Result<&'a [u8]> {
     let bytes = fcr
         .slice(file)
@@ -355,12 +355,19 @@ pub fn read_fdso<'a>(file: &'a [u8], fcr: Fcr, limits: &Limits) -> Result<&'a [u
     }
     c.skip(4 + 8)?;
     let data = c.take(len as usize)?;
-    let pad = (8 - (len % 8)) % 8;
-    c.skip(pad as usize)?;
-    if c.guid()? != GUID_FDSO_FOOTER {
-        return Err(c.err(ReadErrorKind::BadGuid));
+    // The padding makes the whole object a multiple of 8 bytes, the 36 byte header counted: the
+    // data and its padding together are 4 more than a multiple of 8. A real file has it so
+    // (the first reading, padding the data alone to 8 bytes, put the footer in the wrong
+    // place and lost every picture). A writer that pads the data alone is still accepted.
+    let header = 36u64;
+    for pad in [(8 - ((header + len) % 8)) % 8, (8 - (len % 8)) % 8] {
+        let mut probe = c.clone();
+        if probe.skip(pad as usize).is_ok() && probe.guid().is_ok_and(|g| g == GUID_FDSO_FOOTER) {
+            return Ok(data);
+        }
     }
-    Ok(data)
+    c.skip(((8 - ((header + len) % 8)) % 8) as usize)?;
+    Err(c.err(ReadErrorKind::BadGuid))
 }
 
 /// Parse the revision store file layout (docs/onenote-import.md section 4.2, layers 2 to 5).
@@ -915,6 +922,47 @@ fn object_decl(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn fdso_bytes(data: &[u8], pad: usize) -> Vec<u8> {
+        let mut obj = GUID_FDSO_HEADER.0.to_vec();
+        obj.extend_from_slice(&(data.len() as u64).to_le_bytes());
+        obj.extend_from_slice(&[0u8; 12]);
+        obj.extend_from_slice(data);
+        obj.extend(std::iter::repeat_n(0u8, pad));
+        obj.extend_from_slice(&GUID_FDSO_FOOTER.0);
+        obj
+    }
+
+    #[test]
+    fn file_data_store_object_padding_counts_the_header() {
+        // Observed in a real file: 36 header bytes, the data, and padding that makes the whole
+        // object a multiple of 8 bytes, then the footer. A length of 761473 (1 mod 8) has 3
+        // bytes of padding, not 7.
+        let limits = Limits::default();
+        for len in 0..40usize {
+            let data: Vec<u8> = (0..len).map(|i| i as u8).collect();
+            let whole = (8 - (36 + len) % 8) % 8;
+            for (pad, ok) in [(whole, true), ((8 - len % 8) % 8, true)] {
+                let obj = fdso_bytes(&data, pad);
+                let fcr = Fcr {
+                    stp: 0,
+                    cb: obj.len() as u64,
+                };
+                let got = read_fdso(&obj, fcr, &limits);
+                assert_eq!(got.is_ok(), ok, "len {len} pad {pad}");
+                assert_eq!(got.unwrap_or_default(), &data[..]);
+            }
+        }
+        // A footer that is not there is an error.
+        let mut obj = fdso_bytes(b"abc", 1);
+        let n = obj.len();
+        obj[n - 1] ^= 0xFF;
+        let fcr = Fcr {
+            stp: 0,
+            cb: n as u64,
+        };
+        assert!(read_fdso(&obj, fcr, &limits).is_err());
+    }
 
     #[test]
     fn compact_id_resolution() {

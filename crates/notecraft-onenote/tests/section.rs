@@ -518,13 +518,15 @@ fn table_images_files_and_unknown_content() {
         f.data.as_deref().map(|d| d.as_slice()),
         Some(&b"attached"[..])
     );
-    // Warnings: unknown JCID (ink or shapes), unknown properties on the page and the table.
+    // Warnings: an unknown JCID (ink or shapes) is "not readable"; unknown properties on the
+    // page and the table are listed as unknown properties only. Real files carry unlisted
+    // properties on every page, so they are no proof that anything was lost.
     let kinds: Vec<WarnKind> = page.warnings.iter().map(|w| w.kind).collect();
     assert!(kinds.contains(&WarnKind::UnknownObject));
     assert!(kinds.contains(&WarnKind::NotReadable));
     let details: String = page.warnings.iter().map(|w| w.detail.clone()).collect();
-    assert!(details.contains("page color, rule lines"), "{details}");
-    assert!(details.contains("merged cells"), "{details}");
+    assert!(!details.contains("page color, rule lines"), "{details}");
+    assert!(!details.contains("merged cells"), "{details}");
     // The unknown properties are also listed once for the whole read.
     assert!(r
         .value

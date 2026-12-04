@@ -91,19 +91,6 @@ pub struct Counters {
     unknown_props: HashSet<(u32, u32)>,
 }
 
-/// What kind of node an unknown property sits on, for the "not readable" note.
-fn unreadable_note(jcid: u32) -> Option<&'static str> {
-    match jcid {
-        jcid::PAGE_NODE => Some("page color, rule lines, or other page settings"),
-        jcid::TABLE_NODE | jcid::TABLE_CELL_NODE | jcid::TABLE_ROW_NODE => {
-            Some("merged cells or other table settings")
-        }
-        jcid::IMAGE_NODE => Some("picture crop, rotation, or other picture settings"),
-        jcid::EMBEDDED_FILE_NODE => Some("file printout or other attachment settings"),
-        _ => None,
-    }
-}
-
 /// The walk of one object space (one page, or the section).
 pub struct Walk<'s> {
     pub store: &'s Store<'s>,
@@ -229,8 +216,11 @@ impl<'s> Walk<'s> {
         );
     }
 
+    /// Unknown properties are listed once per (JCID, property) for the whole read. They are
+    /// not turned into a "content not readable" note: OneNote writes properties the
+    /// specifications do not list on every page, picture, and file (observed in real files),
+    /// so their presence says nothing about page color, crop, rotation, or merged cells.
     fn check_unknown_props(&mut self, ps: &PropSet, j: u32, offset: u64) {
-        let mut note: Option<&'static str> = None;
         for p in &ps.props {
             if prop::ALL.contains(&p.id) {
                 continue;
@@ -242,14 +232,6 @@ impl<'s> Walk<'s> {
                     format!("property {:#x} (type {:#x}) on JCID {j:#010x}", p.id, p.ty),
                 );
             }
-            note = unreadable_note(j);
-        }
-        if let Some(n) = note {
-            self.warn_once(
-                WarnKind::NotReadable,
-                offset,
-                format!("properties the specifications do not describe were skipped: {n}"),
-            );
         }
     }
 

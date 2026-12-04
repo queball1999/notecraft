@@ -350,7 +350,20 @@ fn read_one(
     match read_section(bytes, &files, opts) {
         Ok(r) => {
             warnings.extend(r.warnings);
-            NotebookEntry::Section(Box::new(r.value))
+            let mut section = r.value;
+            // A real section file has no SectionDisplayName (observed): OneNote shows the file
+            // name without its extension as the section name.
+            if section
+                .display_name
+                .as_deref()
+                .is_none_or(|n| n.trim().is_empty())
+            {
+                let from_file = stem(name).trim();
+                if !from_file.is_empty() {
+                    section.display_name = Some(from_file.to_owned());
+                }
+            }
+            NotebookEntry::Section(Box::new(section))
         }
         Err(e) => {
             warnings.push(
@@ -429,11 +442,18 @@ pub fn read_package(bytes: &[u8], opts: &ReadOptions) -> Result<Read<Notebook>> 
             (dir, toc)
         }
         None => {
-            warnings.push(
-                WarnKind::Other,
-                0,
-                "the package has no table of contents; sections are read in name order",
-            );
+            // One section needs no order, so a package of one section is not worth a line.
+            let sections = all
+                .iter()
+                .filter(|p| p.to_lowercase().ends_with(".one"))
+                .count();
+            if sections > 1 {
+                warnings.push(
+                    WarnKind::Other,
+                    0,
+                    "the package has no table of contents; sections are read in name order",
+                );
+            }
             (String::new(), None)
         }
     };

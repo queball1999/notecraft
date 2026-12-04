@@ -13,6 +13,7 @@
 )]
 #![allow(dead_code)]
 
+pub mod lzx;
 pub mod samples;
 
 use notecraft_onenote::guid::{ExGuid, Guid};
@@ -616,8 +617,9 @@ pub fn build_store(spec: &StoreSpec) -> Vec<u8> {
             obj.extend_from_slice(&u64le(bytes.len() as u64));
             obj.extend_from_slice(&[0u8; 12]);
             obj.extend_from_slice(bytes);
-            // FileData is padded to 8 bytes ([MS-ONESTORE] 2.6.13).
-            obj.resize(obj.len() + (8 - bytes.len() % 8) % 8, 0);
+            // The object is padded to a multiple of 8 bytes, the 36 byte header included
+            // (observed in a real file, [MS-ONESTORE] 2.6.13).
+            obj.resize(obj.len() + (8 - obj.len() % 8) % 8, 0);
             obj.extend_from_slice(&notecraft_onenote::store::GUID_FDSO_FOOTER.0);
             let r = fb.blob(&obj);
             fds.push(Node::with_ref(0x094, r, g.0.to_vec()));
@@ -1019,6 +1021,8 @@ pub enum Compress {
     MszipStored,
     /// Caller made MSZIP blocks: (compressed deflate bytes, uncompressed length).
     MszipRaw(Vec<(Vec<u8>, usize)>),
+    /// LZX (type 3) frames: window size in bits and (payload, uncompressed length) per CFDATA.
+    Lzx(u32, Vec<(Vec<u8>, usize)>),
 }
 
 pub fn csum(data: &[u8], seed: u32) -> u32 {
@@ -1060,6 +1064,13 @@ pub fn build_cab(files: &[CabFile], compress: Compress, utf_names: bool) -> Vec<
                     bs.push(cfdata(&body, chunk.len()));
                 }
             }
+            Compress::Lzx(_, list) => {
+                if fi == 0 {
+                    for (raw, ulen) in list {
+                        bs.push(cfdata(raw, *ulen));
+                    }
+                }
+            }
             Compress::MszipRaw(list) => {
                 if fi == 0 {
                     for (raw, ulen) in list {
@@ -1088,8 +1099,9 @@ pub fn build_cab(files: &[CabFile], compress: Compress, utf_names: bool) -> Vec<
     }
     let coff_files = header_len + folders_len;
     let mut data_start = coff_files + files_bytes.len();
-    let method: u16 = match compress {
+    let method: u16 = match &compress {
         Compress::None => 0,
+        Compress::Lzx(bits, _) => 3 | ((*bits as u16) << 8),
         _ => 1,
     };
     let mut folder_records = Vec::new();

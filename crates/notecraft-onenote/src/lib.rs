@@ -3,7 +3,7 @@
 //! Reads the revision store file layouts of `.one` sections and `.onetoc2` notebook tables of
 //! contents ([MS-ONESTORE], both the desktop layout and the packaged layout of [MS-FSSHTTPB]
 //! data elements), the OneNote object model on top of it ([MS-ONE]), and `.onepkg` packages
-//! (Cabinet files with MSZIP). Everything works on byte slices: there is no file I/O, so the
+//! (Cabinet files with MSZIP or LZX). Everything works on byte slices: there is no file I/O, so the
 //! crate builds for wasm32. The caller passes in sibling files it can reach (the
 //! `<name>_onefiles` folder) through the [`Files`] trait.
 //!
@@ -30,6 +30,7 @@ pub mod fsshttpb;
 pub mod guid;
 pub mod header;
 pub mod inflate;
+pub mod lzx;
 pub mod model;
 pub mod nodelist;
 pub mod notebook;

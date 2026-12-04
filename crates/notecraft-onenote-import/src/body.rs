@@ -2,8 +2,6 @@
 //! section 5, rows "Outline", "Bullet and number lists", "Tables", "Pictures", "Embedded
 //! files").
 
-use std::sync::Arc;
-
 use notecraft_markdown::markup::align_comment;
 use notecraft_markdown::{Align, Block, BlockKind, Cell, ListItem, ListKind, Run, Span, Table};
 use notecraft_onenote::tree::{
@@ -14,7 +12,7 @@ use crate::ctx::PageCtx;
 use crate::links::LinkKind;
 use crate::report::Kind;
 use crate::text::{blk, Breaks};
-use crate::util::{clip, px};
+use crate::util::{clean_name, clip, px};
 
 /// Deepest nesting followed; deeper content is cut (the reader caps depth too).
 const MAX_DEPTH: usize = 48;
@@ -47,6 +45,23 @@ fn format_ext(f: ImageFormat) -> &'static str {
         ImageFormat::Emf => "emf",
         ImageFormat::Wmf => "wmf",
         ImageFormat::Unknown => "bin",
+    }
+}
+
+/// `name` with the extension `ext` of a picture format: another image extension is replaced,
+/// anything else is kept and the extension added.
+fn with_image_ext(name: &str, ext: &str) -> String {
+    const IMAGE_EXTS: [&str; 11] = [
+        "png", "jpg", "jpeg", "jpe", "gif", "bmp", "dib", "tif", "tiff", "emf", "wmf",
+    ];
+    match name.rsplit_once('.') {
+        Some((stem, e)) if e.eq_ignore_ascii_case(ext) && !stem.is_empty() => name.to_owned(),
+        Some((stem, e))
+            if !stem.is_empty() && IMAGE_EXTS.iter().any(|k| e.eq_ignore_ascii_case(k)) =>
+        {
+            format!("{stem}.{ext}")
+        }
+        _ => format!("{name}.{ext}"),
     }
 }
 
@@ -302,21 +317,32 @@ impl PageCtx<'_> {
 
     /// A picture as an image run (or, for a format NoteCraft cannot show, a file link).
     pub(crate) fn image_run(&mut self, img: &Image) -> Option<Written> {
-        let data: &Arc<Vec<u8>> = img.data.as_ref()?;
+        let Some(data) = img.data.as_ref() else {
+            // The file refers to a picture it holds no bytes for: count it and say so.
+            self.shared.summary.missing_data += 1;
+            let name = img.file_name.as_deref().map(str::trim).unwrap_or_default();
+            self.note(
+                Kind::NoData,
+                format!("picture {}", clip(name, 80)).trim_end(),
+            );
+            return None;
+        };
         self.shared.summary.pictures += 1;
         if !img.tags.is_empty() {
             self.note(Kind::TagOnObject, "picture");
         }
         let shown = matches!(img.format, ImageFormat::Png | ImageFormat::Jpeg);
         let ext = format_ext(img.format);
-        let name = match img.file_name.as_deref().map(str::trim) {
-            Some(n) if !n.is_empty() => n.to_owned(),
-            _ => format!("picture.{ext}"),
+        let name = match img.file_name.as_deref().and_then(clean_name) {
+            Some(n) => n,
+            None => format!("picture.{ext}"),
         };
-        let name = if shown && !name.contains('.') {
-            format!("{name}.{ext}")
-        } else {
+        // The name's extension must say what the bytes are (OneNote names every pasted
+        // picture alike whatever its format).
+        let name = if img.format == ImageFormat::Unknown {
             name
+        } else {
+            with_image_ext(&name, ext)
         };
         let token = self.attach(&name, data);
         if shown {
@@ -412,7 +438,8 @@ impl PageCtx<'_> {
             .unwrap_or("attachment")
             .to_owned();
         let Some(data) = f.data.as_ref() else {
-            self.note(Kind::NoData, clip(&name, 80));
+            self.shared.summary.missing_data += 1;
+            self.note(Kind::NoData, format!("file {}", clip(&name, 80)));
             return None;
         };
         if let Some(ext) = f.extension.as_deref().map(|e| e.trim_start_matches('.')) {

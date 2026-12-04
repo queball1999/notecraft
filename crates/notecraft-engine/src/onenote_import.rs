@@ -73,6 +73,14 @@ fn read_failure(err: &ReadError) -> ImportError {
             "This is not a OneNote file NoteCraft can read{}.",
             err.hint.map(|h| format!(" ({h})")).unwrap_or_default()
         )),
+        ReadErrorKind::Unsupported => ImportError(format!(
+            "The OneNote file uses a feature NoteCraft cannot read ({}). Open it in OneNote and save a copy as a .one section or a .onepkg package, then import that.",
+            err.context
+        )),
+        ReadErrorKind::BadCab => ImportError(format!(
+            "The package could not be unpacked ({} at byte {}). The file may be damaged; export it again from OneNote.",
+            err.context, err.offset
+        )),
         _ => ImportError(format!("The OneNote file could not be read: {err}")),
     }
 }
@@ -255,6 +263,18 @@ pub fn map_file(source: &Path, tags: &TagSet) -> Result<Imported, ImportError> {
         }
         FileKind::Cab => {
             let read = read_package(&bytes, &opts).map_err(|e| read_failure(&e))?;
+            if read.value.entries.is_empty() && read.value.groups.is_empty() {
+                // Never a silent empty notebook: say what the package held instead.
+                let why = read
+                    .warnings
+                    .iter()
+                    .find(|w| !matches!(w.kind, notecraft_onenote::WarnKind::TooManyWarnings))
+                    .map(|w| format!(" ({})", w.detail))
+                    .unwrap_or_default();
+                return fail(format!(
+                    "The package has no OneNote sections to import{why}."
+                ));
+            }
             Ok(import_notebook(
                 &read.value,
                 &read.warnings,
@@ -279,7 +299,9 @@ pub struct Written {
     /// `Section/Page.md` of the report page, relative to the notebook folder.
     pub report_page: String,
     pub has_findings: bool,
-    /// Attachments that could not be stored (the page keeps the link text).
+    /// Pictures and files that are not in the notebook: the ones the file holds no data for,
+    /// and the ones that could not be stored (the page keeps no link). Each is also listed on
+    /// the report page.
     pub failed_attachments: usize,
 }
 
@@ -308,7 +330,7 @@ pub fn import_to_folder(source: &Path, out: &Path, tags: &TagSet) -> Result<Writ
     let imported = map_file(source, tags)?;
     fs::create_dir_all(out)
         .map_err(|err| ImportError(format!("The notebook folder could not be made: {err}")))?;
-    let mut failed = 0usize;
+    let mut failed: Vec<String> = Vec::new();
     let top: Vec<String> = imported.nodes.iter().map(|n| n.dir().to_owned()).collect();
     write_nodes(out, &imported.nodes, &mut failed)?;
     let config = NotebookConfig {
@@ -330,17 +352,25 @@ pub fn import_to_folder(source: &Path, out: &Path, tags: &TagSet) -> Result<Writ
             .unwrap_or_default(),
         _ => String::new(),
     };
+    if !failed.is_empty() {
+        append_failures(out, &report_page, &failed);
+    }
+    let failed_attachments = failed.len() + imported.summary.missing_data;
     Ok(Written {
         summary: imported.summary,
         tags: imported.tags,
         custom_tags: imported.custom_tags,
         report_page,
-        has_findings: imported.has_findings,
-        failed_attachments: failed,
+        has_findings: imported.has_findings || failed_attachments > 0,
+        failed_attachments,
     })
 }
 
-fn write_nodes(parent: &Path, nodes: &[ImportNode], failed: &mut usize) -> Result<(), ImportError> {
+fn write_nodes(
+    parent: &Path,
+    nodes: &[ImportNode],
+    failed: &mut Vec<String>,
+) -> Result<(), ImportError> {
     let io = |what: &str, err: &dyn fmt::Display| ImportError(format!("{what}: {err}"));
     for node in nodes {
         match node {
@@ -368,7 +398,7 @@ fn write_nodes(parent: &Path, nodes: &[ImportNode], failed: &mut usize) -> Resul
 fn write_section(
     parent: &Path,
     section: &ImportSection,
-    failed: &mut usize,
+    failed: &mut Vec<String>,
 ) -> Result<(), ImportError> {
     let dir = parent.join(&section.dir);
     fs::create_dir_all(&dir)
@@ -397,14 +427,14 @@ fn write_section(
     .map_err(|e| ImportError(e.to_string()))
 }
 
-fn write_page(dir: &Path, page: &ImportPage, failed: &mut usize) -> Result<(), ImportError> {
+fn write_page(dir: &Path, page: &ImportPage, failed: &mut Vec<String>) -> Result<(), ImportError> {
     let mut links: Vec<(String, String)> = Vec::new();
     for a in &page.attachments {
         match store_attachment_bytes(dir, &a.name, &a.data) {
             Ok(stored) => links.push((a.token.clone(), stored.link)),
             Err(err) => {
                 tracing::warn!(name = %a.name, "attachment not stored: {err}");
-                *failed += 1;
+                failed.push(format!("{} in {}: {err}", a.name, page.title));
             }
         }
     }
@@ -418,4 +448,29 @@ fn write_page(dir: &Path, page: &ImportPage, failed: &mut usize) -> Result<(), I
     write_page_text(&dir.join(&page.file), &text)
         .map_err(|e| ImportError(format!("the page {} could not be written: {e}", page.title)))?;
     Ok(())
+}
+
+/// Add the attachments that could not be stored to the report page, so nothing is lost
+/// silently. A failure to rewrite the report is logged; the count is still returned.
+fn append_failures(out: &Path, report_page: &str, failed: &[String]) {
+    let path = out.join(report_page);
+    let Ok(mut text) = fs::read_to_string(&path) else {
+        tracing::warn!("the import report could not be read to add failed attachments");
+        return;
+    };
+    text.push_str("\n## Pictures and files that could not be stored\n\n");
+    text.push_str("The data was in the file, but writing it into the notebook failed. The page has no link to it.\n\n");
+    for line in failed.iter().take(200) {
+        let plain: String = line
+            .chars()
+            .map(|c| if c.is_control() { ' ' } else { c })
+            .collect();
+        text.push_str(&format!("- {plain}\n"));
+    }
+    if failed.len() > 200 {
+        text.push_str(&format!("- and {} more\n", failed.len() - 200));
+    }
+    if let Err(err) = write_page_text(&path, &text) {
+        tracing::warn!("the import report could not be updated: {err}");
+    }
 }

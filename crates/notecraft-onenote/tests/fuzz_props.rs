@@ -71,11 +71,38 @@ fn package_seeds() -> Vec<Vec<u8>> {
             folder: 0,
         },
     ];
+    let lzx = common::lzx::compress(&files[1].data, 16, common::lzx::BlockKind::Verbatim);
     let mut v = vec![
         build_cab(&files, Compress::None, true),
         build_cab(&files, Compress::MszipStored, true),
+        build_cab(&files, Compress::Lzx(16, lzx.frames), true),
     ];
     v.extend(corpus(&[".onepkg"]));
+    v
+}
+
+/// Seeds for the LZX decoder check: window byte, frame size, then the payload of one frame.
+fn lzx_seeds() -> Vec<Vec<u8>> {
+    use common::lzx::{compress, BlockKind};
+    let text: Vec<u8> = b"the quick brown fox jumps over the lazy dog. "
+        .iter()
+        .cycle()
+        .take(4000)
+        .copied()
+        .collect();
+    let mut v = Vec::new();
+    for kind in [
+        BlockKind::Verbatim,
+        BlockKind::Aligned,
+        BlockKind::Uncompressed,
+    ] {
+        let enc = compress(&text, 16, kind);
+        let (payload, n) = &enc.frames[0];
+        let mut seed = vec![1u8];
+        seed.extend_from_slice(&(*n as u16).to_le_bytes());
+        seed.extend_from_slice(payload);
+        v.push(seed);
+    }
     v
 }
 
@@ -113,4 +140,9 @@ fn tables_of_contents_survive_mutated_input() {
 #[test]
 fn packages_survive_mutated_input() {
     run("package", 0x504B, &package_seeds(), checks::check_package);
+}
+
+#[test]
+fn lzx_survives_mutated_input() {
+    run("lzx", 0x4C5A, &lzx_seeds(), checks::check_lzx);
 }
