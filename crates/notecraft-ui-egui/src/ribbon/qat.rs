@@ -226,7 +226,14 @@ pub(super) fn show(ui: &mut Ui, strip: Rect, look: Look<'_>) -> Vec<Clicked> {
         };
         let on = enabled(item, look);
         let id = ui.id().with(("qat", item.as_str()));
-        let response = ui.interact(rect, id, Sense::click_and_drag());
+        // A button with nothing to do still has its menu and can be dragged, but is not a Tab
+        // stop.
+        let sense = if on {
+            Sense::click_and_drag()
+        } else {
+            Sense::CLICK | Sense::DRAG
+        };
+        let response = ui.interact(rect, id, sense);
         response.widget_info(|| {
             egui::WidgetInfo::labeled(
                 egui::WidgetType::Button,
