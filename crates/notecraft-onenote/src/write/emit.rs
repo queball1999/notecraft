@@ -6,7 +6,8 @@
 
 use super::ids::{Fingerprint, IdSource, OidAlloc};
 use super::layout::{build, prop, FileOut, Kind, ObjBody, ObjOut, SpaceOut};
-use super::{NoteKind, WriteError, WriteNote, WriteOptions, WriteResult, Written};
+use super::md5::md5;
+use super::{NoteKind, PageDetail, WriteError, WriteNote, WriteOptions, WriteResult, Written};
 use crate::guid::{ExGuid, Guid};
 use crate::observed::links::{FIELD_MARK, MAX_TARGET};
 use crate::pid::{jcid, prop as pid};
@@ -377,27 +378,38 @@ impl PageWriter<'_, '_> {
     }
 
     fn rich_text(&mut self, rt: &RichText) -> ExGuid {
-        // A link keeps its target in the text: the first run of a link starts with the field
-        // code (observed, docs/onenote-import.md 13.4), and the target is not a property of
-        // the formatting, so it is cleared for the formatting object.
+        // A link keeps its target in the text (observed, docs/onenote-import.md 13.4). The field
+        // code is a run of its own, ending with the closing quote, with the Hidden, Hyperlink,
+        // and HyperlinkProtected flags; the display text follows in runs with Hyperlink and
+        // HyperlinkProtected. The target is not a property of the formatting, so it is cleared
+        // for the formatting object.
         let mut linked: Vec<(String, CharFormat)> = Vec::new();
         let mut prev_link: Option<&str> = None;
         for r in &rt.runs {
             let mut f = r.format.clone();
-            let mut text = r.text.clone();
+            f.link = None;
             match r.format.link.as_deref() {
                 Some(target) => {
                     f.hyperlink = true;
+                    f.hyperlink_display = true;
                     if prev_link != Some(target) {
-                        text =
-                            format!("{FIELD_MARK}HYPERLINK \"{}\"{}", clean_target(target), text);
+                        let mut code = f.clone();
+                        code.hidden = true;
+                        linked.push((
+                            format!("{FIELD_MARK}HYPERLINK \"{}\"", clean_target(target)),
+                            code,
+                        ));
                     }
                     prev_link = Some(target);
+                    if !r.text.is_empty() {
+                        linked.push((r.text.clone(), f));
+                    }
                 }
-                None => prev_link = None,
+                None => {
+                    prev_link = None;
+                    linked.push((r.text.clone(), f));
+                }
             }
-            f.link = None;
-            linked.push((text, f));
         }
         let runs: Vec<(&str, &CharFormat)> = linked.iter().map(|(t, f)| (t.as_str(), f)).collect();
         let text: String = if runs.is_empty() {
@@ -673,6 +685,11 @@ impl PageWriter<'_, '_> {
         ps.opt_f32(pid::LAYOUT_MAX_WIDTH, o.width);
         ps.opt_f32(pid::LAYOUT_MAX_HEIGHT, o.height);
         ps.opt_f32(pid::LAYOUT_MINIMUM_OUTLINE_WIDTH, o.min_width);
+        // [MS-ONE] 2.2.20: MUST be set (observed on every outline: 1).
+        ps.u8(
+            pid::OUTLINE_ELEMENT_CHILD_LEVEL,
+            o.child_level.unwrap_or(1).max(1),
+        );
         ps.flag(pid::IS_TITLE_TEXT, o.is_title_text);
         ps.flag(pid::IS_TITLE_DATE, o.is_title_date);
         ps.oids(pid::ELEMENT_CHILD_NODES, kids);
@@ -695,6 +712,7 @@ fn write_page(
     page: &Page,
     ids: &mut IdSource,
     notes: &mut Vec<WriteNote>,
+    detail: PageDetail,
 ) -> WriteResult<PageSpace> {
     let gosid = ExGuid::new(ids.guid(), 1);
     let rid = ExGuid::new(ids.guid(), 1);
@@ -737,9 +755,27 @@ fn write_page(
             PageContent::Ink(_) => continue,
         });
     }
+    let author = w.author(page.author.as_deref().unwrap_or(""));
     let mut pn = Ps::new();
     pn.time(pid::LAST_MODIFIED_TIME, page.modified);
     pn.opt_wz(pid::AUTHOR, &page.author);
+    if detail != PageDetail::Basic {
+        // Observed: the page node of every OneNote page has an entity identifier of its own,
+        // different from the one of the page metadata object.
+        pn.put(
+            pid::NOTEBOOK_MANAGEMENT_ENTITY_GUID,
+            PropValue::Bytes(node_guid(guid).0.to_vec()),
+        );
+    }
+    if detail == PageDetail::Full {
+        // Observed on every page node: both authors, the text direction of the page, and the
+        // origin of the page margins.
+        pn.oid(pid::AUTHOR_ORIGINAL, author);
+        pn.oid(pid::AUTHOR_MOST_RECENT, author);
+        pn.bool(pid::EDIT_ROOT_RTL, false);
+        pn.f32(pid::PAGE_MARGIN_ORIGIN_X, 1.0);
+        pn.f32(pid::PAGE_MARGIN_ORIGIN_Y, 0.4);
+    }
     pn.opt_f32(pid::PAGE_WIDTH, page.width);
     pn.opt_f32(pid::PAGE_HEIGHT, page.height);
     if let Some([t, b, l, r]) = page.margins {
@@ -763,7 +799,6 @@ fn write_page(
         meta_props(&mut ps, page, guid);
         w.sp.add(jcid::PAGE_META_DATA, ps)
     };
-    let author = w.author(page.author.as_deref().unwrap_or(""));
     let mut rm = Ps::new();
     rm.oid(pid::AUTHOR_MOST_RECENT, author);
     if let Some(m) = page.modified {
@@ -784,6 +819,17 @@ fn write_page(
             objects: w.sp.objs,
         },
     })
+}
+
+/// The entity identifier of the page node, derived from the one of the page metadata so a page
+/// written again keeps it (observed: the two differ in OneNote's files).
+fn node_guid(meta: Guid) -> Guid {
+    let mut data = meta.0.to_vec();
+    data.extend_from_slice(b"page-node");
+    let mut g = md5(&data);
+    g[7] = (g[7] & 0x0F) | 0x40;
+    g[8] = (g[8] & 0x3F) | 0x80;
+    Guid(g)
 }
 
 /// The properties of jcidPageMetaData ([MS-ONE] 2.2.30).
@@ -885,7 +931,7 @@ pub fn write_section_with(
             });
             continue;
         }
-        let mut ps = write_page(p, &mut ids, &mut notes)?;
+        let mut ps = write_page(p, &mut ids, &mut notes, opts.page_detail)?;
         if let Some(PageSource::Regenerate(old)) = sources.get(pi) {
             super::carry::reattach_foreign(old, &mut ps.space);
         }

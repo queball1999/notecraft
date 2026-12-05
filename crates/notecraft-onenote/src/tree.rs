@@ -186,6 +186,10 @@ pub struct Outline {
     pub min_width: Option<f32>,
     pub is_title_text: bool,
     pub is_title_date: bool,
+    /// OutlineElementChildLevel of the outline (2.3.8, MUST be set): the indentation of its
+    /// elements. `None` is the usual value 1 (observed: 1 for outlines of text, 2 for two
+    /// outlines of list items).
+    pub child_level: Option<u8>,
     pub children: Vec<OutlineChild>,
 }
 

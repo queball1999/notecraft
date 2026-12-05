@@ -44,7 +44,10 @@ fn copied_pages_read_back_identically() {
     let spaces = source_spaces(&src).unwrap();
     assert_eq!(spaces.len(), tree.pages.len());
     let sources: Vec<PageSource> = spaces.into_iter().map(PageSource::Copy).collect();
-    let opts = WriteOptions { seed: 99 };
+    let opts = WriteOptions {
+        seed: 99,
+        ..WriteOptions::default()
+    };
     let out = write_section_with(&tree, &sources, &opts).unwrap();
     assert!(strict::check(&out.bytes).is_empty());
     let back = read_section(&out.bytes, &NoFiles, &ReadOptions::default())

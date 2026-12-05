@@ -1,6 +1,6 @@
 # OneNote write: design for saving and exporting in OneNote's own format (PR 3.18 to 3.20)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-05. Change: section 13 (new): structure changes, search, and the Recycle Bin in a notebook stored in OneNote format (feat/onenote-format-ops); earlier: section 12 (new): the second OneNote hand check (batch 2) and the fixes for the two rejected files, the warning marks, and the lost note tags (fix/onenote-writer-batch2); earlier: section 10.2 updated: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback are built (feat/notebook-properties); earlier: section 11 (new): the OneNote acceptance fix (fix/onenote-writer-accept), section 8 records the first rejection; earlier: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-05. Change: section 14 (new): the third hand check (batch 3): the link layout, nested bullets, and the red mark traced to the page sync (fix/onenote-writer-batch3); earlier: section 13 (new): structure changes, search, and the Recycle Bin in a notebook stored in OneNote format (feat/onenote-format-ops); earlier: section 12 (new): the second OneNote hand check (batch 2) and the fixes for the two rejected files, the warning marks, and the lost note tags (fix/onenote-writer-batch2); earlier: section 10.2 updated: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback are built (feat/notebook-properties); earlier: section 11 (new): the OneNote acceptance fix (fix/onenote-writer-accept), section 8 records the first rejection; earlier: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
 
 This doc is the design review step of PR 3.18 to 3.20 (build_plan/05-phase-3-polish-parity.md). It answers decision 15 ("NoteCraft writes `.one` sections and `.onepkg` packages (File > Export, Save As), and a notebook can be stored in OneNote format. Markdown stays the default; the user can switch a notebook's format at any time. The maintainer confirms each writer output opens in OneNote."). PR 3.19 built the writer and the reverse mapping (section 9); the engine side (PR 3.20) is not built. Read docs/onenote-import.md sections 0, 9, 9b, 10, and 11 first: this doc uses their names (the reader `notecraft-onenote`, the mapping crate `notecraft-onenote-import`, "observed", the import report) without repeating them.
 
@@ -474,6 +474,10 @@ Empty until the first hand check. Each entry: date, OneNote version, file, resul
 | 2026-12-05 | Microsoft 365 desktop, Windows | Batch 2: B2, C06, C07 | Open; a red exclamation mark beside the section in the list, no dialog |
 | 2026-12-05 | Microsoft 365 desktop, Windows | Batch 2: C02 (formatting and lists), C05 (attachment and picture on a page) | Error on open |
 | 2026-12-05 | Microsoft 365 desktop, Windows | Batch 2: D1-S16 (tags round trip) | Opens; every note tag icon is replaced by the text of the tag name with a number sign |
+| 2026-12-05 | Microsoft 365 desktop, Windows | Batch 3: B1, C01, C02a to C02d, C02f, C02g, C03, C05a to C05c, T01, T02, D1-S17 | Open cleanly; tags work |
+| 2026-12-05 | Microsoft 365 desktop, Windows | Batch 3: C02e (nested bullets) | Opens; the bullets show at one level |
+| 2026-12-05 | Microsoft 365 desktop, Windows | Batch 3: C02h (link), C02 | Error, will not open |
+| 2026-12-05 | Microsoft 365 desktop, Windows | Batch 3: B2a, B2b, C04, C05, C06, C07, C08, D1-S16 | Red mark on the section tab; View Sync Status: incomplete sync, "OneNote can't sync this page", error code 0xE000020C, one entry per page |
 
 OneNote rejected the first files. Section 11 lists the structural differences found against OneNote's own files and fixed; the cause is not yet known, so the bisect files in section 11.4 narrow it down.
 
@@ -757,6 +761,77 @@ Not built. OneNote keeps page versions as further revisions of the page's object
 - Templates and the default template of a section: they go through the markdown structure plan, which still refuses a notebook stored in OneNote format.
 - The maintainer's hand check: a notebook changed in NoteCraft (a section moved into a group, a page moved, a section renamed) opened in OneNote (add it to the list in 9.5).
 
+## 14. Third hand check (batch 3) and the fix (fix/onenote-writer-batch3)
+
+Batch 3 (section 12.5) was opened in Microsoft 365 desktop. The attachment fix worked, note tags work, and the one-feature files named the remaining problems. Facts from the maintainer's own files are marked "(observed)" and are structure only; nothing from them is committed.
+
+### 14.1 Results
+
+| File | Result |
+|---|---|
+| B1, C01, C02a to C02d, C02f, C02g, C03, C05a to C05c, T01, T02, D1-S17 | Open cleanly. Tags in T01 and T02 work. The attachment fix (12.2) worked |
+| C02e (nested bullets) | Opens, but every bullet shows at one level: the nesting is lost |
+| C02h (link), C02 (contains the link) | Error, will not open |
+| B2a, B2b, C04, C05, C06, C07 (first section), C08 (alpha section), D1-S16 | Red exclamation mark on the section tab, content displays. File > Info > View Sync Status says "Incomplete sync", with one entry per affected page: "OneNote can't sync this page. To prevent data loss, please copy your notes to a new page, and then delete the current page" (error code 0xE000020C) |
+
+Two facts from the marks. B2a (new identifiers) and B2b (identifiers of the source) both have the mark, so shared identifiers between files (12.1) are not the cause. And the error is per page, raised when OneNote syncs or loads the page; it is not a parse error of the file. C04 and C08 had no mark in batch 2.
+
+### 14.2 Causes
+
+| Problem | Evidence | Cause | Confidence |
+|---|---|---|---|
+| Link refused | The sample with links shows the layout (observed): the field code (U+FDDF, `HYPERLINK`, a space, the target in double quotes, closing quote included) is a run of its own, with Hidden, Hyperlink, and HyperlinkProtected. The display text follows in runs with Hyperlink and HyperlinkProtected and no Hidden. A pasted address with no field code has Hyperlink alone. The writer put the field code and the display text in one run, with Hyperlink only | The run layout. A visible field code with a link flag and no hidden run is a layout OneNote's own files never have | The observed layout is certain; that this is what OneNote refuses is probable (the batch 4 files F1 and F2 check it) |
+| Nested bullets flat | In the only sample with nesting, every outline element has OutlineElementChildLevel 1 (423 of 425 values; the two others are on outlines of list items), whatever its depth. The writer wrote the depth (0 for a top level paragraph, 1, 2, 3 for list levels), and nothing on the outline, which MUST have it ([MS-ONE] 2.2.20, 2.3.8: the relative indentation of the children, at least 1). Also (observed) no list item has child elements: of 64 elements with a list node, none has children; 46 elements with children are text paragraphs | Missing and wrong child levels. Which of the two, or whether the list item with children is the problem, is not known | Plausible. F3 (levels fixed) and F4 (list items as leaves, nested ones under an element of their own) separate the two |
+| Red mark | See 14.3 | A page node without an entity identifier of its own: probable, not proven | See 14.3 |
+
+### 14.3 The red mark
+
+What was compared:
+
+- C04 of batch 2 and of batch 3 differ in one object only (the section name, which batch 3 renamed) and in the identifiers. The page objects have the same properties, so nothing the batch 2 fix added to page content (LastModifiedTime, LanguageID, tag properties, list fonts, the attachment properties) can explain a mark that appeared on C04 between the batches.
+- B1 (pages copied byte for byte, our store layer) has no mark; B2a (the same section regenerated) has. So the store layer, the section metadata, the page series, and the table of contents are not the cause, and the page spaces are. B1 and B2a have the same root space property by property (page metadata, page series, section node).
+- Property by property, a copied real page and a regenerated page differ in the page node (jcidPageNode) and the content. The page node of every real page has (observed) NotebookManagementEntityGuid (0x1C30), a value different from the one of the page metadata object; both authors (AuthorOriginal, AuthorMostRecent, as object references); the text direction (EditRootRTL, false); and the margin origin (1.0 and 0.4 in the observed pages). The writer wrote none of these (12.4 listed them as not added blind).
+- The marks sit on files with more than one regenerated page (B2a, B2b, C04, C06, C07 and C08 first sections, D1-S16) and on C05, a single page. Files with one regenerated page (C01, C02a to C02g, C03, C05a to C05c, T01, T02) have none. B1, which copies the real pages, has none.
+
+Hypothesis, the most likely one: OneNote identifies a page for sync by the entity identifier of the page node. Our pages had none, so every page we wrote had the same (empty) identity, and a section with two or more such pages, or a page that OneNote already knows from a file it opened earlier, makes the sync refuse the page. This explains why copied real pages are clean (they have the value), why B2a with new section and page identifiers has the mark (the identifiers it changed are the ones of the page metadata, not of the page node), and why the batch 2 files that were clean could turn into marked ones in batch 3 without a change of their pages (OneNote remembers the empty identity of the pages it saw before). It does not explain C01 with certainty: C01 is also a page with an empty identity and has no mark. C05 is single and marked; its mark may have another cause (14.6, R7 and R8).
+
+This is not proven. The batch 4 files isolate it in pairs (14.6): the same pages with and without the page node values.
+
+### 14.4 What changed
+
+Writer (`notecraft-onenote`):
+- `WriteOptions::page_detail` (`PageDetail`): `Basic` (what batches 1 to 3 wrote), `Identity` (adds NotebookManagementEntityGuid to the page node), and `Full` (the default; adds both authors as references to the page's author object, EditRootRTL false, and the margin origin 1.0 and 0.4). The node's identifier is derived from the identifier of the page metadata object (a hash of it), so a page written again keeps it and two pages never share it.
+- Links: the field code is a run of its own (Hidden, Hyperlink, HyperlinkProtected) that ends with the closing quote; the display text follows in runs with Hyperlink and HyperlinkProtected. The reader drops the field code run when it stood alone (it is not text), so reading a written link gives the display run with the target on it.
+- Child levels: every outline is written with OutlineElementChildLevel (`Outline::child_level`, `None` means 1, the reader maps 1 to `None`), and the export writes 1 on every element instead of the depth.
+
+Export (`notecraft-onenote-export`): the element child level is 1 everywhere. The nesting of a markdown list is the tree (a list item with its nested items as children), as before.
+
+### 14.5 Tests
+
+`crates/notecraft-engine/tests/onenote_links_nesting.rs` (synthetic): a link writes a hidden field code run and a display run with the observed flags, the field code ends with the closing quote and the display text follows it in the bytes, the run count and run ends are right, reading gives the display run with the target, and the import writes the markdown link again; a nested list has child level 1 on the outline and on every element, reads back as nested elements with their list items, and imports as indentation (three levels); every page node has its own identifier, both authors, and the text direction at `Full`, only the identifier at `Identity`, none at `Basic`, and the identifiers of pages are different. The reader unit test in `observed/links.rs` still covers the field code split. The golden file `tests/golden/tiny.one` and the `writer_golden` test were blessed because the page node and the outline gained properties.
+
+### 14.6 Not changed, and batch 4
+
+- A page node context (the page manifest of a real page has a context reference, and its revision manifest declares the context) is not written. B1 has the reference and no declaration and is clean, so it is not needed to open or to sync a copied page; if the page node values do not remove the mark, it is the next suspect.
+- Other page node values of the real pages (four unlisted margin values of 0.5 and 0.25, the author's initials) are not written; they are not described by the specification.
+- One revision per page space (section 11.3) is unchanged. The real section files the maintainer checked have more than one revision in some page spaces; B1 shows OneNote accepts one.
+
+Batch 4 (`NOTECRAFT_WRITER_OUT=<folder> NOTECRAFT_ONENOTE_SAMPLES=<samples> cargo test -p notecraft-engine --test onenote_write_out -- --ignored`) has 15 files, each in one of three groups.
+
+| File | What it isolates | Pass | Reading |
+|---|---|---|---|
+| F1 | The link layout: two lines with web links | Opens, the words are links | Error: the layout is not what OneNote refuses, look at the field code text |
+| F2 | The old C02 (formatting, lists, tasks, quote, link) | Opens | Error with F1 clean: a combination |
+| F3 | Nested bullets with the child levels fixed, three levels | Three levels visible | Flat: see F4 |
+| F4 | The same text with list items as leaves and the nested ones in an element of their own | Three levels visible | Flat as well: the levels are not the cause |
+| R1, R2, R3 | Four pages with subpages: full page node values, old way, identifier only | R1 clean | R1 clean and R2 marked: the page node values. R3 clean: the identifier alone |
+| R4, R5 | Two plain pages: full, old way | R4 clean | R4 clean and R5 marked: more than one page, not subpages |
+| R6 | The real tags section regenerated with the full page node | Clean | Marked: content of real pages |
+| R7, R8 | A page with text, an attachment, and a picture on the page: full, old way | R7 clean | R7 marked, R8 marked: a second cause in the combination (the one-object files C05a to C05c were clean) |
+| K1, K2, K3 | Controls: copied real pages, one page, the styles package | Clean | Regression |
+
+Open each group after closing the previous section, and read File > Info > View Sync Status for each file: it names the page that cannot sync.
+
 ## Revision history
 
 | Date | Phase | Change |
@@ -769,4 +844,5 @@ Not built. OneNote keeps page versions as further revisions of the page's object
 | 2026-12-05 | 3 | Section 11 (new) and the section 8 record: OneNote rejected the first files; structure diff tool, read-only declarations with MD5 and the hashed chunk list, the write schema revision, observed layout, bisect files (fix/onenote-writer-accept). |
 | 2026-12-05 | 3 | Section 10.6 (new) and 10.2 updated: the Notebook Properties dialog, the conversion journal and crash repair, the Conversion report page, and the backup fallback (feat/notebook-properties). |
 | 2026-12-05 | 3 | Section 12 (new) and the section 8 record: the second hand check (batch 2): causes and fixes for C02, C05, the warning marks, and the lost tags; batch 3 (fix/onenote-writer-batch2). |
+| 2026-12-05 | 3 | Section 14 (new) and the section 8 record: the third hand check (batch 3): the observed link layout, child levels, the page node identity as the likely cause of the sync mark, the batch 4 files (fix/onenote-writer-batch3). |
 | 2026-12-05 | 3 | Section 13 (new, feat/onenote-format-ops): structure changes, search, and the Recycle Bin in a notebook stored in OneNote format as built; the crash-safety ordering instead of a journal; NoteCraft's own Recycle Bin store and why; page versions not built and why; 10.4 narrowed. |

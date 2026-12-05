@@ -29,7 +29,7 @@ pub fn split_field(text: &str) -> Option<(String, &str)> {
 /// Move the field codes out of the runs: the display text stays, the target goes to
 /// `format.link` of that run and of the hyperlink runs that follow it. Returns how many links
 /// were found.
-pub fn apply(runs: &mut [TextRun]) -> usize {
+pub fn apply(runs: &mut Vec<TextRun>) -> usize {
     let mut found = 0;
     let mut current: Option<String> = None;
     for run in runs.iter_mut() {
@@ -46,6 +46,9 @@ pub fn apply(runs: &mut [TextRun]) -> usize {
             run.format.link = current.clone();
         }
     }
+    // A field code that stood alone in its run (observed: it is a hidden run of its own) is
+    // not text; the run goes away with it.
+    runs.retain(|r| !(r.text.is_empty() && r.format.hidden && r.format.link.is_some()));
     found
 }
 

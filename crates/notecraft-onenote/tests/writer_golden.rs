@@ -83,7 +83,14 @@ fn tiny_toc_matches_the_golden_file() {
 #[test]
 fn a_different_seed_changes_only_identifiers() {
     let a = write_section(&tiny(), &WriteOptions::default()).unwrap();
-    let b = write_section(&tiny(), &WriteOptions { seed: 7 }).unwrap();
+    let b = write_section(
+        &tiny(),
+        &WriteOptions {
+            seed: 7,
+            ..WriteOptions::default()
+        },
+    )
+    .unwrap();
     assert_ne!(a.bytes, b.bytes);
     assert_eq!(a.bytes.len(), b.bytes.len());
     let ra = read_section(&a.bytes, &NoFiles, &ReadOptions::default()).unwrap();

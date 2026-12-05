@@ -65,6 +65,7 @@ impl Ctx<'_> {
                 .opts
                 .seed
                 .wrapping_add(self.counter.wrapping_mul(0x0100_0193)),
+            page_detail: self.opts.page_detail,
         }
     }
 
@@ -186,6 +187,7 @@ pub fn notebook_files(
     // notebooks written with the default seed do not share table of contents or section GUIDs.
     let mixed = WriteOptions {
         seed: opts.seed ^ notebook_fingerprint(nb),
+        page_detail: opts.page_detail,
     };
     let mut cx = Ctx {
         opts: &mixed,

@@ -49,14 +49,31 @@ pub type WriteResult<T> = Result<T, WriteError>;
 pub struct WriteOptions {
     /// Seed of the identifier source: the same input and seed give the same bytes.
     pub seed: u64,
+    /// How much of the page node OneNote itself writes is written (section 14 of
+    /// docs/onenote-write.md). Only the hand check files use anything but the default.
+    pub page_detail: PageDetail,
 }
 
 impl Default for WriteOptions {
     fn default() -> Self {
         Self {
             seed: 0x4E6F_7465_4372_6166,
+            page_detail: PageDetail::Full,
         }
     }
+}
+
+/// The properties of the page node (jcidPageNode) the writer writes. OneNote's own pages have
+/// the entity identifier of the page on the node itself (observed), distinct from the one of
+/// the page metadata (docs/onenote-write.md section 14).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageDetail {
+    /// What batches 1 to 3 wrote: no entity identifier on the page node.
+    Basic,
+    /// Basic plus the entity identifier of the page node.
+    Identity,
+    /// Identity plus the observed author, margin origin, and text direction properties.
+    Full,
 }
 
 /// What the writer could not express (the export report of docs/onenote-write.md section 1.10

@@ -256,9 +256,12 @@ fn rich(runs: Vec<TextRun>, style: Option<(&str, CharFormat)>) -> RichText {
     rt
 }
 
-fn element(content: Vec<ElementContent>, level: usize) -> OutlineElement {
+/// An outline element. OutlineElementChildLevel is the indentation of the children relative to
+/// the element ([MS-ONE] 2.3.8, MUST be at least 1), not the depth of the element: every
+/// element of OneNote's own files has 1 (observed), the nesting is the tree.
+fn element(content: Vec<ElementContent>, _depth: usize) -> OutlineElement {
     OutlineElement {
-        child_level: Some(level.min(255) as u8),
+        child_level: Some(1),
         content,
         ..OutlineElement::default()
     }
@@ -608,7 +611,7 @@ impl Mapper<'_> {
         let mut out = Vec::new();
         for (i, it) in items.iter().enumerate() {
             let mut e = OutlineElement {
-                child_level: Some((level + 1).min(255) as u8),
+                child_level: Some(1),
                 ..OutlineElement::default()
             };
             let mut item = ListItem::default();
