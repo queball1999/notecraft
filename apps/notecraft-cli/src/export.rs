@@ -20,6 +20,9 @@ enum Format {
     Zip,
     Html,
     Pdf,
+    OneSection,
+    OnePackage,
+    OneNotebook,
 }
 
 impl Format {
@@ -28,8 +31,30 @@ impl Format {
             Self::Zip => "zip",
             Self::Html => "html",
             Self::Pdf => "pdf",
+            Self::OneSection => "onenote-section",
+            Self::OnePackage => "onenote-package",
+            Self::OneNotebook => "onenote-notebook",
         }
     }
+
+    fn is_onenote(self) -> bool {
+        matches!(
+            self,
+            Self::OneSection | Self::OnePackage | Self::OneNotebook
+        )
+    }
+}
+
+/// `export-onenote [<folder>] [--format ...] [--out <path>]`: `export` with a OneNote package
+/// as the default format.
+pub fn export_onenote(globals: &Globals, rest: &[String]) -> ExitCode {
+    let mut args: Vec<String> = Vec::new();
+    if !rest.iter().any(|a| a == "--format") {
+        args.push("--format".to_owned());
+        args.push("onenote-package".to_owned());
+    }
+    args.extend(rest.iter().cloned());
+    export(globals, &args)
 }
 
 /// `export [<notebook folder>] --format zip|html|pdf [--section <path>] [--out <path>]`.
@@ -48,9 +73,12 @@ pub fn export(globals: &Globals, rest: &[String]) -> ExitCode {
                         "zip" => Format::Zip,
                         "html" => Format::Html,
                         "pdf" => Format::Pdf,
+                        "onenote-section" => Format::OneSection,
+                        "onenote-package" => Format::OnePackage,
+                        "onenote-notebook" => Format::OneNotebook,
                         other => {
                             return Err(bad(format!(
-                                "--format must be zip, html, or pdf, not `{other}`"
+                                "--format must be zip, html, pdf, onenote-section, onenote-package, or onenote-notebook, not `{other}`"
                             )))
                         }
                     });
@@ -78,10 +106,16 @@ pub fn export(globals: &Globals, rest: &[String]) -> ExitCode {
         }
     }
     let Some(format) = format else {
-        return bad_args("export needs --format zip, html, or pdf");
+        return bad_args(
+            "export needs --format zip, html, pdf, onenote-section, onenote-package, or onenote-notebook",
+        );
     };
-    if format == Format::Zip && section.is_some() {
-        return bad_args("--section applies to html and pdf, not zip");
+    if matches!(
+        format,
+        Format::Zip | Format::OnePackage | Format::OneNotebook
+    ) && section.is_some()
+    {
+        return bad_args("--section applies to html, pdf, and onenote-section only");
     }
     if format != Format::Pdf && (layout.paper.is_some() || layout.orientation.is_some()) {
         return bad_args("--paper and --orientation apply to pdf only");
@@ -125,6 +159,25 @@ fn run(
     layout: &LayoutOptions,
 ) -> Result<Report, Failure> {
     let name = file_stem(&notebook.tree.name);
+    if format.is_onenote() {
+        let (id, default) = match format {
+            Format::OneSection => ("file.export_onenote_section", format!("{name}.one")),
+            Format::OnePackage => ("file.export_onenote_package", format!("{name}.onepkg")),
+            _ => ("file.export_onenote_notebook", format!("{name}-onenote")),
+        };
+        let path = target.map_or(default, str::to_owned);
+        let mut opened = pagejob::fresh(notebook);
+        let mut args = json!({ "path": path });
+        if let Some(section) = section {
+            set(&mut args, "section", json!(section));
+        }
+        let value = run_cmd(&mut opened, id, args)?;
+        return Ok(Report {
+            target: path,
+            files: vec![value],
+            skipped: Vec::new(),
+        });
+    }
     if format == Format::Zip {
         let path = target.map_or_else(|| format!("{name}.zip"), str::to_owned);
         let first = notebook.pages().first().map(|p| p.id.clone());
@@ -261,6 +314,28 @@ fn print_report(globals: &Globals, format: Format, notebook: &Notebook, report: 
     }
     for skipped in &report.skipped {
         crate::err(&format!("notecraft-cli: skipped section {skipped}"));
+    }
+    if format.is_onenote() {
+        let value = report.files.first().unwrap_or(&Value::Null);
+        out(&format!(
+            "Wrote {} ({} sections, {} pages).",
+            report.target,
+            field(value, "sections").as_u64().unwrap_or(0),
+            field(value, "pages").as_u64().unwrap_or(0)
+        ));
+        let lines: Vec<&str> = field(value, "report")
+            .as_array()
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        if lines.is_empty() {
+            out("Nothing was left out.");
+        } else {
+            out("OneNote cannot hold everything on these pages:");
+            for line in lines {
+                out(&format!("  {line}"));
+            }
+        }
+        return;
     }
     if format == Format::Zip {
         let value = report.files.first().unwrap_or(&Value::Null);

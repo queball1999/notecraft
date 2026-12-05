@@ -77,6 +77,15 @@ pub struct Notebook {
 /// Find the notebook folder and scan it.
 pub fn open(explicit: Option<&str>) -> Result<Notebook, Failure> {
     let root = locate(explicit)?;
+    if notecraft_storage::read_storage_kind(&root) == notecraft_storage::StorageKind::OneNote {
+        return Err(Failure::new(
+            code::ERROR,
+            format!(
+                "{} is stored in OneNote format. Use `notecraft-cli convert --to markdown` to switch it, or open it in the app.",
+                root.display()
+            ),
+        ));
+    }
     let tree = scan_notebook(&root).map_err(|e| match e {
         ScanError::NotADirectory(_) => Failure::new(code::NOT_FOUND, e.to_string()),
         ScanError::Io { .. } => Failure::new(code::ERROR, e.to_string()),

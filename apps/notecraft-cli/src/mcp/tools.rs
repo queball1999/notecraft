@@ -1212,6 +1212,13 @@ impl Server {
                 map.insert("path".to_owned(), json!(file.to_string_lossy()));
             }
         }
+        // An export report is a file too: it stays inside the notebook folder.
+        if let Some(Value::String(report)) = command_args.get("report") {
+            let file = self.inside(report)?;
+            if let Some(map) = command_args.as_object_mut() {
+                map.insert("report".to_owned(), json!(file.to_string_lossy()));
+            }
+        }
         let (mut ctx, _) = match args.opt_text("page")? {
             Some(page) => {
                 let (ctx, page) = self.open_page_ctx(page, false)?;
