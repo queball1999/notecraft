@@ -195,8 +195,9 @@ impl PageCtx<'_> {
             push_merged(out, run);
             return;
         }
-        if fmt.hyperlink {
-            let trimmed = text.trim();
+        let mut link_url: Option<String> = None;
+        if fmt.hyperlink || fmt.link.is_some() {
+            let trimmed = fmt.link.as_deref().unwrap_or_else(|| text.trim());
             match self.shared.links.classify(trimmed) {
                 LinkKind::Page(target) => {
                     self.shared.summary.links_rewritten += 1;
@@ -211,8 +212,11 @@ impl PageCtx<'_> {
                     return;
                 }
                 LinkKind::Outside => {
-                    self.note(Kind::LinkOutside, clip(trimmed, 120));
+                    self.note(Kind::LinkOutside, clip(text.trim(), 120));
                     self.shared.summary.links_dropped += 1;
+                }
+                LinkKind::Other if fmt.link.is_some() => {
+                    link_url = fmt.link.clone();
                 }
                 LinkKind::Other => {
                     self.shared.summary.links_dropped += 1;
@@ -233,6 +237,7 @@ impl PageCtx<'_> {
                 Script::None
             },
             highlight: fmt.highlight.map(rgb),
+            link: link_url,
             ..Run::default()
         };
         // A black font is the automatic color; keep only a color someone chose.

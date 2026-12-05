@@ -255,6 +255,8 @@ pub struct CharFormat {
     pub hidden: bool,
     /// Hyperlink (2.3.75): the run is a link. The target is not described by the specification.
     pub hyperlink: bool,
+    /// The target of the link (observed, section 13.4), taken from the field code in the text.
+    pub link: Option<String>,
     /// HyperlinkProtected (2.3.77): the run is link display text.
     pub hyperlink_display: bool,
     /// MathFormatting (2.3.80).

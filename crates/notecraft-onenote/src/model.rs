@@ -277,6 +277,7 @@ impl<'s> Walk<'s> {
             embedded_object: ps.bool(prop::TEXT_RUN_IS_EMBEDDED_OBJECT).unwrap_or(false),
             language: ps.u32(prop::LANGUAGE_ID),
             charset: ps.u8(prop::CHARSET),
+            link: None,
         }
     }
 
@@ -323,6 +324,7 @@ impl<'s> Walk<'s> {
         }
         bounds.push(units.len());
         let mut runs = Vec::new();
+        let mut text_override: Option<String> = None;
         let mut start = 0usize;
         let mut first_charset: Option<u8> = None;
         for (i, end) in bounds.iter().enumerate() {
@@ -337,19 +339,25 @@ impl<'s> Walk<'s> {
             if first_charset.is_none() {
                 first_charset = format.charset;
             }
-            if format.hyperlink {
-                // The target of a text link is not described by [MS-ONE] (decision 9).
-                self.warn_once(
-                    WarnKind::LinkTargetDropped,
-                    self.context_offset,
-                    "a hyperlink in text: the specifications do not say where the target is stored"
-                        .into(),
-                );
-            }
             let slice = units.get(start..*end).unwrap_or(&[]);
             let text = decode_units(slice, self.warn);
             runs.push(TextRun { text, format });
             start = *end;
+        }
+        let linked = observed::links::apply(&mut runs);
+        if linked > 0 {
+            // The field codes are gone from the runs; the paragraph text follows them.
+            text_override = Some(runs.iter().map(|r| r.text.as_str()).collect::<String>());
+        }
+        if runs
+            .iter()
+            .any(|r| r.format.hyperlink && r.format.link.is_none())
+        {
+            self.warn_once(
+                WarnKind::LinkTargetDropped,
+                self.context_offset,
+                "a hyperlink in text with no target in the field code".into(),
+            );
         }
         if ascii {
             if let Some(cs) = first_charset {
@@ -362,7 +370,10 @@ impl<'s> Walk<'s> {
                 }
             }
         }
-        let text = decode_units(&units, self.warn);
+        let text = match text_override {
+            Some(t) => t,
+            None => decode_units(&units, self.warn),
+        };
         // Paragraph style (2.2.80, 2.2.44, 2.2.83).
         let mut style = None;
         let mut style_format = None;

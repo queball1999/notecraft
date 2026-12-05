@@ -160,9 +160,6 @@ mod tests {
         for v in [1i64, 1] {
             enc(zig(v), &mut blob);
         }
-        for v in [1i64, 1] {
-            enc(zig(v), &mut blob);
-        }
         assert!(decode(&blob, &layout).is_some());
         blob.push(0);
         assert!(decode(&blob, &layout).is_none());
