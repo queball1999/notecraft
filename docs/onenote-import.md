@@ -1,6 +1,6 @@
 # OneNote import: design for the file reader (PR 3.16) and the import (PR 3.17)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-09. Last updated: 2026-12-04. Change: section 12 (new): findings from the first real files (LZX cabinets, file data store padding, ink titles, section names, report noise); earlier: pointer to docs/onenote-write.md (the design for decision 15); earlier: section 9b (new): observed structures, OneNote save and export in Phase 3, private real files, LZX; earlier: section 11 (new): the import as built (PR 3.17, feat/onenote-import); earlier: section 10 (new): the reader as built (PR 3.16, feat/onenote-reader); earlier: maintainer decisions on all open questions (section 9); earlier: verified every spec reference, section number, name, and constant against the published specs; answered the ink, equation, `.onex`, and OneNote 2007 questions from them; corrected the mapping table and estimates (branch docs/onenote-import-design), awaiting maintainer review before any crate code.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-09. Last updated: 2026-12-05. Change: section 13 (new): facts observed while building the writer (PR 3.19); earlier: section 12 (new): findings from the first real files (LZX cabinets, file data store padding, ink titles, section names, report noise); earlier: pointer to docs/onenote-write.md (the design for decision 15); earlier: section 9b (new): observed structures, OneNote save and export in Phase 3, private real files, LZX; earlier: section 11 (new): the import as built (PR 3.17, feat/onenote-import); earlier: section 10 (new): the reader as built (PR 3.16, feat/onenote-reader); earlier: maintainer decisions on all open questions (section 9); earlier: verified every spec reference, section number, name, and constant against the published specs; answered the ink, equation, `.onex`, and OneNote 2007 questions from them; corrected the mapping table and estimates (branch docs/onenote-import-design), awaiting maintainer review before any crate code.
 
 This doc is the design review step of PR 3.16 (build_plan/05-phase-3-polish-parity.md). It fixes the scope, the spec sections the reader implements (checked against the specs, section 0.1), the reader architecture, the mapping table PR 3.17 implements, the test corpus the maintainer builds in OneNote, and the testing plan. No crate code exists yet. The maintainer reviews this doc first.
 
@@ -633,6 +633,15 @@ The maintainer's first real files were a section of 22 pages (117 MB, many pictu
 
 Tables, tags, equations, links, section groups, notebooks as `.onetoc2` folders, page versions, and the recycle bin (the 22 page section has none of them). The reader's `tests/README.md` list stands for those rows.
 
+## 13. Observed while building the writer (PR 3.19, structure only)
+
+- The CRC fields of the maintainer's files match two variants: the zlib CRC-32 in `.one` and the MSO CRC in `.onetoc2` (docs/onenote-write.md 9.3). The reader still ignores them.
+- The dependency override node of a group carries a CRC of the object reference counts; the sentinel of a transaction carries a CRC of the entries before it.
+- The table of contents ids 0x1CB9 (order), 0x1D6B (name), 0x1CBE (color), and 0x1CF6 (entries) are seen in the maintainer's `.onetoc2` files; `FileIdentityGuid` is 0x1D94.
+- OneNote's own files carry a hashed chunk list, contexts, and internal properties that NoteCraft files leave out; the four build number fields of the header hold one constant.
+- A section group folder is listed by the reader as a skipped section entry of its parent.
+- The reader still does not read section or notebook colors (known gap).
+
 ## Revision history
 
 | Date | Phase | Change |
@@ -645,3 +654,4 @@ Tables, tags, equations, links, section groups, notebooks as `.onetoc2` folders,
 | 2026-12-04 | 3 | Section 9b (new): second round of decisions (observed structures from the maintainer's own files, OneNote format save and export in Phase 3, private real files, LZX); section 0 exception added. |
 | 2026-12-04 | 3 | Decision 15 now has its design in docs/onenote-write.md (writer, round trip, notebook format switch, PR 3.18 to 3.20). |
 | 2026-12-04 | 3 | Section 12 (new): findings from the first real files; LZX added to the reader ([MS-PATCH] 2.2 in the allowed specifications, 4.3 updated); file data store padding, ink titles, report noise, and section names fixed. |
+| 2026-12-05 | 3 | Section 13 (new): facts observed while building the writer (PR 3.19). |
