@@ -33,14 +33,16 @@ pub fn apply(runs: &mut [TextRun]) -> usize {
     let mut found = 0;
     let mut current: Option<String> = None;
     for run in runs.iter_mut() {
+        let mut here = false;
         if let Some((target, tail)) = split_field(&run.text) {
             run.text = tail.to_owned();
             current = Some(target);
             found += 1;
+            here = true;
         } else if !run.format.hyperlink {
             current = None;
         }
-        if run.format.hyperlink || run.text.is_empty() {
+        if here || run.format.hyperlink {
             run.format.link = current.clone();
         }
     }

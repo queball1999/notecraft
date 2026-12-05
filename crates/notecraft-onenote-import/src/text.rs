@@ -218,6 +218,10 @@ impl PageCtx<'_> {
                 LinkKind::Other if fmt.link.is_some() => {
                     link_url = fmt.link.clone();
                 }
+                LinkKind::Other if is_web_url(trimmed) => {
+                    // Typed or pasted address: the text is the target (observed).
+                    link_url = Some(trimmed.to_owned());
+                }
                 LinkKind::Other => {
                     self.shared.summary.links_dropped += 1;
                     self.note(Kind::LinkDropped, "");
@@ -470,4 +474,13 @@ mod tests {
         assert_eq!(lines_of("abc"), ["abc"]);
         assert_eq!(lines_of("\n"), ["", ""]);
     }
+}
+
+/// An address that is its own link text: `http://`, `https://`, or `mailto:`.
+fn is_web_url(text: &str) -> bool {
+    let lower = text.get(..8).unwrap_or(text).to_ascii_lowercase();
+    !text.contains(char::is_whitespace)
+        && (lower.starts_with("http://")
+            || lower.starts_with("https://")
+            || lower.starts_with("mailto:"))
 }
