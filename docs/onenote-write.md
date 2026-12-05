@@ -1,6 +1,6 @@
 # OneNote write: design for saving and exporting in OneNote's own format (PR 3.18 to 3.20)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-05. Change: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-05. Change: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
 
 This doc is the design review step of PR 3.18 to 3.20 (build_plan/05-phase-3-polish-parity.md). It answers decision 15 ("NoteCraft writes `.one` sections and `.onepkg` packages (File > Export, Save As), and a notebook can be stored in OneNote format. Markdown stays the default; the user can switch a notebook's format at any time. The maintainer confirms each writer output opens in OneNote."). PR 3.19 built the writer and the reverse mapping (section 9); the engine side (PR 3.20) is not built. Read docs/onenote-import.md sections 0, 9, 9b, 10, and 11 first: this doc uses their names (the reader `notecraft-onenote`, the mapping crate `notecraft-onenote-import`, "observed", the import report) without repeating them.
 
@@ -542,6 +542,50 @@ If OneNote shows a prompt (repair, corrupt, newer version), copy its exact words
 - LZX is not written (question 4: not needed if OneNote opens MSZIP or stored packages).
 - Everything of PR 3.20: commands, Export and Save As pages, the format switch, the sync layer.
 
+## 10. As built (PR 3.20)
+
+### 10.1 What exists
+
+- Export: `file.export_onenote_section { path, section?, report? }`, `file.export_onenote_package { path, compress?, report? }`, `file.export_onenote_notebook { path, report? }` (engine `onenote_export.rs` and `cmd/onenote_export.rs`). The result has `path`, `scope`, `sections`, `pages`, `bytes`, `findings`, `report` (lines), and `report_path`. The pages are read from disk, so the app saves what is open first. A notebook already in OneNote format is refused (Save As copies it).
+- Save As: `file.save_as { path, format?, section?, report? }` with `markdown`, `onenote-section`, `onenote-package`, `onenote-notebook`. From a notebook in OneNote format the section and the folder are file copies and Markdown goes through the import mapping; a package is not built from OneNote files.
+- The store: `storage_kind.rs` (`notecraft-storage`), `onenote_store.rs` and `session/onenote.rs` (`notecraft-engine`). Opening reads the table of contents and the sections through the import mapping, so the pages are markdown text in the session; the media is cached in `.notecraft/media` (section 3.7 said the settings folder; the notebook folder keeps it with the notebook and `notebook_roots` points there). A save rewrites the section file: pages the session changed are regenerated, the others are copied, and foreign objects (ink) are re-attached. The write checks the file hash first, goes through craft-atomic, and a copy of the replaced file goes to `.notecraft/history/sections` (five copies).
+- Outside edits: `io.rs` watches the folder; a `.one` change that differs from the hash the session last read or wrote reloads a clean page or raises the existing conflict bar (Keep my version or Use outside version). The bar order is unchanged; the new loss question comes after the existing bars.
+- Loss question: when a page would lose content (an export report item for that page, or an unknown object), the save stops with `NeedsConfirm` and the bar offers `notebook.onenote_confirm_save` (Save anyway) or `notebook.onenote_cancel_save` (Keep editing). Ink alone does not trigger it: it is kept.
+- Drawing: the registry refuses the pen, highlighter, eraser, lasso, ink, shape, and ruler commands while the notebook shown is stored in OneNote format; the Draw tab is disabled with a tooltip that says why.
+- Conversion: `notebook.convert { to, yes?, backup? }`. Without `yes` it returns the preflight (`needs_confirmation`, counts, report lines). With `yes`: save everything, write the backup zip next to the notebook (stop if it fails), write the new files to `.notecraft/convert-staging`, move the old files into `.notecraft/history/convert/<kind>-<time>/`, move the new files in, write the storage kind last, reopen the notebook. A failure before the kind is written puts the old files back.
+- `notebook.format` reports the storage kind; `file.sync_onenote` saves every unsaved page at once.
+- UI: File > Export (three items), File > Save As (a page with the format list), File > Info (Storage format row, Convert with the question dialog), the export report dialog, the status bar item, the loss bar, and the Draw tab block. CLI: `export --format onenote-*`, `export-onenote`, `convert`, `info`; MCP guard: `notebook.convert` and `file.save_as` blocked, `notebook.onenote_confirm_save` and `file.sync_onenote` destructive.
+- Writer follow-up: text link targets are written as HYPERLINK field codes; ink is reported as not written on export (and kept by re-attach inside a notebook stored in OneNote format); the exporter skips NoteCraft's container layout comments.
+
+### 10.2 Differences from the design
+
+- No `convert.journal`: the staging folder and the move aside keep the old files, and a failed switch puts them back, but a crash in the middle has no automatic repair.
+- The Notebook Properties dialog (`file.notebook_properties`) is still Coming Soon; the Storage format row is on File > Info.
+- The export report is a dialog opened from the toast, plus the `report` file argument; there is no "Conversion report" page.
+- The backup zip goes next to the notebook only (no fallback folder).
+
+### 10.3 Tests
+
+Engine: `tests/onenote_format.rs` (export commands, convert both ways with the backup, edit and re-read in OneNote format, outside edit conflict, drawing block, Save As, crash recovery of a OneNote page), `io/onenote_tests.rs` (the watcher reloads a clean page and flags an unsaved one), storage and exporter unit tests. CLI: `tests/onenote_export.rs`. UI (egui_kittest): `onenote_export_tests.rs` (Export page, Save As, Info switch with Cancel and Convert, status item, Draw tab disabled, the loss bar).
+
+### 10.4 Not done
+
+- Add, rename, move, and delete of sections and pages, search and the index, page versions, the trash, and templates inside a notebook stored in OneNote format: refused with "not available in a notebook stored in OneNote format yet".
+- The watcher uses the file hash only; a program that rewrites the file with the same bytes is not noticed (nor needs to be).
+- The maintainer's check in OneNote (section 9.5) now also covers a notebook edited in NoteCraft and opened in OneNote.
+
+### 10.5 Hand check for the maintainer
+
+1. File > Export > Export Section as OneNote Section, open the file in OneNote.
+2. File > Export > Export Notebook as OneNote Package and open it.
+3. File > Save As > Markdown Notebook Folder, open the copy.
+4. File > Info > Storage format > Convert to OneNote Format: read the report, Convert; check the backup zip beside the notebook and the status bar item.
+5. Edit a page, wait for Saved, open the `.one` in OneNote and see the edit; edit in OneNote and see the page reload (or the conflict bar when you have unsaved text).
+6. Type an HTML block into a page: the bar asks before saving.
+7. Draw tab: tools disabled with a tooltip.
+8. Convert back to Markdown and check `.notecraft/history/convert/`.
+9. `notecraft-cli convert <folder> --to onenote` (exit 3), then with `--yes`.
+
 ## Revision history
 
 | Date | Phase | Change |
@@ -550,3 +594,4 @@ If OneNote shows a prompt (repair, corrupt, newer version), copy its exact words
 | 2026-12-04 | 3 | Section 7.2a (new): maintainer decisions on open questions 1, 3, 5, 6; the rest take the recommended answers. |
 | 2026-12-05 | 3 | PR 3.20 step 1: section 3 rewritten for option (a2) (maintainer decision 1): the storage seam table, saving through the writer, outside edits through the existing conflict bar, structure changes, media cache, hybrid preservation bar, the drawing block, and the conversion with a journal; sections 4.1, 4.5, 5, 7.1, and 7.3 adjusted; PR 3.20 estimate 190-320 hours. |
 | 2026-12-05 | 3 | Section 9 (new): PR 3.19 as built, the differences from the design, the spec corrections found in the step 1 re-read (two CRC variants, the sentinel and override CRC, node and header layouts, observed table of contents ids), preservation as built, and the hand check list of the nine output files. Section 8 stays empty until OneNote opens them. |
+| 2026-12-05 | 3 | Section 10 (new): PR 3.20 as built (feat/onenote-export): commands, the OneNote store, outside edits, the loss question, the drawing block, the conversion, the differences from the design, tests, limits, and the hand check. |

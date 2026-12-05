@@ -591,7 +591,6 @@ pub fn write_section_file(
     struct Planned {
         page: Page,
         source: PageSource,
-        base_at: Option<usize>,
     }
     let mut planned: Vec<Planned> = Vec::new();
     let mut needs: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -636,7 +635,6 @@ pub fn write_section_file(
             planned.push(Planned {
                 page: mapped,
                 source,
-                base_at: at,
             });
             continue;
         };
@@ -651,7 +649,6 @@ pub fn write_section_file(
         planned.push(Planned {
             page: page.clone(),
             source: PageSource::Copy(space.clone()),
-            base_at: Some(i),
         });
     }
     if !needs.is_empty() {
@@ -674,14 +671,12 @@ pub fn write_section_file(
             planned.push(Planned {
                 page: p.clone(),
                 source: PageSource::Copy(space.clone()),
-                base_at: Some(i),
             });
         }
     }
     let mut tree = base.clone();
     tree.pages = planned.iter().map(|p| p.page.clone()).collect();
     let sources: Vec<PageSource> = planned.iter().map(|p| p.source.clone()).collect();
-    let _ = planned.iter().map(|p| p.base_at).count();
     let mut opts = write_options();
     opts.seed = hash_bytes(&disk) ^ (unix_seconds() as u64);
     let written = write_section_with(&tree, &sources, &opts)
