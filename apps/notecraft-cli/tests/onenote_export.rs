@@ -120,7 +120,8 @@ fn convert_needs_yes_then_switches_both_ways() {
     assert!(info.status.success(), "{}", text(&info.stderr));
     let value: serde_json::Value = serde_json::from_str(text(&info.stdout).trim()).unwrap();
     assert_eq!(value["storage"], "onenote");
-    assert_eq!(value["pages"], 1);
+    // The page of the notebook and the "Conversion report" page the switch added.
+    assert_eq!(value["pages"], 2);
 
     // Other commands refuse a OneNote-format notebook with a pointer to convert.
     let refused = cli(&["--notebook", nb_arg, "check"]);
