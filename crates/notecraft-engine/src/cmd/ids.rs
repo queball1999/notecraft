@@ -48,6 +48,24 @@ command_ids! {
     FILE_EXPORT_ZIP = "file.export_zip";
     /// Convert a OneNote file (.one, .onetoc2, or .onepkg) into a new notebook folder.
     FILE_IMPORT_ONENOTE = "file.import_onenote";
+    /// Export the section shown as a OneNote section file (.one).
+    FILE_EXPORT_ONENOTE_SECTION = "file.export_onenote_section";
+    /// Export the notebook as a OneNote package (.onepkg).
+    FILE_EXPORT_ONENOTE_PACKAGE = "file.export_onenote_package";
+    /// Export the notebook as a folder of OneNote files (.onetoc2 and .one).
+    FILE_EXPORT_ONENOTE_NOTEBOOK = "file.export_onenote_notebook";
+    /// Save a copy of the notebook or section in another format.
+    FILE_SAVE_AS = "file.save_as";
+    /// Write the unsaved pages of a notebook stored in OneNote format to its files now.
+    FILE_SYNC_ONENOTE = "file.sync_onenote";
+    /// Switch the notebook between the Markdown folder and OneNote format.
+    NOTEBOOK_CONVERT = "notebook.convert";
+    /// Report the storage format of the notebook shown.
+    NOTEBOOK_FORMAT = "notebook.format";
+    /// Save the page that asked before losing content in OneNote format.
+    NOTEBOOK_ONENOTE_CONFIRM_SAVE = "notebook.onenote_confirm_save";
+    /// Keep editing a page instead of saving it in OneNote format.
+    NOTEBOOK_ONENOTE_CANCEL_SAVE = "notebook.onenote_cancel_save";
     /// Open the NoteCraft settings.
     FILE_OPTIONS = "file.options";
     /// Show the version, build, and licenses.

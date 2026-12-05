@@ -30,6 +30,8 @@ mod links;
 mod links_tests;
 mod nav;
 mod onenote;
+mod onenote_export;
+mod onenote_format;
 mod page;
 mod print;
 mod registry;

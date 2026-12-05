@@ -73,6 +73,8 @@ pub struct ImportPage {
     /// The whole page file. Attachment placeholders are still in it.
     pub text: String,
     pub attachments: Vec<Attachment>,
+    /// The GUID of the page in the OneNote file (its object space), when it has one.
+    pub guid: Option<String>,
 }
 
 /// A section folder.
@@ -84,6 +86,8 @@ pub struct ImportSection {
     pub name: String,
     /// Tab color as 0xRRGGBB, when the file gave one.
     pub color: Option<u32>,
+    /// The GUID of the section in the OneNote file, when it has one.
+    pub guid: Option<String>,
     pub pages: Vec<ImportPage>,
 }
 

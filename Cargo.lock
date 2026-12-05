@@ -3411,6 +3411,7 @@ dependencies = [
  "notecraft-markdown",
  "notecraft-model",
  "notecraft-onenote",
+ "notecraft-onenote-export",
  "notecraft-onenote-import",
  "notecraft-storage",
  "rustybuzz",

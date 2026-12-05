@@ -45,6 +45,13 @@ pub fn save_all(session: &mut Session) -> Result<Vec<Saved>, Failure> {
                 "no_file",
                 Some(Failure::new(code::ERROR, format!("{page} has no file"))),
             ),
+            SaveOutcome::NeedsConfirm => (
+                "needs_confirmation",
+                Some(Failure::new(
+                    code::ERROR,
+                    format!("{page} loses something in OneNote format; run notebook.onenote_confirm_save to save it anyway"),
+                )),
+            ),
             SaveOutcome::Failed(reason) => (
                 "failed",
                 Some(Failure::new(

@@ -163,7 +163,11 @@ pub(super) fn show(
                 return;
             }
             if item.command == ids::FILE_EXPORT {
-                export_page(ui, t, out);
+                export_page(ui, t, &look, out);
+                return;
+            }
+            if item.command == ids::FILE_SAVE_AS {
+                save_as_page(ui, t, &look, out);
                 return;
             }
             let spec = look.registry.get(item.command.as_str());
@@ -191,6 +195,11 @@ pub(super) fn show(
                     });
                 }
             }
+            if item.command == ids::FILE_INFO {
+                if let Some(onenote) = look.storage_onenote {
+                    storage_row(ui, t, onenote, out);
+                }
+            }
             if spec.is_none_or(|spec| spec.status == Status::ComingSoon) {
                 ui.add_space(8.0);
                 ui.label(RichText::new(tr("ribbon-coming-soon")).color(t.text_muted));
@@ -198,8 +207,125 @@ pub(super) fn show(
         });
 }
 
+/// The notebook's storage format and the button that switches it (PR 3.20). The button asks
+/// for the conversion report first; nothing changes until the question is answered.
+fn storage_row(ui: &mut Ui, t: &crate::themes::ThemeTokens, onenote: bool, out: &mut Vec<Clicked>) {
+    ui.add_space(24.0);
+    ui.label(
+        RichText::new(tr("backstage-storage-title"))
+            .size(18.0)
+            .color(t.text),
+    );
+    ui.add_space(6.0);
+    let (now, label, to) = if onenote {
+        (
+            tr("backstage-storage-onenote"),
+            tr("backstage-storage-to-markdown"),
+            "markdown",
+        )
+    } else {
+        (
+            tr("backstage-storage-markdown"),
+            tr("backstage-storage-to-onenote"),
+            "onenote",
+        )
+    };
+    ui.label(RichText::new(now).color(t.text));
+    ui.add_space(8.0);
+    if ui.add(start::framed(&label, 14.0, t)).clicked() {
+        out.push(Clicked {
+            command: ids::NOTEBOOK_CONVERT,
+            args: serde_json::json!({ "to": to }),
+        });
+    }
+}
+
+/// The Save As page: a copy of the notebook in the format chosen. The notebook shown stays
+/// as it is.
+fn save_as_page(
+    ui: &mut Ui,
+    t: &crate::themes::ThemeTokens,
+    look: &Look<'_>,
+    out: &mut Vec<Clicked>,
+) {
+    ui.label(RichText::new(tr("backstage-save-as-intro")).color(t.text));
+    let onenote = look.storage_onenote == Some(true);
+    let mut formats = vec![
+        (
+            "markdown",
+            tr("backstage-save-as-markdown"),
+            tr("backstage-save-as-markdown-hint"),
+        ),
+        (
+            "onenote-section",
+            tr("backstage-save-as-onenote-section"),
+            tr("backstage-save-as-onenote-section-hint"),
+        ),
+    ];
+    if !onenote {
+        formats.push((
+            "onenote-package",
+            tr("backstage-save-as-onenote-package"),
+            tr("backstage-save-as-onenote-package-hint"),
+        ));
+    }
+    formats.push((
+        "onenote-notebook",
+        tr("backstage-save-as-onenote-folder"),
+        tr("backstage-save-as-onenote-folder-hint"),
+    ));
+    for (format, label, hint) in formats {
+        ui.add_space(16.0);
+        ui.label(RichText::new(hint).color(t.text_muted));
+        ui.add_space(6.0);
+        let button = start::framed(&label, 14.0, t).min_size(egui::vec2(260.0, 34.0));
+        if ui.add(button).clicked() {
+            out.push(Clicked {
+                command: ids::FILE_SAVE_AS,
+                args: serde_json::json!({ "format": format }),
+            });
+        }
+    }
+}
+
+/// The OneNote exports of the Export page (PR 3.20): a section, a package, and a folder.
+fn export_onenote(ui: &mut Ui, t: &crate::themes::ThemeTokens, out: &mut Vec<Clicked>) {
+    ui.add_space(28.0);
+    ui.label(RichText::new(tr("export-onenote-intro")).color(t.text));
+    for (label, hint, command) in [
+        (
+            tr("export-onenote-section"),
+            tr("export-onenote-section-hint"),
+            ids::FILE_EXPORT_ONENOTE_SECTION,
+        ),
+        (
+            tr("export-onenote-package"),
+            tr("export-onenote-package-hint"),
+            ids::FILE_EXPORT_ONENOTE_PACKAGE,
+        ),
+        (
+            tr("export-onenote-folder"),
+            tr("export-onenote-folder-hint"),
+            ids::FILE_EXPORT_ONENOTE_NOTEBOOK,
+        ),
+    ] {
+        ui.add_space(16.0);
+        ui.label(RichText::new(hint).color(t.text_muted));
+        ui.add_space(6.0);
+        let button = start::framed(&label, 14.0, t).min_size(egui::vec2(260.0, 34.0));
+        if ui.add(button).clicked() {
+            out.push(Clicked::new(command, &[]));
+        }
+    }
+}
+
 /// The Export page: PDF of the page or of the section, each asking for a file name.
-fn export_page(ui: &mut Ui, t: &crate::themes::ThemeTokens, out: &mut Vec<Clicked>) {
+fn export_page(
+    ui: &mut Ui,
+    t: &crate::themes::ThemeTokens,
+    look: &Look<'_>,
+    out: &mut Vec<Clicked>,
+) {
     ui.label(RichText::new(tr("export-pdf-intro")).color(t.text));
     for (label, scope, hint) in [
         (tr("export-pdf-page"), "page", tr("export-pdf-page-hint")),
@@ -221,6 +347,10 @@ fn export_page(ui: &mut Ui, t: &crate::themes::ThemeTokens, out: &mut Vec<Clicke
         }
     }
     export_web_and_zip(ui, t, out);
+    // A notebook already in OneNote format is copied with Save As instead.
+    if look.storage_onenote != Some(true) {
+        export_onenote(ui, t, out);
+    }
 }
 
 /// The HTML and zip exports (PR 3.8), below the PDF ones.

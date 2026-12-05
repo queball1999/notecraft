@@ -24,11 +24,11 @@ Hours are summed from every PR in the build plan. They assume one experienced Ru
 | 0 | UI shell | 284-474 | 9-16 weeks | [02](../build_plan/02-phase-0-ui-shell.md) |
 | 1 | Core engine | 456-776 | 15-26 weeks | [03](../build_plan/03-phase-1-core-engine.md) |
 | 2 | Page links, search, note tags | 134-230 | 4-8 weeks | [04](../build_plan/04-phase-2-links-search-tags.md) |
-| 3 | Polish and parity | 984-1,686 | 33-56 weeks | [05](../build_plan/05-phase-3-polish-parity.md) |
+| 3 | Polish and parity | 1,074-1,836 | 36-61 weeks | [05](../build_plan/05-phase-3-polish-parity.md) |
 | Hardening | Beta hardening | 80-160 | 3-6 weeks | [05](../build_plan/05-phase-3-polish-parity.md#beta-hardening) |
-| To v0.0.5 | | 1,993-3,424 | 66-114 weeks | |
+| To v0.0.5 | | 2,083-3,574 | 69-119 weeks | |
 | 4 | Remaining parity (post-1.0) | 508-952 | 17-32 weeks | [06](../build_plan/06-phase-4-advanced.md) |
-| Full parity | | 2,501-4,376 | 83-146 weeks | |
+| Full parity | | 2,591-4,526 | 86-151 weeks | |
 
 ### What changed in the 2026-10-14 re-assessment
 

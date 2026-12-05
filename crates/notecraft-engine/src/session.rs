@@ -12,6 +12,7 @@ mod encoding;
 mod links;
 mod loose;
 mod nav;
+mod onenote;
 mod page_ids;
 mod page_style;
 mod page_versions;
@@ -22,6 +23,7 @@ mod spell;
 mod url_links;
 mod windows;
 pub use encoding::Utf8Outcome;
+pub use onenote::{DRAWING_BLOCKED, NOT_YET};
 pub use rename_links::{LinkFixOffer, LinkUpdateReport};
 pub use save::{convert_warning, ConvertOutcome};
 pub use saving::{ReadPurpose, ReadRequest, RecoveryItem, SaveOutcome, SaveState};
@@ -41,6 +43,7 @@ mod select;
 mod shapes;
 mod zorder;
 
+pub(crate) use attach::attachment_path_in;
 pub use attach::{AttachKind, Attached, InlineEdit, InsertError, Printed, PRINTOUT_GAP};
 pub use export::{parse_page_range, PdfJob, PdfScope, MAX_EXPORT_PAGES};
 pub use page_view::PageView;
@@ -121,8 +124,12 @@ pub struct Session {
     page_sources: BTreeMap<String, (u64, String)>,
     /// Notices from reading page files, by page id. A page with a notice has been tried.
     page_notices: BTreeMap<String, PageNotice>,
-    /// The folder of each notebook read from disk, by notebook id.
+    /// The folder of each notebook read from disk, by notebook id. For a notebook stored in
+    /// OneNote format this is the media cache folder, where the page paths start (see
+    /// `onenote`).
     notebook_roots: BTreeMap<String, PathBuf>,
+    /// The notebooks stored in OneNote format, by notebook id (see `onenote`).
+    onenote: BTreeMap<String, crate::onenote_store::OneNoteBook>,
     /// The notebooks that are loose page views (see `loose`), by notebook id, with the id of
     /// their one page; they are also in `notebook_roots`.
     loose: BTreeMap<String, String>,

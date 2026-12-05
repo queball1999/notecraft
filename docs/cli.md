@@ -1,6 +1,6 @@
 # notecraft-cli reference
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-12-04. Change: `import-onenote` landed (PR 3.17); earlier: `mcp` landed (PR 3.15); earlier: `render`, `export`, and `print` landed (PR 3.14); earlier: Phase 2 close review (stage line, review date); earlier: `search` and `index` landed (PR 2.11) and `check` resolves page links with the app's LinkIndex; earlier: opening a page file shows it (fix/open-page-file): the notebook it belongs to, else a loose page view; a missing path is an error with an offer to drop the recent entry; earlier: PR 1.16 landed (info, text, check, run --page); the CLI follows the related craft apps; `commands` and `run` landed (PR 0.13); the other subcommands are scheduled in Phases 1 to 3; the desktop app's arguments are documented.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-12-05. Change: `export --format onenote-*`, `export-onenote`, and `convert` landed (PR 3.20); earlier: `import-onenote` landed (PR 3.17); earlier: `mcp` landed (PR 3.15); earlier: `render`, `export`, and `print` landed (PR 3.14); earlier: Phase 2 close review (stage line, review date); earlier: `search` and `index` landed (PR 2.11) and `check` resolves page links with the app's LinkIndex; earlier: opening a page file shows it (fix/open-page-file): the notebook it belongs to, else a loose page view; a missing path is an error with an offer to drop the recent entry; earlier: PR 1.16 landed (info, text, check, run --page); the CLI follows the related craft apps; `commands` and `run` landed (PR 0.13); the other subcommands are scheduled in Phases 1 to 3; the desktop app's arguments are documented.
 
 `notecraft-cli` is the command-line companion to the desktop app. It runs the same engine without a window, so it is good for scripts, CI, and agents.
 
@@ -96,6 +96,14 @@ notecraft-cli run --sample --cmd 'view.zoom={"percent":150}' --cmd view.zoom_in
 - `html` and `pdf` write one file per section that has pages, into the folder `--out` (default `<notebook name>-html` or `<notebook name>-pdf`, created if needed). Files are named after the section path (`Projects/Alpha` becomes `Projects - Alpha.pdf`). With `--section <path>` (a section folder path relative to the notebook), one section is written to the file `--out` (default `<section>.html` or `.pdf` in the current folder). An unknown section is exit 3. Empty sections are skipped and named on stderr. `--paper` and `--orientation` apply to `pdf`.
 - `--json` prints `{"ok", "format", "notebook", "target", "count", "files": [...], "skipped": [...]}`; each file entry is the engine command's result plus `section`.
 
+#### OneNote formats
+
+`--format onenote-section|onenote-package|onenote-notebook` writes OneNote files (`file.export_onenote_section`, `file.export_onenote_package`, `file.export_onenote_notebook`). `--out` is the `.one` file, the `.onepkg` file, or a new or empty folder (defaults: `<notebook name>.one`, `.onepkg`, `<notebook name>-onenote`). `--section <path>` picks the section for `onenote-section` (a bad combination with the other formats is exit 2). The result lists what OneNote cannot hold per page (`report` in `--json`). `notecraft-cli export-onenote` is `export` with `onenote-package` as the default format.
+
+### `convert`
+
+`notecraft-cli convert [<notebook folder>] --to markdown|onenote [--yes] [--no-backup]` switches a notebook between the Markdown folder and OneNote format (`notebook.convert`). Without `--yes` it prints what would be left out and exits 3 without changing anything. With `--yes` it makes a backup zip next to the notebook (stopping if it cannot; `--no-backup` skips it), keeps the old files in `.notecraft/history/convert/`, and switches. `info` shows the storage format; the other subcommands refuse a notebook stored in OneNote format with a pointer to `convert`.
+
 ### `import-onenote`
 
 `notecraft-cli import-onenote <file> --out <folder>` converts a OneNote file (`.one`, `.onetoc2`, or `.onepkg`; the type is read from the content) into a new notebook folder. It runs the engine's `file.import_onenote` on an empty session, the same code as File > Open.
@@ -127,7 +135,7 @@ notecraft-cli run --sample --cmd 'view.zoom={"percent":150}' --cmd view.zoom_in
 | 0 | Success |
 | 1 | General error |
 | 2 | Bad arguments |
-| 3 | Not found (notebook, page, command) |
+| 3 | Not found (notebook, page, command); `convert` without `--yes` (needs confirmation) |
 | 4 | Command is "Coming Soon" |
 | 5 | Conflict (file changed on disk); nothing is written |
 | 6 | Limit exceeded (input too large) |
@@ -158,3 +166,4 @@ notecraft-cli --notebook ~/Notes/Work run --page "Meeting notes" --cmd page.add_
 | 2026-11-10 | 3 | PR 3.14 landed: `render` (pdf, html, png), `export` (zip, html and pdf per section), and `print` (`--printer` required, `--out`, `--list-printers`). |
 | 2026-11-10 | 3 | PR 3.15 landed: `mcp [--allow-destructive]` (MCP server over stdio, see docs/mcp.md section 6). |
 | 2026-12-04 | 3 | PR 3.17 landed: `import-onenote <file> --out <folder>`. |
+| 2026-12-05 | 3 | PR 3.20 landed: `export --format onenote-section\|onenote-package\|onenote-notebook`, `export-onenote`, and `convert --to markdown\|onenote [--yes] [--no-backup]`; `info` shows the storage format. |

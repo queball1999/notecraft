@@ -394,5 +394,6 @@ pub(crate) fn map_page(shared: &mut Shared, input: Planned<'_>) -> ImportPage {
         level: input.level,
         text,
         attachments,
+        guid: page.guid.clone(),
     }
 }

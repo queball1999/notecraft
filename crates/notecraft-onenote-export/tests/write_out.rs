@@ -68,12 +68,14 @@ fn page(title: &str, level: u8, src: &str) -> ExportPage {
         created: Some(1_760_000_000),
         modified: Some(1_760_003_600),
         source: src.into(),
+        ink_strokes: 0,
     }
 }
 
 fn section(name: &str, pages: Vec<ExportPage>) -> ExportSection {
     ExportSection {
         name: name.into(),
+        scope: String::new(),
         color: Some((0x4A, 0x90, 0xD9)),
         pages,
     }
@@ -93,7 +95,7 @@ fn write_files_for_the_maintainer() {
     let dir = std::path::PathBuf::from(dir);
     std::fs::create_dir_all(&dir).unwrap();
     let opts = WriteOptions::default();
-    let media = |t: &str| (t == "picture.png").then(|| png(64, 64));
+    let media = |_: &str, t: &str| (t == "picture.png").then(|| png(64, 64));
     let put = |name: &str, bytes: &[u8]| std::fs::write(dir.join(name), bytes).unwrap();
 
     // 1. One page of plain text.

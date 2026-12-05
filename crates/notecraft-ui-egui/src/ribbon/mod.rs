@@ -103,6 +103,13 @@ pub struct Look<'a> {
     /// The page shown is a `.notecraft` page that can be converted to markdown; the File Info
     /// page then offers the Convert to Markdown button.
     pub can_convert: bool,
+    /// How the notebook shown is stored: `Some(true)` for OneNote format, `Some(false)` for a
+    /// Markdown folder, `None` for a sample notebook (the File Info page offers the format
+    /// switch only for a notebook on disk).
+    pub storage_onenote: Option<bool>,
+    /// Drawing is not available (the notebook shown is stored in OneNote format): the Draw
+    /// tab is disabled, with a tooltip that says why.
+    pub drawing_blocked: bool,
     /// The note tags of the gallery in their order (default and custom, hidden ones left out):
     /// the Tags gallery and its list are built from these.
     pub tags: &'a [notecraft_markdown::TagDef],
@@ -499,7 +506,10 @@ impl Ribbon {
         };
         let mut inner = body.shrink2(egui::vec2(6.0, 3.0));
         inner.max.x -= CHEVRON_WIDTH;
-        match self.layout {
+        let blocked = look.drawing_blocked
+            && tab_at(self.selected).is_some_and(|tab| tab.name == "ribbon-tab-draw");
+        let layout = self.layout;
+        let shown = ui.add_enabled_ui(!blocked, |ui| match layout {
             RibbonLayout::Classic => {
                 // Groups that do not fit collapse from the right (see `group`); only when
                 // even all of them collapsed are too wide does the row scroll.
@@ -557,6 +567,9 @@ impl Ribbon {
                 });
             }
             RibbonLayout::Simplified => simplified::show(ui, inner, groups, look, keys, out),
+        });
+        if blocked {
+            shown.response.on_hover_text(tr("ribbon-draw-blocked-tip"));
         }
 
         // While peeking, pin the ribbon open; otherwise open Ribbon Display Options.

@@ -8,6 +8,7 @@ use super::ids::{IdSource, OidAlloc};
 use super::layout::{build, prop, FileOut, Kind, ObjBody, ObjOut, SpaceOut};
 use super::{NoteKind, WriteError, WriteNote, WriteOptions, WriteResult, Written};
 use crate::guid::{ExGuid, Guid};
+use crate::observed::links::{FIELD_MARK, MAX_TARGET};
 use crate::pid::{jcid, prop as pid};
 use crate::propset::{PropSet, PropValue};
 use crate::tree::{
@@ -159,6 +160,15 @@ impl<'a> Space<'a> {
     }
 }
 
+/// A link target as it goes into a field code: no double quote (it ends the target), no control
+/// characters, at most [`MAX_TARGET`] characters.
+fn clean_target(t: &str) -> String {
+    t.chars()
+        .filter(|c| *c != '"' && !c.is_control())
+        .take(MAX_TARGET)
+        .collect()
+}
+
 fn parse_guid(s: &Option<String>, ids: &mut IdSource) -> Guid {
     s.as_deref()
         .and_then(Guid::parse)
@@ -294,14 +304,29 @@ impl PageWriter<'_, '_> {
     }
 
     fn rich_text(&mut self, rt: &RichText) -> ExGuid {
-        let runs: Vec<(&str, &CharFormat)> = if rt.runs.is_empty() {
-            Vec::new()
-        } else {
-            rt.runs
-                .iter()
-                .map(|r| (r.text.as_str(), &r.format))
-                .collect()
-        };
+        // A link keeps its target in the text: the first run of a link starts with the field
+        // code (observed, docs/onenote-import.md 13.4), and the target is not a property of
+        // the formatting, so it is cleared for the formatting object.
+        let mut linked: Vec<(String, CharFormat)> = Vec::new();
+        let mut prev_link: Option<&str> = None;
+        for r in &rt.runs {
+            let mut f = r.format.clone();
+            let mut text = r.text.clone();
+            match r.format.link.as_deref() {
+                Some(target) => {
+                    f.hyperlink = true;
+                    if prev_link != Some(target) {
+                        text =
+                            format!("{FIELD_MARK}HYPERLINK \"{}\"{}", clean_target(target), text);
+                    }
+                    prev_link = Some(target);
+                }
+                None => prev_link = None,
+            }
+            f.link = None;
+            linked.push((text, f));
+        }
+        let runs: Vec<(&str, &CharFormat)> = linked.iter().map(|(t, f)| (t.as_str(), f)).collect();
         let text: String = if runs.is_empty() {
             rt.text.clone()
         } else {
@@ -338,10 +363,14 @@ impl PageWriter<'_, '_> {
             ps.put(pid::TEXT_RUN_INDEX, PropValue::Bytes(idx));
         }
         ps.put(pid::TEXT_RUN_FORMATTING, PropValue::Oids(fmts));
-        if runs.iter().any(|(_, f)| f.hyperlink) {
+        if rt
+            .runs
+            .iter()
+            .any(|r| r.format.hyperlink && r.format.link.is_none())
+        {
             self.note(
                 NoteKind::LinkTarget,
-                "a hyperlink in text: the specifications do not say where OneNote stores the target",
+                "a hyperlink in text with no target: the link flag was written without a target",
             );
         }
         if let Some(s) = self.style_oid(&rt.style, &rt.style_format) {

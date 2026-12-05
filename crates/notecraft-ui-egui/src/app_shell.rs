@@ -161,6 +161,38 @@ fn export_html_done_text(value: &Value) -> String {
     )
 }
 
+/// The report lines of an export or a conversion result.
+fn report_lines(value: &Value) -> Vec<String> {
+    value
+        .get("report")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The toast after an export to OneNote files or a Save As.
+fn onenote_export_done_text(value: &Value) -> String {
+    let n = |key: &str| value.get(key).and_then(Value::as_u64).unwrap_or(0);
+    let path = value
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    tr_args(
+        "toast-export-onenote-done",
+        &[
+            ("pages", n("pages").into()),
+            ("sections", n("sections").into()),
+            ("path", path.into()),
+            ("findings", n("findings").into()),
+        ],
+    )
+}
+
 /// The toast after `file.export_zip`.
 fn export_zip_done_text(value: &Value) -> String {
     let files = value.get("files").and_then(Value::as_u64).unwrap_or(0);
@@ -232,6 +264,8 @@ pub struct AppShell {
     about: AppInfo,
     /// The What's New dialog.
     whats_new: crate::whats_new::WhatsNew,
+    /// The export report and the format switch question (PR 3.20).
+    onenote_dialogs: crate::onenote_dialog::OneNoteDialogs,
     customize_tags: crate::customize_tags::CustomizeTags,
     /// The dialog for a recent notebook or page that no longer exists.
     missing_item: crate::missing_item::MissingItem,
@@ -304,6 +338,7 @@ impl AppShell {
             recent_colors: Vec::new(),
             about: AppInfo::default(),
             whats_new: crate::whats_new::WhatsNew::new(),
+            onenote_dialogs: crate::onenote_dialog::OneNoteDialogs::default(),
             customize_tags: crate::customize_tags::CustomizeTags::new(),
             missing_item: crate::missing_item::MissingItem::default(),
             insert_table: crate::insert_table::InsertTable::default(),
@@ -606,6 +641,11 @@ impl AppShell {
     }
 
     #[cfg(test)]
+    pub(crate) fn session_mut_for_tests(&mut self) -> &mut Session {
+        &mut self.session
+    }
+
+    #[cfg(test)]
     pub(crate) fn screen_point_of(&self, page: notecraft_core::Vec2) -> Option<egui::Pos2> {
         self.canvas.screen_point_of(page)
     }
@@ -765,8 +805,14 @@ impl AppShell {
             id = ids::FILE_IMPORT_ONENOTE.as_str();
             args = self.fill_import_destination(args)?;
         }
-        if id == ids::FILE_EXPORT_ZIP.as_str() {
-            // The zip holds the files as they are on disk: save what is open first.
+        if id == ids::FILE_EXPORT_ZIP.as_str()
+            || id == ids::FILE_EXPORT_ONENOTE_SECTION.as_str()
+            || id == ids::FILE_EXPORT_ONENOTE_PACKAGE.as_str()
+            || id == ids::FILE_EXPORT_ONENOTE_NOTEBOOK.as_str()
+            || id == ids::FILE_SAVE_AS.as_str()
+            || id == ids::NOTEBOOK_CONVERT.as_str()
+        {
+            // These read the files as they are on disk: save what is open first.
             if let Some(io) = &mut self.io {
                 let _ = io.flush(&mut self.session);
             }
@@ -804,6 +850,39 @@ impl AppShell {
             } else if id == ids::FILE_EXPORT_ZIP.as_str() {
                 self.ribbon.close_backstage();
                 self.toasts.push(export_zip_done_text(&output.value));
+            } else if id == ids::FILE_EXPORT_ONENOTE_SECTION.as_str()
+                || id == ids::FILE_EXPORT_ONENOTE_PACKAGE.as_str()
+                || id == ids::FILE_EXPORT_ONENOTE_NOTEBOOK.as_str()
+                || id == ids::FILE_SAVE_AS.as_str()
+            {
+                self.ribbon.close_backstage();
+                self.toasts.push(onenote_export_done_text(&output.value));
+                self.onenote_dialogs
+                    .show_report(report_lines(&output.value));
+            } else if id == ids::NOTEBOOK_CONVERT.as_str() {
+                let v = &output.value;
+                if v.get("converted").and_then(Value::as_bool) == Some(true) {
+                    self.ribbon.close_backstage();
+                    self.toasts.push(tr_args(
+                        "toast-onenote-converted",
+                        &[(
+                            "format",
+                            v.get("format")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .into(),
+                        )],
+                    ));
+                    self.onenote_dialogs.show_report(report_lines(v));
+                } else {
+                    let n = |k: &str| v.get(k).and_then(Value::as_u64).unwrap_or(0);
+                    self.onenote_dialogs.ask_convert(
+                        v.get("to").and_then(Value::as_str).unwrap_or("markdown"),
+                        n("sections"),
+                        n("pages"),
+                        report_lines(v),
+                    );
+                }
             } else if id == ids::FILE_ABOUT.as_str() {
                 self.ribbon.open_backstage_on(ids::FILE_ABOUT);
             } else if id == ids::HELP_WHATS_NEW.as_str() {
@@ -983,6 +1062,29 @@ impl AppShell {
         } else if id == ids::FILE_EXPORT_ZIP.as_str() {
             let name = format!("{}.zip", self.session.notebook_file_stem());
             self.picker.save_zip(&tr("picker-title-export-zip"), &name)
+        } else if id == ids::FILE_EXPORT_ONENOTE_SECTION.as_str()
+            || (id == ids::FILE_SAVE_AS.as_str()
+                && map.get("format").and_then(Value::as_str) == Some("onenote-section"))
+        {
+            let name = format!(
+                "{}.one",
+                self.session
+                    .pdf_file_stem(notecraft_engine::session::PdfScope::Section)
+            );
+            self.picker
+                .save_onenote_section(&tr("picker-title-export-onenote-section"), &name)
+        } else if id == ids::FILE_EXPORT_ONENOTE_PACKAGE.as_str()
+            || (id == ids::FILE_SAVE_AS.as_str()
+                && map.get("format").and_then(Value::as_str) == Some("onenote-package"))
+        {
+            let name = format!("{}.onepkg", self.session.notebook_file_stem());
+            self.picker
+                .save_onenote_package(&tr("picker-title-export-onenote-package"), &name)
+        } else if id == ids::FILE_EXPORT_ONENOTE_NOTEBOOK.as_str()
+            || id == ids::FILE_SAVE_AS.as_str()
+        {
+            self.picker
+                .pick_folder(&tr("picker-title-save-copy-folder"))
         } else if id == ids::INSERT_FILE_PRINTOUT.as_str() {
             self.picker.pick_pdf(&tr("picker-title-file-printout"))
         } else if id == ids::INSERT_PICTURE.as_str() {
@@ -1210,6 +1312,10 @@ impl AppShell {
         let tokens = self.tokens(ui.ctx());
         // First, so Esc closes the dialog before any shortcut sees it.
         self.whats_new.show(ui.ctx(), &tokens, &self.about.version);
+        let mut onenote_clicks = Vec::new();
+        self.onenote_dialogs
+            .show(ui.ctx(), &tokens, &mut onenote_clicks);
+        self.dispatch_all(onenote_clicks);
         let tag_clicks = self
             .customize_tags
             .show(ui.ctx(), &tokens, self.session.tags());
@@ -1267,6 +1373,12 @@ impl AppShell {
             quick_access: self.session.quick_access().commands(),
             quick_access_below: self.session.quick_access().below(),
             can_convert: self.session.can_convert_to_markdown(),
+            storage_onenote: self.session.current_notebook().and_then(|nb| {
+                self.session
+                    .notebook_root(&nb.id)
+                    .map(|_| self.session.is_onenote_notebook(&nb.id))
+            }),
+            drawing_blocked: self.session.current_is_onenote(),
             tags: &gallery_tags,
             shape: (self.session.ink().tool() == notecraft_engine::DrawTool::Shape)
                 .then(|| self.session.ink().shape_kind().id()),

@@ -17,6 +17,7 @@ use std::io::Write;
 use std::process::ExitCode;
 
 mod check;
+mod convert;
 mod export;
 mod import;
 mod index;
@@ -60,9 +61,18 @@ COMMANDS:
   notecraft-cli render <page> --format pdf|html|png [--out <file>] [--paper <p>] [--orientation <o>]
                                             one page to a file (html prints to stdout without
                                             --out; pdf and png need --out; png is page one)
-  notecraft-cli export [<folder>] --format zip|html|pdf [--section <path>] [--out <path>]
+  notecraft-cli export [<folder>] --format zip|html|pdf|onenote-section|onenote-package|
+                    onenote-notebook [--section <path>] [--out <path>]
                                             the notebook as a zip, or html/pdf per section
-                                            (a folder of files, or one file with --section)
+                                            (a folder of files, or one file with --section), or
+                                            as OneNote files (a section .one, a package .onepkg,
+                                            or a folder); lists what OneNote cannot hold
+  notecraft-cli export-onenote [<folder>] [--format onenote-package] [--out <path>]
+                                            the same as export, OneNote package by default
+  notecraft-cli convert [<folder>] --to markdown|onenote [--yes] [--no-backup]
+                                            switch a notebook between the Markdown folder and
+                                            OneNote format; without --yes it prints what would be
+                                            left out and exits 3
   notecraft-cli import-onenote <file> --out <folder>
                                             convert a OneNote file (.one, .onetoc2, .onepkg) to a
                                             new notebook folder, with an Import report page
@@ -88,7 +98,8 @@ COMMANDS:
 
 EXIT CODES:
   0 success, 1 error, 2 bad arguments, 3 unknown command, 4 command is Coming Soon,
-  5 the page file changed on disk (nothing was written), 6 input too large
+  5 the page file changed on disk (nothing was written), 6 input too large; convert also
+  exits 3 when it needs --yes
 ";
 
 /// The subcommands, in `USAGE` order.
@@ -100,6 +111,8 @@ const SUBCOMMANDS: &[&str] = &[
     "index",
     "render",
     "export",
+    "export-onenote",
+    "convert",
     "import-onenote",
     "print",
     "commands",
@@ -269,6 +282,8 @@ fn main() -> ExitCode {
         "index" => index::index(&globals, rest),
         "render" => render::render(&globals, rest),
         "export" => export::export(&globals, rest),
+        "export-onenote" => export::export_onenote(&globals, rest),
+        "convert" => convert::convert(&globals, rest),
         "import-onenote" => import::import_onenote(&globals, rest),
         "print" => print::print(&globals, rest),
         "commands" => commands(&globals, rest),

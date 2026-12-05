@@ -1053,7 +1053,9 @@ fn commands_that_are_not_undoable_leave_the_history_alone() {
             && !id.starts_with("file.")
             && !id.starts_with("edit.")
             // Needs a notebook folder on disk; cmd::url_tests covers it.
-            && id != "page.copy_link";
+            && id != "page.copy_link"
+            // Needs a page waiting in a OneNote-format notebook; cmd::onenote_format tests cover it.
+            && id != "notebook.onenote_confirm_save";
         if !runnable {
             continue;
         }

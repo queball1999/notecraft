@@ -13,6 +13,7 @@ i18n-test-name = Open { $name } now
 ribbon-file-info = Info
 ribbon-file-new = New
 ribbon-file-open = Open
+ribbon-file-save-as = Save As
 ribbon-file-print = Print
 ribbon-file-export = Export
 ribbon-file-close = Close
@@ -396,6 +397,24 @@ cmd-file-export-pdf-label = Export to PDF
 cmd-file-export-pdf-desc = Save the page or section shown as a PDF file.
 cmd-file-export-zip-label = Export Notebook as Zip
 cmd-file-export-zip-desc = Save the notebook folder as a zip file, without its search index.
+cmd-file-export-onenote-section-label = Export Section as OneNote Section
+cmd-file-export-onenote-section-desc = Save the section shown as a OneNote section file (.one), with a report of what OneNote's format could not express.
+cmd-file-export-onenote-package-label = Export Notebook as OneNote Package
+cmd-file-export-onenote-package-desc = Save the notebook as a OneNote package (.onepkg), with a report of what OneNote's format could not express.
+cmd-file-export-onenote-notebook-label = Export Notebook as OneNote Folder
+cmd-file-export-onenote-notebook-desc = Save the notebook as a folder of OneNote files (.onetoc2 and .one) that OneNote can open.
+cmd-file-save-as-label = Save As
+cmd-file-save-as-desc = Save a copy of the notebook or section as a Markdown folder or in OneNote format. The notebook shown stays as it is.
+cmd-file-sync-onenote-label = Save to OneNote Format Now
+cmd-file-sync-onenote-desc = Write the unsaved pages of a notebook stored in OneNote format to its files without waiting for the timer.
+cmd-notebook-convert-label = Convert Notebook Format
+cmd-notebook-convert-desc = Switch the notebook between the Markdown folder and OneNote format, with a backup and a conversion report.
+cmd-notebook-format-label = Notebook Format
+cmd-notebook-format-desc = Report how the notebook shown is stored: Markdown folder or OneNote format.
+cmd-notebook-onenote-confirm-save-label = Save in OneNote Format Anyway
+cmd-notebook-onenote-confirm-save-desc = Save a page in OneNote format although the format cannot keep everything on it.
+cmd-notebook-onenote-cancel-save-label = Keep Editing
+cmd-notebook-onenote-cancel-save-desc = Do not save a page in OneNote format yet.
 cmd-file-import-onenote-label = Import OneNote File
 cmd-file-import-onenote-desc = Convert a OneNote file (.one, .onetoc2, or .onepkg) into a new notebook, with a report page of anything left out.
 cmd-file-info-label = Info
@@ -969,6 +988,20 @@ backstage-new-notebook-hint = Choose a folder for the new notebook.
 backstage-choose-folder = Choose a Folder
 backstage-page-format = Page format
 backstage-convert-markdown = Convert to Markdown
+backstage-storage-title = Storage format
+backstage-storage-markdown = This notebook is a folder of Markdown pages.
+backstage-storage-onenote = This notebook is stored in OneNote format. Its pages are saved in its OneNote section files (.one).
+backstage-storage-to-onenote = Convert to OneNote Format
+backstage-storage-to-markdown = Convert to Markdown Folder
+backstage-save-as-intro = Save a copy of the notebook. The notebook you are working in stays as it is.
+backstage-save-as-markdown = Markdown Notebook Folder
+backstage-save-as-markdown-hint = A new folder of Markdown pages that NoteCraft can open.
+backstage-save-as-onenote-section = OneNote Section (.one)
+backstage-save-as-onenote-section-hint = The section shown now as one OneNote section file.
+backstage-save-as-onenote-package = OneNote Package (.onepkg)
+backstage-save-as-onenote-package-hint = The whole notebook as one package that OneNote opens.
+backstage-save-as-onenote-folder = OneNote Notebook Folder
+backstage-save-as-onenote-folder-hint = A new folder with a table of contents and one file per section.
 session-convert-warning = Converting this page to markdown removes its ink and the positions of its notes, pictures, and files. The text is kept. This cannot be undone.
 export-pdf-intro = Save as a PDF file. Text stays selectable and links keep working.
 export-pdf-page = Export Page
@@ -982,6 +1015,13 @@ export-html-section = Export Section as HTML
 export-html-section-hint = Every page of the section shown now, with a list of the pages at the top. The file is limited to 64 MB; pictures past that are left out and the page says so.
 export-zip-intro = Save the whole notebook folder as a zip file, as it is on disk. The search index is left out; it is rebuilt when the notebook is opened.
 export-zip-button = Export Notebook as Zip
+export-onenote-intro = Save as OneNote files that OneNote opens. A report lists what OneNote cannot hold.
+export-onenote-section = Export Section as OneNote Section
+export-onenote-section-hint = The section shown now as one OneNote section file (.one).
+export-onenote-package = Export Notebook as OneNote Package
+export-onenote-package-hint = The whole notebook as one package (.onepkg).
+export-onenote-folder = Export Notebook as OneNote Folder
+export-onenote-folder-hint = A new folder with a table of contents (.onetoc2) and one .one file per section.
 
 ## Navigation panes, history, search, templates, tags summary, customize tags
 nav-new-section = New Section
@@ -1257,6 +1297,12 @@ bar-convert-to-utf8 = Convert to UTF-8
 bar-discard = Discard
 bar-keep-my-version = Keep my version
 bar-use-outside-version = Use outside version
+bar-onenote-loss = { $count ->
+    [one] Saving this page in OneNote format would lose one kind of content. Save anyway?
+   *[other] Saving this page in OneNote format would lose { $count } kinds of content. Save anyway?
+}
+bar-onenote-save-anyway = Save anyway
+bar-keep-editing = Keep editing
 
 ## Status bar, toasts, find, replay, start page, dialogs
 status-zoom-in = Zoom In
@@ -1268,6 +1314,9 @@ status-cannot-save = Cannot save: { $reason }
 status-not-saved-conflict = Not saved: changed outside NoteCraft
 status-unsaved-changes = Unsaved changes
 status-saved = Saved
+status-onenote-format = OneNote format
+status-onenote-not-written = OneNote format ({ $count } not written)
+status-onenote-format-tip = This notebook is stored in OneNote format. Pages are saved in its .one files.
 status-zoom = Zoom { $percent }%
 toast-coming-soon = Coming Soon: { $label }
 toast-unknown-command = Unknown command: { $id }
@@ -1372,6 +1421,11 @@ toast-export-zip-done = Saved the notebook ({ $files } files) as a zip: { $path 
     [0] { "" }
    *[other] . { $skipped } item(s) could not be added.
 }
+toast-export-onenote-done = Saved { $pages } pages in { $sections } sections as OneNote files: { $path }{ $findings ->
+    [0] { "" }
+   *[other] . OneNote cannot hold { $findings } item(s); the report is open.
+}
+toast-onenote-converted = Converted the notebook to { $format } format.
 toast-open-path-invalid = Cannot open { $path }: the path is not valid text.
 toast-open-path-missing = Cannot open { $path }: it does not exist.
 toast-file-not-opened = The file could not be opened.
@@ -1399,6 +1453,9 @@ picker-title-import-onenote = Choose a Folder for the Converted Notebook
 picker-title-export-pdf = Export to PDF
 picker-title-export-html = Export to HTML
 picker-title-export-zip = Export Notebook as Zip
+picker-title-export-onenote-section = Export Section as OneNote Section
+picker-title-export-onenote-package = Export Notebook as OneNote Package
+picker-title-save-copy-folder = Choose a New Folder for the Copy
 picker-title-file-printout = Insert File Printout
 picker-title-insert-picture = Insert Picture
 picker-title-attach-file = Attach File
@@ -1554,3 +1611,13 @@ range-empty = Type the pages to print, for example 1-3, 5.
 export-no-notebook = There is no notebook open.
 export-no-page = There is no page to export.
 export-no-pages-in-section = This section has no pages to export.
+
+## OneNote export and format switch (PR 3.20)
+onenote-report-title = Export Report
+onenote-report-intro = OneNote cannot hold everything on these pages. They were written as close as the format allows:
+onenote-report-none = Nothing was left out.
+onenote-convert-title = Convert Notebook
+onenote-convert-to-onenote = Convert this notebook ({ $pages } pages in { $sections } sections) to OneNote format? A backup is made first, and the Markdown files are kept in the notebook's .notecraft folder. OneNote cannot hold these items:
+onenote-convert-to-markdown = Convert this notebook ({ $pages } pages in { $sections } sections) to a Markdown folder? A backup is made first, and the OneNote files are kept in the notebook's .notecraft folder.
+onenote-convert-button = Convert
+ribbon-draw-blocked-tip = Drawing is not available in a notebook stored in OneNote format yet. Switch the notebook to a Markdown folder in File > Info to draw.

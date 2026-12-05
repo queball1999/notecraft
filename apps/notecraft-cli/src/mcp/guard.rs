@@ -21,6 +21,8 @@ pub const DESTRUCTIVE: &[&str] = &[
     "page.convert_to_markdown",
     "page.convert_encoding",
     "page.repair_canvas",
+    "notebook.onenote_confirm_save",
+    "file.sync_onenote",
 ];
 
 /// Commands an agent never runs, even with `--allow-destructive`: they open other files or
@@ -30,6 +32,8 @@ pub const BLOCKED: &[&str] = &[
     "file.open_notebook",
     "file.new_notebook",
     "file.import_onenote",
+    "file.save_as",
+    "notebook.convert",
     "file.close_notebook",
     "file.print",
     "file.print_preview",

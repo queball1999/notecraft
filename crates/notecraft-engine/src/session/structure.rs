@@ -58,7 +58,10 @@ const NEW_PAGE_TITLE: &str = "Untitled Page";
 impl Session {
     /// The folder a notebook was read from, if it came from disk.
     pub fn notebook_root(&self, notebook: &str) -> Option<&Path> {
-        self.notebook_roots.get(notebook).map(PathBuf::as_path)
+        match self.onenote.get(notebook) {
+            Some(book) => Some(book.root.as_path()),
+            None => self.notebook_roots.get(notebook).map(PathBuf::as_path),
+        }
     }
 
     /// Seconds since the Unix epoch by the session clock; the system clock when the session
@@ -211,6 +214,7 @@ impl Session {
             return Err("the notebook is not open".to_owned());
         };
         self.notebooks.remove(at);
+        self.onenote.remove(id);
         if self.selection.notebook.as_deref() == Some(id) {
             let next = self.notebooks.get(at).or_else(|| self.notebooks.first());
             let section = next.and_then(Notebook::first_section);
@@ -235,6 +239,15 @@ impl Session {
         }
         if self.is_loose_notebook(id) {
             return self.relist_loose(id, root, index);
+        }
+        if notecraft_storage::read_storage_kind(root) == notecraft_storage::StorageKind::OneNote {
+            let loaded = crate::onenote_store::open(root, &Default::default())
+                .map_err(|err| err.to_string())?;
+            if loaded.notebook.id != id {
+                return Err("the folder holds a different notebook now".to_owned());
+            }
+            self.adopt_onenote(loaded);
+            return Ok(());
         }
         let opened = open_folder(root).map_err(|err| err.to_string())?;
         if opened.notebook.id != id {
@@ -445,6 +458,9 @@ impl Plan {
         };
         if session.loose.contains_key(notebook) {
             return fail(tr("edit-a-single-page-opened-on-its"));
+        }
+        if session.onenote.contains_key(notebook) {
+            return fail(super::onenote::NOT_YET);
         }
         let Some(root) = session.notebook_roots.get(notebook) else {
             return fail(tr("edit-this-is-a-sample-notebook-open"));
@@ -1304,7 +1320,7 @@ impl Session {
         let Some(index) = self.notebooks.iter().position(|nb| nb.id == notebook) else {
             return fail(tr("edit-that-notebook-is-not-open"));
         };
-        let Some(root) = self.notebook_roots.get(notebook).cloned() else {
+        let Some(root) = self.notebook_root(notebook).map(Path::to_path_buf) else {
             // A sample notebook has no folder to come back from.
             self.notebooks.remove(index);
             self.mark_changed();

@@ -1,6 +1,6 @@
 # OneNote write: design for saving and exporting in OneNote's own format (PR 3.18 to 3.20)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-05. Change: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-05. Change: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
 
 This doc is the design review step of PR 3.18 to 3.20 (build_plan/05-phase-3-polish-parity.md). It answers decision 15 ("NoteCraft writes `.one` sections and `.onepkg` packages (File > Export, Save As), and a notebook can be stored in OneNote format. Markdown stays the default; the user can switch a notebook's format at any time. The maintainer confirms each writer output opens in OneNote."). PR 3.19 built the writer and the reverse mapping (section 9); the engine side (PR 3.20) is not built. Read docs/onenote-import.md sections 0, 9, 9b, 10, and 11 first: this doc uses their names (the reader `notecraft-onenote`, the mapping crate `notecraft-onenote-import`, "observed", the import report) without repeating them.
 
@@ -187,106 +187,134 @@ Recommendation: C, with these rules.
 
 What preservation does not promise: byte identity of regenerated pages, GUID stability of objects inside a regenerated page (only the page and section GUIDs are kept), and identical OneNote revision history.
 
-## 3. Storage format switch: a notebook stored in OneNote format
+## 3. Storage format switch: a notebook stored in OneNote format (option a2)
+
+Maintainer decision (2026-12-04, section 7.2a, item 1): a notebook stored in OneNote format is edited directly in its `.one` files. There is no working copy of the pages in the settings folder. This section replaces the earlier design (option (a): a working copy plus a sync layer), which is kept only as the table row it was in section 3.2.
 
 ### 3.1 The problem
 
-The engine opens a notebook folder of markdown pages through `notecraft-storage`: `Session::save_page` writes a page file with an atomic write after a hash conflict check; auto-save, the recovery journal (keyed by page path), the folder watcher, the page reader thread, the SQLite index, page ids, history, trash, attachments, and link fixing all assume that a page is a file the engine can read and write by path (docs/architecture.md 3.1 to 3.6). A `.one` section is one file for many pages in a log-structured binary format. The choice is where to put that difference.
+The engine opens a notebook folder of markdown pages through `notecraft-storage`. `Session::save_page` writes one page file with an atomic write after a hash check; auto-save, the recovery journal, the folder watcher, the page reader thread, the SQLite index, page ids, history, trash, attachments, and link fixing all assume that a page is a file the engine can read and write by path (docs/architecture.md 3.1 to 3.6). A `.one` section is one file for many pages in a log-structured binary format. The question is where the engine keeps that difference.
 
-### 3.2 Options
+### 3.2 Options and the decision
 
-| | Description | Pros | Cons |
-|---|---|---|---|
-| (a) Working copy and a sync layer (recommended) | The notebook is stored as OneNote files (the truth). The engine opens a working copy: a complete NoteCraft notebook folder in a rebuildable cache folder. Every successful page save in the working copy schedules a write of that page's section to `.one` through craft-atomic. `.one` files that change outside (OneNote) are watched and re-imported into the working copy | Editing, undo, recovery, search, tags, links, attachments, history and trash work unchanged and are already tested; the new code is one module and one watcher; crash safety of the `.one` file is atomic replace; format switching is import and export with the working copy as the pivot | Two copies on disk; a sync layer to keep right; first open of a big notebook imports it |
-| (a2) Virtual folder: no working copy on disk | Same, but the working copy exists only in memory and every storage call goes through a `NotebookBackend` trait with a markdown and a OneNote implementation | No cache folder; one truth | Touches every storage and session path (reader, writer, watcher, index scan, journal, history, trash, attachments): the largest refactor in the project for the least visible gain; the SQLite index and the page reader thread want files |
-| (b) Sidecar export | The notebook stays a markdown folder; OneNote files are generated beside it on save | Smallest change | It is not "stored in OneNote format": the truth stays markdown, an outside edit in OneNote needs a reverse import with no base to merge against, and two truths diverge silently |
-| (c) Convert and forget | Switching is a one-way conversion (import or export) with no live link | Cheapest | The maintainer asked for a notebook that stays in OneNote's format while it is used |
+| | Description | Verdict |
+|---|---|---|
+| (a) Working copy and sync layer | The engine edits a rebuildable markdown copy in the settings folder; a sync layer writes `.one` files after saves | Overruled by the maintainer: two copies on disk and a layer that can diverge |
+| (a2) Edit the `.one` files directly | The `.one` files are the only copy. The engine reads each section into memory through the reader and the import mapping, edits pages in memory like any page, and writes the section back through the writer on every save | Decided. The markdown path is left as it is; OneNote format is a second implementation of a narrow set of storage operations |
+| (b) Sidecar export, (c) convert and forget | Rejected in the first design (section 3.2 of the first review) | Unchanged |
 
-Recommendation: (a). The working copy is the same NoteCraft notebook the session already knows how to open, so the risk sits in one new module with a small surface: `OneNoteStore` with `open`, `section_saved(section)`, `outside_changed(file)`, `convert_to(format)`. Option (a2) stays a post-parity idea only if the cache proves a problem.
+What (a2) costs: every place that reads or writes a page by path must ask "which store?". The count is bounded (section 3.3 lists them); the markdown store keeps its code unchanged, and the new store is one module with a small surface.
 
-### 3.3 How option (a) works
+### 3.3 The storage seam
 
-Layout of a notebook stored in OneNote format:
+A notebook has a `storage` kind, `markdown` (default) or `onenote`, read from `.notecraft/notebook.toml` of its root (`storage = "onenote"`, and `format = 2` so an older NoteCraft opens it read-only with the existing "newer format" message, markdown.md 11). The session asks the kind at these points only:
+
+| Storage operation | Markdown store (unchanged) | OneNote store (new, `onenote_store` in the engine) |
+|---|---|---|
+| Open and list | `scan_notebook`, index sidebar | Read `Open Notebook.onetoc2` and each `.one` (bounded, lenient reader), map through the import mapping to sections, groups, pages (markdown text, level, title, color); ids in the table below |
+| Read a page | Page reader thread, `read_page_file` | The text is already in memory from the open (the whole notebook is read at open, with the reader's limits; a notebook over the limits opens section by section on first use) |
+| Save a page | `write_page_text` with a hash check | Build the section's tree, write bytes, atomic replace (section 3.4) |
+| Outside change | Folder watcher on `.md`/`.notecraft`, hash check | Folder watcher on `.one`/`.onetoc2`, hash check of the section file (section 3.5) |
+| Journal | Unsaved text keyed by page path | Keyed by `<section file>#<page guid>`; restoring applies the text to the page and marks it dirty |
+| Structure (new, rename, move, delete page and section) | Folder operations plan (`structure.rs`) | Edits of the in-memory section list, then a write of the changed `.one` files and the `.onetoc2` (section 3.6) |
+| Attachments | Files in `attachments/` beside the pages | Pictures and files live in the `.one` file data store; a media cache (not pages) extracts them for display (section 3.7) |
+| Search index | `<root>/.notecraft/index.sqlite` | Built in the settings folder (`<settings>/index/<notebook id>.sqlite`), a rebuildable cache that holds no page the file lacks, never inside the OneNote folder |
+| History and trash | `.notecraft/history`, `.notecraft/trash` | A page version is a copy of the previous section bytes in `.notecraft/history/sections/` (newest 5 per section); a deleted page is removed from the file (OneNote's own recycle bin is not used) |
+
+Page ids in a OneNote store: `<notebook id>/<section path>/<page guid>.md`, where the GUID is the page's OneNote object space GUID. It is stable across reloads and across edits made in OneNote, so recents, links, and the journal keep working. The `.md` suffix only keeps the id shape the rest of the engine expects; no such file exists.
+
+Layout on disk of a notebook in OneNote format:
 
 ```text
-My Notebook/                       <- the notebook root the user sees (maybe in OneDrive or a share)
+My Notebook/                       <- the notebook root (maybe in OneDrive or a share)
 |-- Open Notebook.onetoc2          <- written by NoteCraft (observed name)
 |-- Work.one                       <- one file per section
 |-- Projects/                      <- section group
 |   |-- Open Notebook.onetoc2
 |   `-- Alpha.one
 `-- .notecraft/
-    `-- notebook.toml              <- format = 2, id, name, storage = "onenote"; nothing else
-<settings folder>/onenote-work/<notebook id>/   <- the working copy: a normal NoteCraft notebook
-|-- .notecraft/ (index.sqlite, history, trash, notebook.toml, sync.toml)
-|-- Work/ (pages as .md and .notecraft, attachments/)
-`-- Projects/Alpha/ ...
+    |-- notebook.toml              <- format = 2, id, name, storage = "onenote"
+    |-- convert.journal            <- only while a format switch runs
+    `-- history/sections/          <- copies of sections replaced or deleted
 ```
 
-- The working copy is in the settings folder, not the notebook root, for three reasons: the notebook root is often synced by OneDrive and a SQLite index and many small files must not be; OneNote must see only OneNote files; and the cache can be deleted at any time and is rebuilt by importing the `.one` files. The one thing the cache holds that the files do not is unsaved edits, which already live in the recovery journal.
-- `sync.toml` in the working copy records, per section, the hash and size of the `.one` last read or written, the per page content hash, and the page and section GUIDs. It is the base for outside change detection and for the "untouched page" rule of section 2.2.
-- Open: `file.open_notebook` on a root whose `.notecraft/notebook.toml` says `storage = "onenote"` opens the working copy through the normal path, after an import of every section whose `.one` hash differs from `sync.toml` (or all of them when there is no working copy). The notebook is registered under its real root (recent list, Info, notebook properties) and the working copy folder is an internal detail the session maps. The session needs one new notion: a notebook has a `root` (what the user sees) and a `content_root` (where its pages live). Today they are the same folder; nothing changes for markdown notebooks.
-- Save: unchanged until the page is written to the working copy; then `SessionIo` hands the section to the sync layer. The sync layer debounces per section (default 3 seconds after the last page write, at most 30 seconds, the same shape as the auto-save timer: `SAVE_AFTER_IDLE`, `SAVE_MAX_WAIT`), flushes on quit, on closing the notebook, and on File > Info "Sync now" (`file.sync_onenote`). A failed write keeps the section dirty, retries on the max-wait cadence, and raises the same toast and status bar line as a failed page save ("Cannot save to OneNote format: <reason>").
-- Atomic write: the new section bytes are built in memory (bounded), written to a temp file next to the target, flushed, and renamed over the old file through craft-atomic. A crash leaves the old section intact. The transaction log inside the file is a second layer for OneNote's own append-style edits; for our whole-file rewrite the atomic rename is the safety.
-- Outside change detection: a `FolderWatcher` on the root (recursive, `.one` and `.onetoc2` only, 300 ms debounce, polling on the kqueue systems, exactly as docs/architecture.md 3.3). A change whose hash equals the last written hash is our own echo. Otherwise it is an outside edit by OneNote (or a file sync service):
-  - the section has no unsynced work in the working copy: re-import the section into the working copy through the mapping crate (new pages appear, changed pages reload, deleted pages go to the working copy trash), keep page ids by OneNote page GUID, and tell the user in the status bar ("Work.one was changed in OneNote and reloaded");
-  - the section has unsynced work: raise a section level question bar, "Work.one changed outside NoteCraft", with Keep my version (the next sync replaces the file, after copying the outside file to `.notecraft/history/sections/` of the root) and Use outside version (re-import; the unsynced page text stays in the recovery journal). It stacks after the existing bars in the order recovery, conflict, not UTF-8, canvas unreadable, then this one. Nothing is overwritten silently; a section file NoteCraft did not write is always copied aside first (bounded: the 5 newest copies per section).
-- OneNote holding the files: OneNote desktop keeps open sections and its own cache. A write that fails with a sharing violation is the "Cannot save" case with the hint "close the notebook in OneNote or switch to Markdown". NoteCraft does not try to coax OneNote.
+### 3.4 Saving a page: what a save does
 
-### 3.4 What a sync of one section does
+1. The session marks the page dirty; the existing auto-save timer fires (1.5 s after the last edit, at most 30 s while typing, on focus loss, page change, quit). `save_page` sees the OneNote store and calls `OneNoteStore::save_section`.
+2. Conflict check first (section 3.5). If the section file on disk is not the one last read or written, nothing is written.
+3. Build the section tree: pages in order and level; a page whose text hash equals the hash at load or last write is carried unchanged (`PageSource::Copy`, the page keeps its object space, revisions, version pages, and author objects); a touched page is regenerated from its text through the export mapping (`PageSource::Regenerate`), which keeps its page GUID and re-attaches the foreign top level objects (section 2.2). Ink strokes are not written, so a regenerated page that has ink is a loss (below).
+4. Write the bytes in memory (bounded), run `write::strict::check` (always in debug builds and tests; in release builds it checks that the reader reads the page count back), write to a temp file next to the target and replace it through craft-atomic. A crash leaves the old section intact.
+5. Record the new file hash, size, and modified time; clear the dirty flag; the watcher echo of this write is ignored through the same `own_writes` list as markdown saves.
+6. A failed write (sharing violation because OneNote has the file open, no space, a read-only share) keeps the page dirty and raises the existing save failure toast and status line: "Cannot save to OneNote format: <reason>. Close the notebook in OneNote or switch to Markdown."
 
-1. Check the `.one` on disk against `sync.toml` (the conflict check above). If it is the base, continue.
-2. Read the page list of the section from the working copy (order and levels from `.section.toml`).
-3. For every page: if its content hash equals the recorded one and the base `.one` has its object space, copy the object space from the base (section 2.2). Otherwise regenerate from the page file through the model and the writer of section 1.8, carrying the page GUID and the foreign top level objects from the base.
-4. Write the section object space and a new file; run the strict self-check on the bytes (debug builds and tests always; release builds check the header, lengths, and that the reader reads the page count back); atomic replace; record the new hashes.
-5. Update the `.onetoc2` when the section list, names, order, or colors changed (rename, move, new section, delete): `section.*` structure commands in the working copy already produce a plan of folder operations; the sync layer turns it into `.one` and `.onetoc2` renames, creations, and deletions (a deleted section's `.one` moves to the notebook's `.notecraft/history/sections/`, never deleted outright).
+Hybrid preservation with confirmation (decision 6): before a page is regenerated for the first time, the store computes what the regeneration would not keep (foreign objects that cannot be re-attached, ink strokes, unknown properties, OneNote version pages that cannot be carried, Markdown constructs with no OneNote form). If there is any, the page is not saved yet and a question bar appears on the page: "Saving this page in OneNote format will not keep: <list>. Save anyway, Switch to Markdown, or Keep editing." Save anyway is remembered for the page for the session; the bar sits after the existing bars in the stacking order (recovery, conflict, not UTF-8, canvas unreadable, then this one). A page that loses nothing never asks.
 
-Sync never runs while a page of the section is in conflict or read-only (docs/architecture.md 3.3, 3.6): those pages keep their last synced version and the status bar says "Not written to OneNote format: <page>".
+### 3.5 Outside edits: OneNote (or a file sync service) changes a `.one` file
 
-### 3.5 Switching format at any time
+The watcher (the existing `FolderWatcher`, 300 ms debounce, polling on the kqueue systems) reports `.one` and `.onetoc2` files. A change is our own echo when the file hash equals the hash of the last write. Otherwise the store re-reads the section and compares each page text with the page in memory:
 
-The setting is per notebook: `storage = "markdown"` (default) or `"onenote"` in `.notecraft/notebook.toml` of the root. A notebook in OneNote format also bumps `format` to 2, so an older NoteCraft opens it read-only with the existing "newer format" message (markdown.md 11) instead of showing an empty notebook. Where it is changed: the Notebook Properties dialog (section 4.3), the `notebook.convert` command, and `notecraft-cli convert`.
+- a page that is clean in the session is reloaded in place and the status bar says "Work.one was changed in OneNote and reloaded";
+- a page that has unsaved edits raises the existing conflict bar for that page ("This page changed outside NoteCraft": Keep my version, Use the other version) with the outside page text as the other version. Keep my version means the next save replaces the section file, after the outside file is copied to `.notecraft/history/sections/` (a section file NoteCraft did not write is always copied aside first); Use the other version takes the outside text and drops the unsaved edit (it stays in the recovery journal);
+- pages added or deleted outside appear or go (deleted ones that have unsaved text stay as the "page gone" case the markdown store already has);
+- a section file that cannot be read any more (OneNote is rewriting it) is retried on the next event; a section that stays unreadable is shown read-only with a notice.
+
+The conflict check also runs right before every write (the file hash on disk against the recorded hash), so a change that the watcher missed (a sync service finishing late, a polling gap) is still caught and never overwritten silently. Existing bar order is unchanged because the conflict bar is the existing one.
+
+### 3.6 Structure changes
+
+New page, subpage, rename, move, reorder, delete, and the same for sections and groups are commands that edit the store's in-memory section list. After each, the store writes the files that changed: the section file for page changes, a new `.one` and an updated `.onetoc2` for a new, renamed, moved, or reordered section, a deleted section's file moves to `.notecraft/history/sections/`. A page move between sections writes both files; the write order (target first, then source) means a crash can only duplicate a page, never lose it. Section and group names are file names (sanitized and made unique as the writer already does, with a line in the report when changed).
+
+### 3.7 Attachments, page links, and the search index
+
+- Attachments: a picture or file is stored once in the `.one` file data store. For display, the store extracts each attachment of an opened section to a media cache folder (`<settings>/onenote-media/<notebook id>/<section path>/attachments/<name>`, content named, deleted when the notebook closes, rebuilt on open). The page text links to it as `attachments/<name>`, exactly as an imported markdown notebook does, so the picture and file code is not changed. The cache is never the truth: saving a section embeds the bytes the page links to, read back from the cache, and a new attachment is first written to the cache and then embedded by the next save.
+- Page links `[[Page]]` resolve against page titles of the notebook (the link index is built from the in-memory pages). Written to the file they are plain text until a page link structure is written (docs/onenote-import.md 13.4 shows the `onenote:` form; the writer writes web links now, page links later).
+- Search: the index is built from the in-memory pages in the settings folder (not inside the OneNote folder, which may be synced); it is rebuilt when a section is read.
+
+### 3.8 Switching format at any time
+
+The setting is per notebook: `storage = "markdown"` (default) or `"onenote"`. Where it is changed: the Notebook Properties dialog (section 4.3), the `notebook.convert` command, and `notecraft-cli convert`. Both directions keep the notebook `id` (recents, links, and search scopes hold).
 
 Markdown to OneNote (`notebook.convert { to: "onenote" }`):
 
-1. Preflight, with no change on disk: write every section to memory with the writer, run the self-check, and build the conversion report. If any page cannot be written at all, stop and say which.
-2. Show the report in a question dialog (what is approximated, what is not written; section 4.3) with Convert and Cancel. The CLI prints it and needs `--yes`.
-3. Backup: the notebook folder is zipped with the existing notebook zip export (`file.export_zip` path) to `<parent>/<name> (markdown backup <date>).zip`, or, when the parent is not writable, into `.notecraft/history/convert/`. The conversion refuses to continue when the backup cannot be written.
-4. The markdown section folders move into the working copy location (rename when on the same volume, else copy and verify and then delete); `.notecraft/notebook.toml` gets `storage = "onenote"` and `format = 2` through craft-atomic; `.one` and `.onetoc2` files are written; the working copy starts its `sync.toml` from those files. The step order makes every crash point recoverable: before step 4 nothing changed, and after it either the markdown folders or the working copy and the `.one` files exist; a `convert.journal` file in `.notecraft/` records the stage so the next open can finish or roll back (and says so).
-5. A "Conversion report" page is added at the top of the notebook in the working copy only (the report is not written to the `.one`).
+1. Preflight with no change on disk: write every section to memory with the export mapping and the writer, run the strict check, and build the conversion report (what is approximated, what is not written, which pages lose ink). If any section cannot be written, stop and say which.
+2. Show the report in a question dialog with Convert and Cancel. The CLI prints it and needs `--yes`.
+3. Backup: the notebook folder is zipped with the notebook zip export to `<parent>/<name> (markdown backup <date>).zip`; when the parent is not writable, to `.notecraft/history/convert/`. The conversion refuses to continue when the backup cannot be written and verified (the zip is read back and its file count checked).
+4. Write the `.one` and `.onetoc2` files at the root (new files beside the markdown section folders), check them with the strict check and the reader, then in this order: write `convert.journal` (stage "files written"), set `storage = "onenote"` and `format = 2` in `notebook.toml` through craft-atomic, remove the markdown section folders and the index, delete the journal. Every crash point is recoverable: before the `notebook.toml` write the notebook is still Markdown (the next open sees the journal, removes the new files, and says so); after it the notebook is OneNote format and the next open finishes removing the markdown folders.
+5. The notebook is reopened in the new storage; the conversion report is shown as a page-less report dialog and saved as `Conversion report.txt` in `.notecraft/history/convert/` (a report page inside the notebook would be written into the `.one`, which the maintainer did not ask for).
 
 OneNote to Markdown (`notebook.convert { to: "markdown" }`):
 
-1. The working copy is brought up to date (re-import of changed sections); unsynced edits are saved first.
-2. Backup: the `.one` and `.onetoc2` files are copied to `.notecraft/history/convert/onenote-<date>/`.
-3. The working copy content moves to the root as the markdown folder; `.one` files are removed from the root (they are in the backup); `notebook.toml` gets `storage = "markdown"` and `format = 1`.
-4. The report lists what a markdown notebook cannot carry that the `.one` files had: OneNote version pages, anything unknown that the import never mapped (a count per kind, from the sync layer's last import), and the observed structures NoteCraft shows as text. Switching back and forth is lossless for NoteCraft content in E (section 2.1) and lossy only for the listed items.
+1. Unsaved edits are saved first; the open store reads every section once more.
+2. Backup: the `.one` and `.onetoc2` files are copied to `.notecraft/history/convert/onenote-<date>/` (and the folder is also zipped next to the notebook when the parent is writable).
+3. The in-memory pages are written as the markdown notebook the import writes (the same `import_to_folder` writer functions), attachments from the media cache; `notebook.toml` is switched last (`storage = "markdown"`, `format = 1`), then the `.one` and `.onetoc2` files are removed (they are in the backup). The same journal rule applies.
+4. The report lists what a markdown notebook cannot carry that the `.one` files had: OneNote version pages, unknown objects the import never mapped, ink in OneNote's own form (imported as strokes where the reader decodes it), and the observed structures NoteCraft shows as text.
 
-Both directions keep the notebook `id` (so recent items, `notecraft://` links, and search scopes hold). Page ids (`notecraft.id`) are kept in the working copy and so survive Markdown to OneNote to Markdown; a notebook that was OneNote format from the start (opened from a OneNote folder) gets fresh ids at conversion, and link rename tracking restarts (reported).
+Switching back and forth is lossless for NoteCraft content in E (section 2.1) and lossy only for the listed items. Page ids (`notecraft.id`) of a notebook that was Markdown are kept in the pages' frontmatter at conversion to OneNote only as far as the export mapping carries them (it does not), so link rename tracking restarts after conversion (reported).
 
-### 3.6 What is off or different in OneNote format, and how the UI says it
+### 3.9 What is off or different in OneNote format, and how the UI says it
 
 | Feature | In OneNote format | How the UI says it |
 |---|---|---|
-| Editing markdown text of a page in another editor | Not available: pages are not files in the folder | The Notebook Properties dialog and File > Info say "Stored in OneNote format"; the working copy path is not shown as the notebook folder |
-| Page frontmatter, unknown keys, HTML and other markdown constructs with no OneNote form | Kept in the working copy while it exists; not in the `.one` (shown as plain text or dropped, per section 1.8); lost if the cache is rebuilt | The conversion preflight and a "Not written" count on the status bar item "OneNote format" |
-| Page links `[[Page]]` | Written as OneNote links when the observed link structure lands (PR 3.18); until then as text | Status bar item tooltip lists the kinds written as text |
-| Ink, shapes, printouts, page color, rule lines | Written only when observed (PR 3.18); otherwise kept in the working copy and not in the file; ink drawn in NoteCraft in a OneNote format notebook shows a one time bar "Ink is not saved in OneNote format yet" and is kept in the cache only. Recommendation: block drawing ink and shapes in a OneNote format notebook until they are written (the pen buttons stay enabled but the first stroke raises that bar and offers Switch to Markdown or Continue) | Bar and status item |
-| Search | Unchanged (the index is in the working copy). Search finds text of pages, tags, titles | none |
-| Attachments | Pictures and files are embedded in the `.one` (file data store); the working copy has the files too | none |
-| Page versions | NoteCraft's history is in the working copy; OneNote's own version pages are carried untouched in the file and shown by PR 3.5's version view when the reader maps them (post parity until then) | History tab note: "Versions made in OneNote are kept in the file" |
-| Trash | The notebook Recycle Bin is NoteCraft's; a deleted page is removed from the `.one` on the next sync (OneNote's own recycle bin is not used) | none |
-| Templates, Customize Tags, Quick Access Toolbar | App level, unchanged. Custom tags are written into the file as shared tag definitions and re-read on import | none |
-| Notebook Properties, Print, Export | Same commands; Export zip includes the OneNote files and not the working copy | none |
-| Password protected sections | Not supported (decision 11) | Sections that are protected are listed as skipped at open |
+| Drawing (the Draw tab: pens, highlighters, shapes, eraser, lasso as drawing tools, ink to shape and text) | **Blocked** until ink is written (maintainer decision 5; the writer does not write ink until PR 3.18's structures are written). The tools are disabled | Each disabled Draw tool has the tooltip "Drawing is not available in a notebook stored in OneNote format yet. Switch the notebook to Markdown in Notebook Properties." The command `draw.*` returns the same text as its error |
+| Editing page text in another editor | Not possible: pages are not files | Notebook Properties and File > Info say "Stored in OneNote format" |
+| Page frontmatter, unknown keys, HTML and other markdown constructs with no OneNote form | Not kept in the `.one` (written as text or dropped, section 1.8) | The confirmation of section 3.4 before the first overwrite of a page that would lose content; status bar item tooltip |
+| Page links | Written as text until a link structure is written | Status bar item tooltip |
+| Search | Works (index in the settings folder) | none |
+| Attachments | Embedded in the `.one` | none |
+| Page versions | NoteCraft's page history keeps section copies; OneNote's own version pages are carried in the file | History note: "Versions made in OneNote are kept in the file" |
+| Trash | A deleted page is removed from the file; the section copy in history is the way back | none |
+| Notebook Properties, Print, Export | Same commands; Export zip packs the OneNote files | none |
+| Password protected sections | Not supported (decision 11) | Listed as skipped at open |
 
-### 3.7 Where the format marker lives, and the acceptance question
+The status bar shows an item "OneNote format" for such a notebook (hidden for Markdown) with the state Saved, Saving, or "Cannot save: <reason>", and a tooltip listing what is off.
 
-Marker: `<root>/.notecraft/notebook.toml` with `storage = "onenote"` and `format = 2` (as every NoteCraft notebook has it; markdown.md 2.1). Fallback if the maintainer's hand check shows OneNote refuses or complains about a `.notecraft` folder in a notebook folder: the marker moves to the settings folder, keyed by the guid of the root `.onetoc2`, and a folder with a `.onetoc2` and no marker opens as a "OneNote folder" with a prompt to import it (the PR 3.17 flow) or to stay in OneNote format.
+### 3.10 Where the format marker lives, and the acceptance question
 
-### 3.8 Recommendation
+Marker: `<root>/.notecraft/notebook.toml` (as every NoteCraft notebook has it; markdown.md 2.1). Fallback if the maintainer's hand check shows OneNote refuses or complains about a `.notecraft` folder inside a notebook folder: the marker moves to the settings folder, keyed by the guid of the root `.onetoc2`, and a folder with a `.onetoc2` and no marker opens as a "OneNote folder" with a prompt to import it (the PR 3.17 flow) or to open it in OneNote format.
 
-Adopt (a): the OneNote files are the truth of a notebook in OneNote format; the working copy is a rebuildable cache that keeps every editor path as it is; a sync layer of about 1,200 lines writes sections after saves and watches outside edits; a per notebook `storage` setting and a `notebook.convert` command switch both ways with a backup and a report. Do not build the virtual folder backend (a2) in Phase 3.
+### 3.11 Recommendation and the cost of (a2)
+
+Adopt (a2) as decided. The risk is in the number of call sites that the markdown store owns (section 3.3 lists them) and in structure commands, which must be written twice. The first release of the OneNote store therefore covers the whole open, edit, save, outside change, journal, and conversion path for pages, and covers page and section structure commands in the order of section 3.6; whatever is not covered when PR 3.20 lands is listed in section 10 and in docs/gaps.md, and the command reports "not available in OneNote format yet" instead of acting on a path that does not exist.
 
 ## 4. UI and commands
 
@@ -300,8 +328,8 @@ Adopt (a): the OneNote files are the truth of a notebook in OneNote format; the 
 | `file.save_as` | `path`, `format` (`markdown` or `onenote-section` or `onenote-package` or `onenote-notebook`) | Save a copy (the current notebook and open page stay as they are); the app asks with the format list of the file dialog |
 | `notebook.convert` | `to` (`markdown` or `onenote`), `yes?`, `backup?` | The format switch of section 3.5 |
 | `notebook.format` | none | Read only: returns the storage format, sections written, sections dirty, last sync times (for the Info page and tests) |
-| `file.sync_onenote` | `section?` | Write dirty sections now (a OneNote format notebook) |
-| `notebook.sync.keep_mine`, `notebook.sync.use_outside` | `section` | Answers of the section conflict bar |
+| `file.sync_onenote` | `section?` | Write the dirty pages of a OneNote format notebook now (a flush: the same as the auto-save, without waiting) |
+| `notebook.onenote_confirm_save`, `notebook.onenote_cancel_save` | `page?` | Answers of the hybrid preservation bar (section 3.4); the outside change conflict uses the existing `page.resolve_conflict` commands |
 
 All are registered in `ids.rs` and `builtin.rs` like the existing ones, with argument checks, and are reachable from the control channel and tests. Command specs mark them `Ready` only as each PR lands them (before that, the registry's Coming Soon mechanism covers the ribbon entries).
 
@@ -319,11 +347,11 @@ All are registered in `ids.rs` and `builtin.rs` like the existing ones, with arg
 
 - `notecraft-cli export <notebook> --format onenote-section|onenote-package|onenote-notebook [--section <path>] [--out <path>]` (extends PR 3.14's `export`, which already takes `--format zip|html|pdf`; no new subcommand name needed for the three). `export-onenote` is kept as an alias that sets the format, for the documented symmetry with `import-onenote`.
 - `notecraft-cli convert <notebook> --to markdown|onenote [--yes] [--no-backup]` runs `notebook.convert`; without `--yes` it prints the preflight report and exits 3 (a distinct code: "needs confirmation"), changing nothing.
-- `info` shows the storage format; `check` (page links) works on the working copy.
+- `info` shows the storage format; `check` (page links) works on both storage formats.
 
 ### 4.5 MCP guard
 
-`apps/notecraft-cli/src/mcp/guard.rs`: `file.export_*` already counts as "writes a path" (`writes_path` matches `file.export`): the new export ids are covered and the path is resolved and must be inside the notebook (and an existing target counts as destructive). Add `notebook.convert` and `file.save_as` to BLOCKED (they change what the notebook is or write outside it; an agent never runs them even with `--allow-destructive`), and `notebook.sync.use_outside` and `notebook.sync.keep_mine` and `file.sync_onenote` to DESTRUCTIVE (they overwrite a user file or drop unsaved edits). Read only `notebook.format` is allowed.
+`apps/notecraft-cli/src/mcp/guard.rs`: `file.export_*` already counts as "writes a path" (`writes_path` matches `file.export`): the new export ids are covered and the path is resolved and must be inside the notebook (and an existing target counts as destructive). Add `notebook.convert` and `file.save_as` to BLOCKED (they change what the notebook is or write outside it; an agent never runs them even with `--allow-destructive`), and `notebook.onenote_confirm_save` and `file.sync_onenote` to DESTRUCTIVE (they overwrite a user file). Read only `notebook.format` is allowed.
 
 ## 5. Layering, crates, wasm
 
@@ -332,7 +360,7 @@ All are registered in `ids.rs` and `builtin.rs` like the existing ones, with arg
 | Revision store writer, property set writer, file node list and transaction log writer, CRCs, file data store writer, Cabinet writer, strict self-check mode of the reader | `notecraft-onenote` (new `write` module tree beside the reader) | L2 | Yes. No file I/O, bytes in and out, no dependency (CRC32 and the MSZIP deflate writer are our own code, like the reader's inflate) |
 | Reverse mapping: model and canvas content to a OneNote tree for the writer (`WriteTree`) | New crate `notecraft-onenote-export` | L4 | Yes |
 | Preservation (the carry API over the reader's `Store`) | `notecraft-onenote` | L2 | Yes |
-| Sync layer (`OneNoteStore`: working copy, `sync.toml`, section dirty tracking, outside change handling, conversion journal), commands, bars | `crates/notecraft-engine/src/onenote_store.rs` and `cmd/onenote.rs` | L5 | The disk side is native only (like the index); the in-memory parts build for wasm32 |
+| The OneNote store (`OneNoteStore`: sections read into memory, page to section save, outside change handling, media cache, conversion journal), commands, bars | `crates/notecraft-engine/src/onenote_store/` and `cmd/onenote.rs` | L5 | The disk side is native only (like the index); the in-memory parts build for wasm32 |
 | Export page, Save As page, properties dialog, section bar | `notecraft-ui-egui` | L6 | n/a |
 | CLI subcommands, MCP guard | `apps/notecraft-cli` | L7 | n/a |
 
@@ -392,7 +420,7 @@ A writer PR is not done until items 1, 2, and 4 pass for the structures it adds.
 | Data loss on write | A user's notebook is damaged | Whole file atomic rewrite, never in place; a copy of any file NoteCraft did not write before replacing it; backup before conversion; strict self-check before the rename |
 | Writing while OneNote has the notebook open | OneNote errors or the user's OneNote edits are lost | Sharing violation handling; conflict bar; documented advice in the dialog; `Keep my version` only after an explicit click |
 | Observed structures need real files the maintainer must make | Schedule: PR 3.18 blocks the ink, shape, and link rows of the writer | PR 3.18's sample list is precise and small; the writer ships with "not written" lines for what is missing and the rows are marked P |
-| The sync layer duplicates state | Divergence between working copy and files | One direction of truth (the files), hashes recorded, rebuild on any doubt, a "Rebuild from OneNote files" button in the Notebook Properties dialog |
+| The OneNote store is a second implementation of the storage seam | Behavior differs between formats; structure commands must be written twice | One direction of truth (the files), the seam table of section 3.3 as the checklist, tests that run the same page edit scenario on both stores, and an explicit "not available in OneNote format yet" for what is not covered |
 | Scope growth into a general OneNote editor | Phase 3 grows | The writer writes what NoteCraft has; nothing OneNote has that NoteCraft lacks is added (parity-only rule) |
 
 ### 7.2 Open questions for the maintainer, each with a recommended answer
@@ -428,8 +456,8 @@ A writer PR is not done until items 1, 2, and 4 pass for the structures it adds.
 |---|---|---|
 | 3.18 observed structures (reader and import side) | 60-110 | Samples S1 to S19, decoders for ink, shapes, printouts, page color and rule lines, link targets, merged cells, crop and rotation, table of contents and color ids, style ids, equation storage; mapping them into the import (strokes, shapes, page style, links); LZX reader (decision 17); tests from private samples and spec made structure builders; docs |
 | 3.19 OneNote writer | 160-280 | Revision store writer (header, transaction log, node lists, global id tables, property sets, file data store, CRCs), Cabinet writer, strict reader mode, reverse mapping crate, preservation API, property and golden tests, fuzz, `onenote-dump`, two acceptance iterations with the maintainer |
-| 3.20 export, Save As, and notebook format switch | 100-170 | Export commands and pages, Save As, Notebook Properties dialog, the sync layer and working copy, outside change bars, conversion with backup and journal, CLI `export` formats and `convert`, MCP guard, tests, docs, one acceptance iteration |
-| Total | 320-560 | Phase 3 total 984-1,686 hours (was 664-1,126) |
+| 3.20 export, Save As, and notebook format switch | 190-320 (was 100-170 with a working copy) | Export commands and pages, Save As, Notebook Properties dialog, the OneNote store (open, edit, save through the writer, outside change, journal, media cache, structure commands), the drawing block, hybrid preservation bar, conversion with backup and journal, CLI `export` formats and `convert`, MCP guard, tests, docs, one acceptance iteration. Option (a2) adds about 90-150 hours: the seam table of section 3.3 is the work list |
+| Total | 410-710 | Phase 3 total 1,074-1,836 hours (984-1,686 with a working copy; 664-1,126 before decision 15) |
 
 Order: 3.18 can start as soon as the maintainer has made the first samples (S15, S1, S10); 3.19 starts with the file shape (S15) and lands in steps (empty section, text, lists, tables, media, tags, `.onetoc2`, Cabinet), each step with a hand check; 3.20 follows 3.19 and lands before PR 3.13 (decision 15: before the beta).
 
@@ -514,10 +542,56 @@ If OneNote shows a prompt (repair, corrupt, newer version), copy its exact words
 - LZX is not written (question 4: not needed if OneNote opens MSZIP or stored packages).
 - Everything of PR 3.20: commands, Export and Save As pages, the format switch, the sync layer.
 
+## 10. As built (PR 3.20)
+
+### 10.1 What exists
+
+- Export: `file.export_onenote_section { path, section?, report? }`, `file.export_onenote_package { path, compress?, report? }`, `file.export_onenote_notebook { path, report? }` (engine `onenote_export.rs` and `cmd/onenote_export.rs`). The result has `path`, `scope`, `sections`, `pages`, `bytes`, `findings`, `report` (lines), and `report_path`. The pages are read from disk, so the app saves what is open first. A notebook already in OneNote format is refused (Save As copies it).
+- Save As: `file.save_as { path, format?, section?, report? }` with `markdown`, `onenote-section`, `onenote-package`, `onenote-notebook`. From a notebook in OneNote format the section and the folder are file copies and Markdown goes through the import mapping; a package is not built from OneNote files.
+- The store: `storage_kind.rs` (`notecraft-storage`), `onenote_store.rs` and `session/onenote.rs` (`notecraft-engine`). Opening reads the table of contents and the sections through the import mapping, so the pages are markdown text in the session; the media is cached in `.notecraft/media` (section 3.7 said the settings folder; the notebook folder keeps it with the notebook and `notebook_roots` points there). A save rewrites the section file: pages the session changed are regenerated, the others are copied, and foreign objects (ink) are re-attached. The write checks the file hash first, goes through craft-atomic, and a copy of the replaced file goes to `.notecraft/history/sections` (five copies).
+- Outside edits: `io.rs` watches the folder; a `.one` change that differs from the hash the session last read or wrote reloads a clean page or raises the existing conflict bar (Keep my version or Use outside version). The bar order is unchanged; the new loss question comes after the existing bars.
+- Loss question: when a page would lose content (an export report item for that page, or an unknown object), the save stops with `NeedsConfirm` and the bar offers `notebook.onenote_confirm_save` (Save anyway) or `notebook.onenote_cancel_save` (Keep editing). Ink alone does not trigger it: it is kept.
+- Drawing: the registry refuses the pen, highlighter, eraser, lasso, ink, shape, and ruler commands while the notebook shown is stored in OneNote format; the Draw tab is disabled with a tooltip that says why.
+- Conversion: `notebook.convert { to, yes?, backup? }`. Without `yes` it returns the preflight (`needs_confirmation`, counts, report lines). With `yes`: save everything, write the backup zip next to the notebook (stop if it fails), write the new files to `.notecraft/convert-staging`, move the old files into `.notecraft/history/convert/<kind>-<time>/`, move the new files in, write the storage kind last, reopen the notebook. A failure before the kind is written puts the old files back.
+- `notebook.format` reports the storage kind; `file.sync_onenote` saves every unsaved page at once.
+- UI: File > Export (three items), File > Save As (a page with the format list), File > Info (Storage format row, Convert with the question dialog), the export report dialog, the status bar item, the loss bar, and the Draw tab block. CLI: `export --format onenote-*`, `export-onenote`, `convert`, `info`; MCP guard: `notebook.convert` and `file.save_as` blocked, `notebook.onenote_confirm_save` and `file.sync_onenote` destructive.
+- Writer follow-up: text link targets are written as HYPERLINK field codes; ink is reported as not written on export (and kept by re-attach inside a notebook stored in OneNote format); the exporter skips NoteCraft's container layout comments.
+
+### 10.2 Differences from the design
+
+- No `convert.journal`: the staging folder and the move aside keep the old files, and a failed switch puts them back, but a crash in the middle has no automatic repair.
+- The Notebook Properties dialog (`file.notebook_properties`) is still Coming Soon; the Storage format row is on File > Info.
+- The export report is a dialog opened from the toast, plus the `report` file argument; there is no "Conversion report" page.
+- The backup zip goes next to the notebook only (no fallback folder).
+
+### 10.3 Tests
+
+Engine: `tests/onenote_format.rs` (export commands, convert both ways with the backup, edit and re-read in OneNote format, outside edit conflict, drawing block, Save As, crash recovery of a OneNote page), `io/onenote_tests.rs` (the watcher reloads a clean page and flags an unsaved one), storage and exporter unit tests. CLI: `tests/onenote_export.rs`. UI (egui_kittest): `onenote_export_tests.rs` (Export page, Save As, Info switch with Cancel and Convert, status item, Draw tab disabled, the loss bar).
+
+### 10.4 Not done
+
+- Add, rename, move, and delete of sections and pages, search and the index, page versions, the trash, and templates inside a notebook stored in OneNote format: refused with "not available in a notebook stored in OneNote format yet".
+- The watcher uses the file hash only; a program that rewrites the file with the same bytes is not noticed (nor needs to be).
+- The maintainer's check in OneNote (section 9.5) now also covers a notebook edited in NoteCraft and opened in OneNote.
+
+### 10.5 Hand check for the maintainer
+
+1. File > Export > Export Section as OneNote Section, open the file in OneNote.
+2. File > Export > Export Notebook as OneNote Package and open it.
+3. File > Save As > Markdown Notebook Folder, open the copy.
+4. File > Info > Storage format > Convert to OneNote Format: read the report, Convert; check the backup zip beside the notebook and the status bar item.
+5. Edit a page, wait for Saved, open the `.one` in OneNote and see the edit; edit in OneNote and see the page reload (or the conflict bar when you have unsaved text).
+6. Type an HTML block into a page: the bar asks before saving.
+7. Draw tab: tools disabled with a tooltip.
+8. Convert back to Markdown and check `.notecraft/history/convert/`.
+9. `notecraft-cli convert <folder> --to onenote` (exit 3), then with `--yes`.
+
 ## Revision history
 
 | Date | Phase | Change |
 |---|---|---|
 | 2026-12-04 | 3 | Created: the design for saving and exporting in OneNote's own format (decision 15): writer, reverse mapping, round trip and preservation, the storage format switch with a working copy and sync layer, UI and commands, layering, tests, risks, open questions, and estimates (PR 3.18 to 3.20). |
 | 2026-12-04 | 3 | Section 7.2a (new): maintainer decisions on open questions 1, 3, 5, 6; the rest take the recommended answers. |
+| 2026-12-05 | 3 | PR 3.20 step 1: section 3 rewritten for option (a2) (maintainer decision 1): the storage seam table, saving through the writer, outside edits through the existing conflict bar, structure changes, media cache, hybrid preservation bar, the drawing block, and the conversion with a journal; sections 4.1, 4.5, 5, 7.1, and 7.3 adjusted; PR 3.20 estimate 190-320 hours. |
 | 2026-12-05 | 3 | Section 9 (new): PR 3.19 as built, the differences from the design, the spec corrections found in the step 1 re-read (two CRC variants, the sentinel and override CRC, node and header layouts, observed table of contents ids), preservation as built, and the hand check list of the nine output files. Section 8 stays empty until OneNote opens them. |
+| 2026-12-05 | 3 | Section 10 (new): PR 3.20 as built (feat/onenote-export): commands, the OneNote store, outside edits, the loss question, the drawing block, the conversion, the differences from the design, tests, limits, and the hand check. |

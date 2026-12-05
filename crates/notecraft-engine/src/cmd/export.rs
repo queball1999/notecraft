@@ -174,7 +174,7 @@ pub(super) fn export_pdf(
 /// The target path of an export: 1 to 4096 characters with no control characters, a folder
 /// that exists, not a folder itself, and one of `extensions` (the first is added when the name
 /// has none).
-fn target_path(
+pub(super) fn target_path(
     id: CommandId,
     path: &str,
     extensions: &[&str],

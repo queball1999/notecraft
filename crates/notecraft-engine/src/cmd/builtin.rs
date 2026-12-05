@@ -11,8 +11,9 @@ use super::shape;
 use super::touch;
 use super::{
     attach, canvas, draw, edit, equation, export, file, find, format, history, ids, layout, links,
-    nav, onenote, print, spell, stamp, structure, table, tag_summary, tags, templates, text, theme,
-    url, window, ArgKind, ArgSpec, CommandId, CommandSpec, Handler,
+    nav, onenote, onenote_export, onenote_format, print, spell, stamp, structure, table,
+    tag_summary, tags, templates, text, theme, url, window, ArgKind, ArgSpec, CommandId,
+    CommandSpec, Handler,
 };
 
 const FIND_ARGS: &[ArgSpec] = &[ArgSpec::optional(
@@ -250,6 +251,85 @@ const IMPORT_ONENOTE_ARGS: &[ArgSpec] = &[
         "Open the new notebook afterwards (true by default).",
     ),
 ];
+const EXPORT_ONENOTE_REPORT_ARG: ArgSpec = ArgSpec::optional(
+    "report",
+    ArgKind::String,
+    "A text file to write the export report to (what OneNote's format could not express).",
+);
+const EXPORT_ONENOTE_SECTION_ARGS: &[ArgSpec] = &[
+    ArgSpec::optional(
+        "path",
+        ArgKind::String,
+        "The .one file to write; the app asks with a save dialog when omitted. A name with no extension gets .one.",
+    ),
+    ArgSpec::optional(
+        "section",
+        ArgKind::String,
+        "The section folder path or id (the section shown by default).",
+    ),
+    EXPORT_ONENOTE_REPORT_ARG,
+];
+const EXPORT_ONENOTE_PACKAGE_ARGS: &[ArgSpec] = &[
+    ArgSpec::optional(
+        "path",
+        ArgKind::String,
+        "The .onepkg file to write; the app asks with a save dialog when omitted. A name with no extension gets .onepkg.",
+    ),
+    ArgSpec::optional(
+        "compress",
+        ArgKind::Bool,
+        "Compress the package (true by default).",
+    ),
+    EXPORT_ONENOTE_REPORT_ARG,
+];
+const EXPORT_ONENOTE_NOTEBOOK_ARGS: &[ArgSpec] = &[
+    ArgSpec::optional(
+        "path",
+        ArgKind::String,
+        "A new or empty folder for the OneNote files; the app asks when omitted.",
+    ),
+    EXPORT_ONENOTE_REPORT_ARG,
+];
+const SAVE_AS_ARGS: &[ArgSpec] = &[
+    ArgSpec::optional(
+        "path",
+        ArgKind::String,
+        "Where to save the copy; the app asks when omitted. A folder for markdown or onenote-notebook, a file for the others.",
+    ),
+    ArgSpec::optional(
+        "format",
+        ArgKind::String,
+        "markdown (a notebook folder), onenote-section, onenote-package, or onenote-notebook (a folder of OneNote files).",
+    ),
+    ArgSpec::optional(
+        "section",
+        ArgKind::String,
+        "For onenote-section: the section folder path or id (the section shown by default).",
+    ),
+    EXPORT_ONENOTE_REPORT_ARG,
+];
+const NOTEBOOK_CONVERT_ARGS: &[ArgSpec] = &[
+    ArgSpec::required(
+        "to",
+        ArgKind::String,
+        "markdown or onenote: the storage format to switch the notebook to.",
+    ),
+    ArgSpec::optional(
+        "yes",
+        ArgKind::Bool,
+        "Convert now. Without it the command only returns the conversion report (a preflight) and changes nothing.",
+    ),
+    ArgSpec::optional(
+        "backup",
+        ArgKind::Bool,
+        "Make a backup first (true by default; the conversion stops when the backup cannot be written).",
+    ),
+];
+const PAGE_ARG_ONLY: &[ArgSpec] = &[ArgSpec::optional(
+    "page",
+    ArgKind::String,
+    "The page id (the page shown by default).",
+)];
 const RECENT_REMOVE_ARGS: &[ArgSpec] = &[
     ArgSpec::required(
         "path",
@@ -1221,6 +1301,67 @@ pub(super) static SPECS: &[CommandSpec] = &[
         "Convert a OneNote file (.one, .onetoc2, or .onepkg) into a new notebook, with a report page of anything left out.",
     )
     .args(IMPORT_ONENOTE_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::FILE_EXPORT_ONENOTE_SECTION,
+        "Export Section as OneNote Section",
+        "Save the section shown as a OneNote section file (.one), with a report of what OneNote's format could not express.",
+    )
+    .args(EXPORT_ONENOTE_SECTION_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::FILE_EXPORT_ONENOTE_PACKAGE,
+        "Export Notebook as OneNote Package",
+        "Save the notebook as a OneNote package (.onepkg), with a report of what OneNote's format could not express.",
+    )
+    .args(EXPORT_ONENOTE_PACKAGE_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::FILE_EXPORT_ONENOTE_NOTEBOOK,
+        "Export Notebook as OneNote Folder",
+        "Save the notebook as a folder of OneNote files (.onetoc2 and .one) that OneNote can open.",
+    )
+    .args(EXPORT_ONENOTE_NOTEBOOK_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::FILE_SAVE_AS,
+        "Save As",
+        "Save a copy of the notebook or section as a Markdown folder or in OneNote format. The notebook shown stays as it is.",
+    )
+    .args(SAVE_AS_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::FILE_SYNC_ONENOTE,
+        "Save to OneNote Format Now",
+        "Write the unsaved pages of a notebook stored in OneNote format to its files without waiting for the timer.",
+    )
+    .ready(),
+    CommandSpec::new(
+        ids::NOTEBOOK_CONVERT,
+        "Convert Notebook Format",
+        "Switch the notebook between the Markdown folder and OneNote format, with a backup and a conversion report.",
+    )
+    .args(NOTEBOOK_CONVERT_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::NOTEBOOK_FORMAT,
+        "Notebook Format",
+        "Report how the notebook shown is stored: Markdown folder or OneNote format.",
+    )
+    .ready(),
+    CommandSpec::new(
+        ids::NOTEBOOK_ONENOTE_CONFIRM_SAVE,
+        "Save in OneNote Format Anyway",
+        "Save a page in OneNote format although the format cannot keep everything on it.",
+    )
+    .args(PAGE_ARG_ONLY)
+    .ready(),
+    CommandSpec::new(
+        ids::NOTEBOOK_ONENOTE_CANCEL_SAVE,
+        "Keep Editing",
+        "Do not save a page in OneNote format yet.",
+    )
+    .args(PAGE_ARG_ONLY)
     .ready(),
     CommandSpec::new(ids::FILE_OPTIONS, "Options", "Open the NoteCraft settings."),
     CommandSpec::new(
@@ -2989,6 +3130,30 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (ids::FILE_EXPORT_HTML, export::export_html),
     (ids::FILE_EXPORT_ZIP, export::export_zip),
     (ids::FILE_IMPORT_ONENOTE, onenote::import_onenote),
+    (
+        ids::FILE_EXPORT_ONENOTE_SECTION,
+        onenote_export::export_onenote_section,
+    ),
+    (
+        ids::FILE_EXPORT_ONENOTE_PACKAGE,
+        onenote_export::export_onenote_package,
+    ),
+    (
+        ids::FILE_EXPORT_ONENOTE_NOTEBOOK,
+        onenote_export::export_onenote_notebook,
+    ),
+    (ids::FILE_SAVE_AS, onenote_format::save_as),
+    (ids::FILE_SYNC_ONENOTE, onenote_format::sync_now),
+    (ids::NOTEBOOK_CONVERT, onenote_format::convert),
+    (ids::NOTEBOOK_FORMAT, onenote_format::format),
+    (
+        ids::NOTEBOOK_ONENOTE_CONFIRM_SAVE,
+        onenote_format::confirm_save,
+    ),
+    (
+        ids::NOTEBOOK_ONENOTE_CANCEL_SAVE,
+        onenote_format::cancel_save,
+    ),
     (ids::FILE_RECENT_CLEAR, file::recent_clear),
     (ids::FILE_RECENT_REMOVE, file::recent_remove),
     (ids::FILE_ABOUT, file::about),

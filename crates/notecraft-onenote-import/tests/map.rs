@@ -22,6 +22,7 @@ fn opts() -> ImportOptions {
         source_name: "Notes.one".into(),
         tags: TagSet::default(),
         fallback_section_name: None,
+        report_page: true,
     }
 }
 

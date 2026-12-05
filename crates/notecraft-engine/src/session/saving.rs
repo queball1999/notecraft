@@ -68,6 +68,9 @@ pub enum SaveOutcome {
     Promoted { new_id: String },
     /// The write failed; the page stays unsaved. Holds a short reason.
     Failed(String),
+    /// Saving in OneNote format would lose something on the page; the person is asked first
+    /// (docs/onenote-write.md 3.4). The page stays unsaved.
+    NeedsConfirm,
 }
 
 /// How the shown notebooks stand, for the status bar.
@@ -309,7 +312,9 @@ impl Session {
     pub fn notebook_folders(&self) -> impl Iterator<Item = &Path> {
         self.notebook_roots
             .iter()
-            .filter(|(id, _)| !self.loose.contains_key(id.as_str()))
+            .filter(|(id, _)| {
+                !self.loose.contains_key(id.as_str()) && !self.onenote.contains_key(id.as_str())
+            })
             .map(|(_, root)| root.as_path())
     }
 
@@ -383,7 +388,7 @@ impl Session {
                 .is_some_and(|notice| notice.read_only)
     }
 
-    fn note_clean(&mut self, page_id: &str) {
+    pub(super) fn note_clean(&mut self, page_id: &str) {
         if let Some(path) = self.page_file_path(page_id) {
             self.saving.journal_clean.push(path);
         }
@@ -400,6 +405,9 @@ impl Session {
     pub fn save_page(&mut self, page_id: &str) -> SaveOutcome {
         if !self.saving.dirty.contains(page_id) {
             return SaveOutcome::NotDirty;
+        }
+        if self.onenote_owner(page_id).is_some() {
+            return self.save_onenote_page(page_id);
         }
         if self.is_read_only(page_id) {
             return SaveOutcome::ReadOnly;
@@ -709,6 +717,7 @@ impl Session {
             return true;
         }
         self.saving.disk_hash.insert(id.clone(), hash_text(&theirs));
+        self.accept_onenote_disk(&id);
         if keep_mine {
             self.saving.dirty.insert(id);
         } else {
@@ -739,7 +748,10 @@ impl Session {
             let Resolved::File(path) = self.resolve_page_file(&page_id) else {
                 continue;
             };
-            let disk = match read_page_file(&path) {
+            let disk = match self
+                .onenote_disk_page(&page_id)
+                .map_or_else(|| read_page_file(&path), Ok)
+            {
                 Ok(disk) => disk,
                 Err(PageReadError::NotFound) => continue,
                 Err(err) => {
