@@ -503,7 +503,7 @@ Notes (landed): Branch `feat/onenote-writer`. Design as built, spec corrections,
 | | |
 |---|---|
 | Branch | `feat/onenote-export` off `phase/3-polish-parity` |
-| Hours | 100-170 |
+| Hours | 190-320 |
 | Depends on | 3.19 |
 | Rows | FM-12, FM-13 |
 
@@ -565,8 +565,8 @@ Not new features. Between v0.0.4 and v0.0.5, work only from docs/gaps.md: beta b
 | 3.17 OneNote import | 120-200 |
 | 3.18 observed OneNote structures | 60-110 |
 | 3.19 OneNote writer | 160-280 |
-| 3.20 OneNote export, Save As, format switch | 100-170 |
-| Total | 984-1,686 |
+| 3.20 OneNote export, Save As, format switch | 190-320 |
+| Total | 1,074-1,836 |
 
 Beta hardening (section above) adds 80-160 hours outside the phase.
 

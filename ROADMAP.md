@@ -40,15 +40,15 @@ Hours are summed bottom-up from every PR in `build_plan/` (each PR carries a gen
 | Attachments and media | 12% | 52-91 | 100-180 | 152-271 | [parity](docs/target-app-parity.md#7-attachments-and-media) |
 | Page links, search, note tags | 50% | 92-154 | 0 | 92-154 | [markdown](docs/markdown.md#5-page-links) |
 | Print and export | 0% | 88-153 | 0 | 88-153 | [printing](docs/printing.md) |
-| File formats (.md, .notecraft, OneNote import and save) | 63% | 684-1,176 | 24-44 | 708-1,220 | [gaps](docs/gaps.md#file-formats) |
+| File formats (.md, .notecraft, OneNote import and save) | 63% | 774-1,326 | 24-44 | 798-1,370 | [gaps](docs/gaps.md#file-formats) |
 | Command registry, undo/redo, command line | n/a | 88-148 | 0 | 88-148 | [architecture](docs/architecture.md) |
 | Localization | 0% | 30-50 | 80-160 | 110-210 | [gaps](docs/gaps.md#localization) |
 | Performance and beta hardening | 0% | 110-210 | 0 | 110-210 | [roadmap](docs/roadmap.md) |
 | Browser build and sync research | 0% | 0 | 100-190 | 100-190 | [Phase 4](build_plan/06-phase-4-advanced.md) |
 | Scaffolding, CI, release | 100% | 87-156 | 8-14 | 95-170 | [Phase -1](build_plan/01-phase-minus-1-scaffolding.md) |
-| Total | 55% | 1,993-3,424 | 508-952 | 2,501-4,376 | |
+| Total | 55% | 2,083-3,574 | 508-952 | 2,591-4,526 | |
 
-Calendar, at about 30 focused hours a week: v0.0.5 (beta hardening done) in 66-114 weeks; full parity, v0.1.0, in 83-146 weeks.
+Calendar, at about 30 focused hours a week: v0.0.5 (beta hardening done) in 69-119 weeks; full parity, v0.1.0, in 86-151 weeks.
 
 **Overall: 55% of the parity checklist done (65 D, 16 P, 36 M of 117 rows), Phase 2 closed 2026-11-05.** Phase 2 (page links, search, note tags) is done: `[[Page]]` links resolve, follow, and create missing pages, a page picker opens on `[[`, links follow renames and moves (and outside renames, by page id), search across notebooks with OneNote's scopes, note tags with the full default gallery, Customize Tags, and Ctrl+1 to Ctrl+9, Find Tags with the Tags Summary page, equations with a live preview, colored highlights, date and time stamps, find on page, and `notecraft-cli search` and `index`. The file safety work (encoding, recovery journal, save feedback, structure edits) landed with it. Four rows (TX-09, LK-03, LK-06, LK-07) stay P until the maintainer's hand check (docs/roadmap.md, hands-on checklist steps 21 to 27); the maintainer chose to close the phase and release v0.0.3 before that check (decision, 2026-11-05). Phase 1 (core engine) is on main since 2026-10-18 (#55), and v0.0.2 was released.
 
@@ -60,7 +60,7 @@ Calendar, at about 30 focused hours a week: v0.0.5 (beta hardening done) in 66-1
 | 0 | UI shell | 284-474 | internal 0.0.1 | done 2026-10-15 (0.0.1 released) |
 | 1 | Core engine | 456-776 | v0.0.2 alpha | merged into main 2026-10-18; v0.0.2 released |
 | 2 | Page links, search, note tags | 134-230 | v0.0.3 | closed 2026-11-05; v0.0.3 next (hand checks open) |
-| 3 | Polish and parity | 984-1,686 | v0.0.4 beta | not started |
+| 3 | Polish and parity | 1,074-1,836 | v0.0.4 beta | not started |
 | Hardening | Beta hardening | 80-160 | v0.0.5 | not started |
 | 4 | Remaining parity | 508-952 | full OneNote parity, v0.1.0 (plan complete) | not started |
 
