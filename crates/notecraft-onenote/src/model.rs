@@ -8,13 +8,14 @@
 use crate::cursor::le_uint;
 use crate::error::{Limits, ReadError, ReadErrorKind, Result, WarnKind, Warnings};
 use crate::guid::{ExGuid, Guid};
+use crate::observed;
 use crate::pid::{jcid, prop, shape_is_checkable};
 use crate::propset::{decode_units, PropSet, PropValue};
 use crate::store::{DeclBody, Store, View, ViewObj, ROLE_ACTIVE};
 use crate::tree::{
-    CharFormat, ElementContent, EmbeddedFile, Image, ImageFormat, ListItem, MediaKind, NoteTag,
-    Outline, OutlineChild, OutlineElement, Page, PageContent, Rgb, RichText, Section, Table,
-    TableCell, TextRun, UnixTime,
+    CharFormat, ElementContent, EmbeddedFile, Image, ImageFormat, InkGroup, InkStroke, ListItem,
+    MediaKind, NoteTag, Outline, OutlineChild, OutlineElement, Page, PageContent, PageRules, Rgb,
+    RichText, RuleSet, Section, Table, TableCell, TextRun, UnixTime,
 };
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -162,7 +163,7 @@ impl<'s> Walk<'s> {
         };
         self.context_offset = vo.decl.offset;
         let j = vo.jcid & jcid::MASK;
-        if !jcid::ALL.contains(&j) {
+        if !jcid::ALL.contains(&j) && !observed::ids::jcid::ALL.contains(&j) {
             self.unknown_object(vo.jcid, vo.decl.offset);
             return None;
         }
@@ -222,7 +223,7 @@ impl<'s> Walk<'s> {
     /// so their presence says nothing about page color, crop, rotation, or merged cells.
     fn check_unknown_props(&mut self, ps: &PropSet, j: u32, offset: u64) {
         for p in &ps.props {
-            if prop::ALL.contains(&p.id) {
+            if prop::ALL.contains(&p.id) || observed::ids::prop::ALL.contains(&p.id) {
                 continue;
             }
             if self.ctr.unknown_props.insert((j, p.id)) {
@@ -697,6 +698,63 @@ impl<'s> Walk<'s> {
         }
     }
 
+    /// Rule lines of a page (observed, docs/onenote-import.md section 13.3).
+    fn page_rules(ps: &PropSet) -> Option<PageRules> {
+        let preset = ps.u8(observed::ids::prop::PAGE_RULE_PRESET)?;
+        let mut sets = Vec::new();
+        for set in ps.array(observed::ids::prop::PAGE_RULE_SETS).iter().take(8) {
+            let color = set
+                .array(observed::ids::prop::RULE_LINES)
+                .first()
+                .and_then(|l| l.u32(observed::ids::prop::RULE_COLOR))
+                .map(|c| {
+                    let [a, r, g, b] = c.to_be_bytes();
+                    [r, g, b, a]
+                });
+            sets.push(RuleSet {
+                angle: set.f32(observed::ids::prop::RULE_ANGLE),
+                spacing: set.f32(observed::ids::prop::RULE_SPACING),
+                color,
+            });
+        }
+        Some(PageRules { preset, sets })
+    }
+
+    /// An ink container and its strokes (observed, section 13.2).
+    fn ink_group(&mut self, ps: &PropSet, depth: usize) -> InkGroup {
+        let mut g = InkGroup {
+            x: ps.f32(prop::OFFSET_FROM_PARENT_HORIZ),
+            y: ps.f32(prop::OFFSET_FROM_PARENT_VERT),
+            ..InkGroup::default()
+        };
+        let Some(list) = ps.oid(observed::ids::prop::INK_GROUP) else {
+            return g;
+        };
+        let Some(lps) = self.load_as(list, depth, observed::ids::jcid::INK_GROUP) else {
+            return g;
+        };
+        for so in lps
+            .oids(observed::ids::prop::INK_STROKES)
+            .into_iter()
+            .take(self.limits.max_array_len)
+        {
+            let Some(sps) = self.load_as(so, depth + 1, observed::ids::jcid::INK_STROKE) else {
+                g.skipped += 1;
+                continue;
+            };
+            let layout = ps_layout(self, &sps, depth + 1);
+            let samples = match (sps.bytes(observed::ids::prop::INK_POINTS), layout) {
+                (Some(b), Some(l)) => observed::ink::decode(b, &l),
+                _ => None,
+            };
+            match samples {
+                Some(points) => g.strokes.push(InkStroke { points }),
+                None => g.skipped += 1,
+            }
+        }
+        g
+    }
+
     /// The page: jcidPageManifestNode, jcidPageNode, the title, and the content
     /// ([MS-ONE] 2.1.10, 2.2.34, 2.2.47, 2.2.19, 2.1.16).
     pub fn page_content(&mut self, root: ExGuid, page: &mut Page) {
@@ -720,6 +778,8 @@ impl<'s> Walk<'s> {
                 page.margins = Some([t, b, l, r]);
             }
             page.landscape = pps.bool(prop::PORTRAIT_PAGE) == Some(false);
+            page.color = Self::color(&pps, observed::ids::prop::PAGE_COLOR);
+            page.rules = Self::page_rules(&pps);
             page.conflict |= pps.bool(prop::IS_CONFLICT_PAGE).unwrap_or(false);
             if page.title.is_empty() {
                 page.title = self
@@ -754,6 +814,10 @@ impl<'s> Walk<'s> {
                     jcid::EMBEDDED_FILE_NODE => {
                         let f = self.embedded_file(&cps, 2);
                         page.content.push(PageContent::File(f));
+                    }
+                    observed::ids::jcid::INK_CONTAINER => {
+                        let g = self.ink_group(&cps, 3);
+                        page.content.push(PageContent::Ink(g));
                     }
                     other => self.unknown_object(other, vo.decl.offset),
                 }
@@ -818,6 +882,13 @@ impl<'s> Walk<'s> {
         }
         series
     }
+}
+
+fn ps_layout(w: &mut Walk<'_>, stroke: &PropSet, depth: usize) -> Option<Vec<u8>> {
+    let a = stroke.oid(observed::ids::prop::INK_ATTRS)?;
+    let aps = w.load_as(a, depth, observed::ids::jcid::INK_ATTRIBUTES)?;
+    aps.bytes(observed::ids::prop::INK_LAYOUT)
+        .map(<[u8]>::to_vec)
 }
 
 /// The first title text found: the title outline's text, as a plain string.

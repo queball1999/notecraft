@@ -4,3 +4,5 @@
 //! - `dump`: the developer dump behind `cargo xtask onenote-dump`.
 
 pub mod dump;
+pub mod ids;
+pub mod ink;
