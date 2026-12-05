@@ -14,6 +14,7 @@
 #![allow(dead_code)]
 
 pub mod lzx;
+pub mod observed;
 pub mod samples;
 
 use notecraft_onenote::guid::{ExGuid, Guid};

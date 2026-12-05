@@ -3456,6 +3456,7 @@ version = "0.0.3"
 name = "notecraft-onenote-import"
 version = "0.0.3"
 dependencies = [
+ "notecraft-core",
  "notecraft-markdown",
  "notecraft-onenote",
  "notecraft-storage",

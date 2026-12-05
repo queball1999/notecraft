@@ -104,6 +104,10 @@ pub struct Page {
     pub height: Option<f32>,
     pub margins: Option<[f32; 4]>,
     pub landscape: bool,
+    /// The page color (observed, docs/onenote-import.md section 13.3); `None` for the default.
+    pub color: Option<Rgb>,
+    /// The rule lines of the page (observed, section 13.3).
+    pub rules: Option<PageRules>,
     /// The title block (2.1.16): its outlines.
     pub title_outlines: Vec<Outline>,
     /// Content directly on the page, in file order.
@@ -118,6 +122,44 @@ pub enum PageContent {
     Outline(Outline),
     Image(Image),
     File(EmbeddedFile),
+    /// Ink strokes on the page (observed, section 13.2).
+    Ink(InkGroup),
+}
+
+/// Rule lines of a page (observed): a preset id and its line sets.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PageRules {
+    /// The preset id of the Rule Lines menu choice.
+    pub preset: u8,
+    pub sets: Vec<RuleSet>,
+}
+
+/// One set of parallel rule lines (observed).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct RuleSet {
+    /// Degrees: 0 for horizontal lines, 90 for vertical lines.
+    pub angle: Option<f32>,
+    pub spacing: Option<f32>,
+    /// ARGB of the first line style of the set.
+    pub color: Option<[u8; 4]>,
+}
+
+/// An ink container (observed): its offset and its strokes.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct InkGroup {
+    /// Offset of the container in half inches (zero in every observed file, where the strokes
+    /// carry page positions).
+    pub x: Option<f32>,
+    pub y: Option<f32>,
+    pub strokes: Vec<InkStroke>,
+    /// Strokes of the container whose points could not be decoded.
+    pub skipped: usize,
+}
+
+/// One ink stroke (observed): points in hundredths of a millimeter.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct InkStroke {
+    pub points: Vec<crate::observed::ink::Sample>,
 }
 
 /// An outline ([MS-ONE] 1.3.2.1, 2.2.20).
@@ -213,6 +255,8 @@ pub struct CharFormat {
     pub hidden: bool,
     /// Hyperlink (2.3.75): the run is a link. The target is not described by the specification.
     pub hyperlink: bool,
+    /// The target of the link (observed, section 13.4), taken from the field code in the text.
+    pub link: Option<String>,
     /// HyperlinkProtected (2.3.77): the run is link display text.
     pub hyperlink_display: bool,
     /// MathFormatting (2.3.80).

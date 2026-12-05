@@ -34,6 +34,7 @@ pub mod lzx;
 pub mod model;
 pub mod nodelist;
 pub mod notebook;
+pub mod observed;
 pub mod pid;
 pub mod propset;
 pub mod read;

@@ -17,6 +17,7 @@ mod assets;
 mod ci;
 mod icons;
 mod layers;
+mod onenote;
 mod parity;
 mod text;
 mod util;
@@ -39,6 +40,9 @@ commands:
   parity [--check]
             regenerate the parity checklist summary (--check: fail if stale) and
             check build plan hour totals against ROADMAP.md
+  onenote-dump <file> [--bytes] [--all-bytes] [--text] [--revisions] [--revision N]
+            print object spaces, JCIDs, property ids, types and sizes of a OneNote
+            file (.one, .onetoc2, .onepkg); no content text unless --text
   version [set X.Y.Z[-pre]]
             print or set the workspace version (also refreshes Cargo.lock)
   ico <out.ico> <in.png>...
@@ -57,6 +61,10 @@ fn main() -> ExitCode {
         Some("parity") => {
             let rest: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
             parity::run(&util::root(), &rest)
+        }
+        Some("onenote-dump") => {
+            let rest: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
+            onenote::dump(&util::root(), &rest)
         }
         Some(cmd @ ("version" | "ico" | "icns")) => {
             let rest: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();

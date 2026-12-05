@@ -897,3 +897,94 @@ fn unknown_properties_alone_make_no_report_lines() {
     assert!(!r.contains("page color, rule lines, or other page settings"));
     assert!(r.contains("Picture crop and rotation, merged table cells"));
 }
+
+fn ink_stroke(points: &[(i32, i32, Option<i32>)]) -> InkStroke {
+    InkStroke {
+        points: points
+            .iter()
+            .map(
+                |(x, y, pressure)| notecraft_onenote::observed::ink::Sample {
+                    x: *x,
+                    y: *y,
+                    pressure: *pressure,
+                },
+            )
+            .collect(),
+    }
+}
+
+// Row "Ink strokes" (observed): hundredths of a millimeter become page units (1/96 inch).
+#[test]
+fn ink_strokes_go_to_the_canvas() {
+    let g = InkGroup {
+        strokes: vec![
+            ink_stroke(&[(0, 0, Some(32767)), (2540, 2540, Some(16384))]),
+            ink_stroke(&[(100, 100, None)]),
+        ],
+        skipped: 1,
+        ..InkGroup::default()
+    };
+    let imp = import(vec![page("P", 1, vec![PageContent::Ink(g)])]);
+    let p = first(&imp);
+    assert_eq!(p.file, "P.notecraft");
+    assert!(p.text.contains("\"ink\""), "{}", p.text);
+    // One inch is 96 page units.
+    assert!(p.text.contains("96"), "{}", p.text);
+    let r = report(&imp);
+    assert!(r.contains("2 ink strokes"), "{r}");
+    assert!(
+        r.contains("1 ink strokes whose points could not be decoded"),
+        "{r}"
+    );
+}
+
+// Row "Page color and rule lines" (observed ids 1, 2, and 7; others are reported).
+#[test]
+fn page_color_and_rules_go_to_the_style_keys() {
+    let mut p = page("P", 1, vec![outline(vec![para("x")])]);
+    p.color = Some(Rgb(0xFE, 0xF8, 0xE6));
+    p.rules = Some(PageRules {
+        preset: 7,
+        sets: vec![RuleSet {
+            angle: Some(0.0),
+            spacing: Some(0.1),
+            color: Some([0xCA, 0xEB, 0xFD, 0xFF]),
+        }],
+    });
+    let imp = import(vec![p]);
+    let t = &first(&imp).text;
+    assert!(t.contains("#FEF8E6"), "{t}");
+    assert!(t.contains("paper: grid"), "{t}");
+    assert!(t.contains("paper_spacing: large"), "{t}");
+    assert!(t.contains("#CAEBFD"), "{t}");
+    let mut q = page("Q", 1, vec![outline(vec![para("x")])]);
+    q.rules = Some(PageRules {
+        preset: 99,
+        sets: Vec::new(),
+    });
+    let imp = import(vec![q]);
+    assert!(!first(&imp).text.contains("paper:"));
+    assert!(report(&imp).contains("rule lines preset 99 is not decoded"));
+}
+
+// Row "Text links" (observed): the target comes from the field code.
+#[test]
+fn link_targets_become_markdown_links() {
+    let f = CharFormat {
+        hyperlink: true,
+        link: Some("https://example.org/a".into()),
+        ..CharFormat::default()
+    };
+    let rt = RichText {
+        text: "shown".into(),
+        runs: vec![run_of("shown", f)],
+        ..RichText::default()
+    };
+    let imp = import(vec![page(
+        "P",
+        1,
+        vec![outline(vec![element(vec![ElementContent::Text(rt)])])],
+    )]);
+    let t = &first(&imp).text;
+    assert!(t.contains("[shown](https://example.org/a)"), "{t}");
+}

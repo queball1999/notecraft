@@ -8,13 +8,14 @@
 use crate::cursor::le_uint;
 use crate::error::{Limits, ReadError, ReadErrorKind, Result, WarnKind, Warnings};
 use crate::guid::{ExGuid, Guid};
+use crate::observed;
 use crate::pid::{jcid, prop, shape_is_checkable};
 use crate::propset::{decode_units, PropSet, PropValue};
 use crate::store::{DeclBody, Store, View, ViewObj, ROLE_ACTIVE};
 use crate::tree::{
-    CharFormat, ElementContent, EmbeddedFile, Image, ImageFormat, ListItem, MediaKind, NoteTag,
-    Outline, OutlineChild, OutlineElement, Page, PageContent, Rgb, RichText, Section, Table,
-    TableCell, TextRun, UnixTime,
+    CharFormat, ElementContent, EmbeddedFile, Image, ImageFormat, InkGroup, InkStroke, ListItem,
+    MediaKind, NoteTag, Outline, OutlineChild, OutlineElement, Page, PageContent, PageRules, Rgb,
+    RichText, RuleSet, Section, Table, TableCell, TextRun, UnixTime,
 };
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -162,7 +163,7 @@ impl<'s> Walk<'s> {
         };
         self.context_offset = vo.decl.offset;
         let j = vo.jcid & jcid::MASK;
-        if !jcid::ALL.contains(&j) {
+        if !jcid::ALL.contains(&j) && !observed::ids::jcid::ALL.contains(&j) {
             self.unknown_object(vo.jcid, vo.decl.offset);
             return None;
         }
@@ -222,7 +223,7 @@ impl<'s> Walk<'s> {
     /// so their presence says nothing about page color, crop, rotation, or merged cells.
     fn check_unknown_props(&mut self, ps: &PropSet, j: u32, offset: u64) {
         for p in &ps.props {
-            if prop::ALL.contains(&p.id) {
+            if prop::ALL.contains(&p.id) || observed::ids::prop::ALL.contains(&p.id) {
                 continue;
             }
             if self.ctr.unknown_props.insert((j, p.id)) {
@@ -276,6 +277,7 @@ impl<'s> Walk<'s> {
             embedded_object: ps.bool(prop::TEXT_RUN_IS_EMBEDDED_OBJECT).unwrap_or(false),
             language: ps.u32(prop::LANGUAGE_ID),
             charset: ps.u8(prop::CHARSET),
+            link: None,
         }
     }
 
@@ -322,6 +324,7 @@ impl<'s> Walk<'s> {
         }
         bounds.push(units.len());
         let mut runs = Vec::new();
+        let mut text_override: Option<String> = None;
         let mut start = 0usize;
         let mut first_charset: Option<u8> = None;
         for (i, end) in bounds.iter().enumerate() {
@@ -336,19 +339,25 @@ impl<'s> Walk<'s> {
             if first_charset.is_none() {
                 first_charset = format.charset;
             }
-            if format.hyperlink {
-                // The target of a text link is not described by [MS-ONE] (decision 9).
-                self.warn_once(
-                    WarnKind::LinkTargetDropped,
-                    self.context_offset,
-                    "a hyperlink in text: the specifications do not say where the target is stored"
-                        .into(),
-                );
-            }
             let slice = units.get(start..*end).unwrap_or(&[]);
             let text = decode_units(slice, self.warn);
             runs.push(TextRun { text, format });
             start = *end;
+        }
+        let linked = observed::links::apply(&mut runs);
+        if linked > 0 {
+            // The field codes are gone from the runs; the paragraph text follows them.
+            text_override = Some(runs.iter().map(|r| r.text.as_str()).collect::<String>());
+        }
+        if runs
+            .iter()
+            .any(|r| r.format.hyperlink && r.format.link.is_none())
+        {
+            self.warn_once(
+                WarnKind::LinkTargetDropped,
+                self.context_offset,
+                "a hyperlink in text with no target in the field code".into(),
+            );
         }
         if ascii {
             if let Some(cs) = first_charset {
@@ -361,7 +370,10 @@ impl<'s> Walk<'s> {
                 }
             }
         }
-        let text = decode_units(&units, self.warn);
+        let text = match text_override {
+            Some(t) => t,
+            None => decode_units(&units, self.warn),
+        };
         // Paragraph style (2.2.80, 2.2.44, 2.2.83).
         let mut style = None;
         let mut style_format = None;
@@ -697,6 +709,63 @@ impl<'s> Walk<'s> {
         }
     }
 
+    /// Rule lines of a page (observed, docs/onenote-import.md section 13.3).
+    fn page_rules(ps: &PropSet) -> Option<PageRules> {
+        let preset = ps.u8(observed::ids::prop::PAGE_RULE_PRESET)?;
+        let mut sets = Vec::new();
+        for set in ps.array(observed::ids::prop::PAGE_RULE_SETS).iter().take(8) {
+            let color = set
+                .array(observed::ids::prop::RULE_LINES)
+                .first()
+                .and_then(|l| l.u32(observed::ids::prop::RULE_COLOR))
+                .map(|c| {
+                    let [a, r, g, b] = c.to_be_bytes();
+                    [r, g, b, a]
+                });
+            sets.push(RuleSet {
+                angle: set.f32(observed::ids::prop::RULE_ANGLE),
+                spacing: set.f32(observed::ids::prop::RULE_SPACING),
+                color,
+            });
+        }
+        Some(PageRules { preset, sets })
+    }
+
+    /// An ink container and its strokes (observed, section 13.2).
+    fn ink_group(&mut self, ps: &PropSet, depth: usize) -> InkGroup {
+        let mut g = InkGroup {
+            x: ps.f32(prop::OFFSET_FROM_PARENT_HORIZ),
+            y: ps.f32(prop::OFFSET_FROM_PARENT_VERT),
+            ..InkGroup::default()
+        };
+        let Some(list) = ps.oid(observed::ids::prop::INK_GROUP) else {
+            return g;
+        };
+        let Some(lps) = self.load_as(list, depth, observed::ids::jcid::INK_GROUP) else {
+            return g;
+        };
+        for so in lps
+            .oids(observed::ids::prop::INK_STROKES)
+            .into_iter()
+            .take(self.limits.max_array_len)
+        {
+            let Some(sps) = self.load_as(so, depth + 1, observed::ids::jcid::INK_STROKE) else {
+                g.skipped += 1;
+                continue;
+            };
+            let layout = ps_layout(self, &sps, depth + 1);
+            let samples = match (sps.bytes(observed::ids::prop::INK_POINTS), layout) {
+                (Some(b), Some(l)) => observed::ink::decode(b, &l),
+                _ => None,
+            };
+            match samples {
+                Some(points) => g.strokes.push(InkStroke { points }),
+                None => g.skipped += 1,
+            }
+        }
+        g
+    }
+
     /// The page: jcidPageManifestNode, jcidPageNode, the title, and the content
     /// ([MS-ONE] 2.1.10, 2.2.34, 2.2.47, 2.2.19, 2.1.16).
     pub fn page_content(&mut self, root: ExGuid, page: &mut Page) {
@@ -720,6 +789,8 @@ impl<'s> Walk<'s> {
                 page.margins = Some([t, b, l, r]);
             }
             page.landscape = pps.bool(prop::PORTRAIT_PAGE) == Some(false);
+            page.color = Self::color(&pps, observed::ids::prop::PAGE_COLOR);
+            page.rules = Self::page_rules(&pps);
             page.conflict |= pps.bool(prop::IS_CONFLICT_PAGE).unwrap_or(false);
             if page.title.is_empty() {
                 page.title = self
@@ -754,6 +825,10 @@ impl<'s> Walk<'s> {
                     jcid::EMBEDDED_FILE_NODE => {
                         let f = self.embedded_file(&cps, 2);
                         page.content.push(PageContent::File(f));
+                    }
+                    observed::ids::jcid::INK_CONTAINER => {
+                        let g = self.ink_group(&cps, 3);
+                        page.content.push(PageContent::Ink(g));
                     }
                     other => self.unknown_object(other, vo.decl.offset),
                 }
@@ -814,10 +889,18 @@ impl<'s> Walk<'s> {
         if let Some(meta) = self.view.roots.get(&2).copied() {
             if let Some(mps) = self.load_as(meta, 0, jcid::SECTION_META_DATA) {
                 section.display_name = self.wz(&mps, prop::SECTION_DISPLAY_NAME);
+                section.color = Self::color(&mps, observed::ids::prop::SECTION_COLOR);
             }
         }
         series
     }
+}
+
+fn ps_layout(w: &mut Walk<'_>, stroke: &PropSet, depth: usize) -> Option<Vec<u8>> {
+    let a = stroke.oid(observed::ids::prop::INK_ATTRS)?;
+    let aps = w.load_as(a, depth, observed::ids::jcid::INK_ATTRIBUTES)?;
+    aps.bytes(observed::ids::prop::INK_LAYOUT)
+        .map(<[u8]>::to_vec)
 }
 
 /// The first title text found: the title outline's text, as a plain string.
