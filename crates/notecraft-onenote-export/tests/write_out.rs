@@ -68,6 +68,7 @@ fn page(title: &str, level: u8, src: &str) -> ExportPage {
         created: Some(1_760_000_000),
         modified: Some(1_760_003_600),
         source: src.into(),
+        ink_strokes: 0,
     }
 }
 

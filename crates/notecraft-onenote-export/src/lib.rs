@@ -71,6 +71,9 @@ pub struct ExportPage {
     pub modified: Option<UnixTime>,
     /// The page text (frontmatter and markdown).
     pub source: String,
+    /// Ink strokes the page has in its canvas block. Ink is not written yet (docs/onenote-write.md
+    /// 1.9), so a page with strokes is reported.
+    pub ink_strokes: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -101,8 +104,8 @@ pub struct ExportNotebook {
 pub enum ReportKind {
     /// A markdown construct with no OneNote form, written as plain text.
     ConstructAsText,
-    /// A link: the text is written, the target is not (the specifications do not say where
-    /// OneNote stores it).
+    /// A link whose target is not an address OneNote opens (a relative path or an anchor): the
+    /// text is written and the target is not.
     LinkTargetNotWritten,
     /// A page link `[[Page]]` written as its text.
     PageLinkAsText,
@@ -118,6 +121,8 @@ pub enum ReportKind {
     ColorNotWritten,
     /// The writer dropped something (see the detail).
     Dropped,
+    /// Ink strokes of a regenerated page: the writer does not write ink yet.
+    InkNotWritten,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -192,7 +197,17 @@ fn kind_text(k: ReportKind) -> &'static str {
         ReportKind::Approximated => "Approximated",
         ReportKind::ColorNotWritten => "Color kept in the table of contents only",
         ReportKind::Dropped => "Not written",
+        ReportKind::InkNotWritten => "Ink not written (pages that were regenerated lose it)",
     }
+}
+
+/// Whether a link target is an address OneNote can open from a field code: a web, mail, or file
+/// address with a scheme. A relative path or a bare anchor means nothing outside the notebook.
+fn is_web_target(t: &str) -> bool {
+    let lower = t.trim().to_ascii_lowercase();
+    ["http://", "https://", "mailto:", "ftp://", "file://"]
+        .iter()
+        .any(|p| lower.starts_with(p))
 }
 
 fn rgb(c: u32) -> Rgb {
@@ -325,7 +340,14 @@ impl Mapper<'_> {
             if let Some(p) = &r.page_link {
                 self.note(ReportKind::PageLinkAsText, p.clone());
             } else if let Some(l) = &r.link {
-                self.note(ReportKind::LinkTargetNotWritten, l.clone());
+                if is_web_target(l) {
+                    // The target goes in the text as a field code (observed, docs/onenote-import.md
+                    // 13.4); the writer adds the code to the first run of the link.
+                    f.hyperlink = true;
+                    f.link = Some(l.clone());
+                } else {
+                    self.note(ReportKind::LinkTargetNotWritten, l.clone());
+                }
             }
             let text = if r.text == "\n" {
                 "\u{000B}".to_owned()
@@ -585,6 +607,13 @@ fn title_outline(title: &str) -> Outline {
 
 fn map_page(p: &ExportPage, section: &str, media: &dyn Media, report: &mut ExportReport) -> Page {
     let doc = parse(&p.source);
+    if p.ink_strokes > 0 {
+        report.push(
+            ReportKind::InkNotWritten,
+            &format!("{section} / {}", p.title),
+            format!("{} strokes", p.ink_strokes),
+        );
+    }
     let mut m = Mapper {
         media,
         report,
@@ -712,6 +741,7 @@ mod tests {
                     created: Some(1_700_000_000),
                     modified: None,
                     source: src.into(),
+                    ink_strokes: 0,
                 }],
             },
             &NoMedia,
@@ -738,7 +768,10 @@ mod tests {
         assert_eq!(page.created, Some(1_700_000_000));
         assert!(!page.content.is_empty());
         let kinds: Vec<ReportKind> = rep.counts().iter().map(|(k, _)| *k).collect();
-        assert!(kinds.contains(&ReportKind::LinkTargetNotWritten));
+        // A web link is written (as a field code), so it is not reported.
+        assert!(!kinds.contains(&ReportKind::LinkTargetNotWritten));
+        let linked = format!("{:?}", page.content);
+        assert!(linked.contains("https://example.org"), "{linked}");
         assert!(kinds.contains(&ReportKind::TableAlignmentNotWritten));
         assert!(kinds.contains(&ReportKind::ConstructAsText));
     }
@@ -758,6 +791,7 @@ mod tests {
                     created: None,
                     modified: None,
                     source: "![alt](a.png)\n\n![gone](b.png)\n".into(),
+                    ink_strokes: 0,
                 }],
             },
             &media,
@@ -786,6 +820,7 @@ mod tests {
                     created: None,
                     modified: None,
                     source: "hello\n".into(),
+                    ink_strokes: 0,
                 }],
             }],
             groups: vec![],
@@ -794,5 +829,64 @@ mod tests {
             export_package(&nb, &NoMedia, &WriteOptions::default(), Pack::Mszip).unwrap();
         let r = notecraft_onenote::read_package(&w.bytes, &ReadOptions::default()).unwrap();
         assert_eq!(r.value.entries.len(), 1);
+    }
+
+    #[test]
+    fn links_round_trip_and_ink_is_reported() {
+        let mut rep = ExportReport::default();
+        let s = export_section(
+            &ExportSection {
+                name: "S".into(),
+                color: None,
+                pages: vec![ExportPage {
+                    title: "P".into(),
+                    level: 1,
+                    created: None,
+                    modified: None,
+                    source: "See [the **site**](https://example.org/a?x=1) and [local](notes/a.md) now.\n"
+                        .into(),
+                    ink_strokes: 3,
+                }],
+            },
+            &NoMedia,
+            &mut rep,
+        );
+        let w = write_section(&s, &WriteOptions::default()).unwrap();
+        assert!(strict::check(&w.bytes).is_empty());
+        let read = read_section(&w.bytes, &NoFiles, &ReadOptions::default()).unwrap();
+        assert!(read.warnings.is_empty(), "{:?}", read.warnings);
+        let back = read.value;
+        let mut targets: Vec<String> = Vec::new();
+        let mut text = String::new();
+        collect_runs(&back.pages[0].content, &mut targets, &mut text);
+        assert_eq!(
+            targets,
+            vec!["https://example.org/a?x=1", "https://example.org/a?x=1"]
+        );
+        assert!(text.contains("See the site and local now."), "{text}");
+        let kinds: Vec<ReportKind> = rep.counts().iter().map(|(k, _)| *k).collect();
+        assert!(kinds.contains(&ReportKind::InkNotWritten));
+        assert!(kinds.contains(&ReportKind::LinkTargetNotWritten));
+    }
+
+    fn collect_runs(content: &[PageContent], targets: &mut Vec<String>, text: &mut String) {
+        for c in content {
+            if let PageContent::Outline(o) = c {
+                for ch in &o.children {
+                    if let OutlineChild::Element(e) = ch {
+                        for ec in &e.content {
+                            if let ElementContent::Text(rt) = ec {
+                                for r in &rt.runs {
+                                    text.push_str(&r.text);
+                                    if let Some(l) = &r.format.link {
+                                        targets.push(l.clone());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
