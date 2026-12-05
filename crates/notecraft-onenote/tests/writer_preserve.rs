@@ -58,12 +58,13 @@ fn foreign_objects_are_attached_again() {
     let s = common_sample::sample_section();
     let src = write_section(&s, &WriteOptions::default()).unwrap().bytes;
     let mut spaces = source_spaces(&src).unwrap();
-    // Make page 0 carry an object of a kind this crate does not model.
+    // Make page 0 carry an object of a kind this crate does not model (not the ink container
+    // 0x00060014, which the reader reads since PR 3.18).
     let sp = &mut spaces[0];
     let foreign = ExGuid::new(sp.objects[0].oid.guid, 200);
     sp.objects.push(ObjOut {
         oid: foreign,
-        jcid: 0x0006_0014,
+        jcid: 0x0006_0FEE,
         body: ObjBody::Props(PropSet {
             props: vec![Prop {
                 id: 0x1D7A,
@@ -100,7 +101,7 @@ fn foreign_objects_are_attached_again() {
     assert!(again[0]
         .objects
         .iter()
-        .any(|o| o.oid == foreign && o.jcid == 0x0006_0014));
+        .any(|o| o.oid == foreign && o.jcid == 0x0006_0FEE));
     // The page itself still reads the same.
     let back = read_section(&out.bytes, &NoFiles, &ReadOptions::default())
         .unwrap()
