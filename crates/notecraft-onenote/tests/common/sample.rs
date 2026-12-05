@@ -21,11 +21,13 @@ pub fn elem(t: RichText) -> OutlineChild {
 }
 
 pub fn sample_section() -> Section {
-    let mut bold = CharFormat::default();
-    bold.bold = true;
-    bold.size = Some(24);
-    bold.font = Some("Calibri".into());
-    bold.color = Some(Rgb(1, 2, 3));
+    let bold = CharFormat {
+        bold: true,
+        size: Some(24),
+        font: Some("Calibri".into()),
+        color: Some(Rgb(1, 2, 3)),
+        ..CharFormat::default()
+    };
     let rich = RichText {
         text: "Hello \u{e9}world".into(),
         runs: vec![

@@ -94,7 +94,7 @@ fn write_files_for_the_maintainer() {
     std::fs::create_dir_all(&dir).unwrap();
     let opts = WriteOptions::default();
     let media = |t: &str| (t == "picture.png").then(|| png(64, 64));
-    let mut put = |name: &str, bytes: &[u8]| std::fs::write(dir.join(name), bytes).unwrap();
+    let put = |name: &str, bytes: &[u8]| std::fs::write(dir.join(name), bytes).unwrap();
 
     // 1. One page of plain text.
     let mut rep = ExportReport::default();

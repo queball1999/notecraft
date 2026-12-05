@@ -781,7 +781,7 @@ fn write_space_toc(
     let mut crc_data = Bw::default();
     for o in &sp.objects {
         let oc = gid.compact(o.oid);
-        let cref = refs.get(&o.oid).copied().unwrap_or(0).max(1).min(255);
+        let cref = refs.get(&o.oid).copied().unwrap_or(0).clamp(1, 255);
         let ObjBody::Props(ps) = &o.body else {
             return Err(WriteError::Invalid(
                 "a table of contents holds no file data".into(),
