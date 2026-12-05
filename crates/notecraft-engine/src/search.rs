@@ -673,6 +673,18 @@ pub struct IndexSummary {
 pub fn index_notebook(root: &std::path::Path, rebuild: bool) -> Result<IndexSummary, String> {
     use notecraft_storage::index::TagScope;
 
+    if notecraft_storage::read_storage_kind(root) == notecraft_storage::StorageKind::OneNote {
+        if rebuild {
+            notecraft_storage::index::delete_database_files(&notecraft_storage::index_path(root));
+        }
+        let done = crate::onenote_search::index_folder(root)?;
+        return Ok(IndexSummary {
+            pages: done.pages,
+            text_built: done.text_built,
+            rebuilt: rebuild,
+            ..IndexSummary::default()
+        });
+    }
     let db = notecraft_storage::index_path(root);
     if rebuild {
         notecraft_storage::index::delete_database_files(&db);

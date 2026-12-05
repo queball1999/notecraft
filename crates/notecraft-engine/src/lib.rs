@@ -24,6 +24,9 @@ pub mod links;
 pub mod mock;
 pub mod onenote_export;
 pub mod onenote_import;
+pub mod onenote_ops;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod onenote_search;
 pub mod onenote_store;
 pub mod open;
 pub mod panes;

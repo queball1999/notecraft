@@ -74,12 +74,24 @@ pub struct OneSection {
     pub pages: Vec<OnePage>,
 }
 
+/// One section group: a folder with a table of contents of its own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OneGroup {
+    /// The group id in the session (`<notebook id>/<path>`).
+    pub id: String,
+    /// The path inside ids and the media cache (`Group`, `Group/Inner`).
+    pub dir: String,
+    /// The folder on disk, from the notebook folder.
+    pub folder: String,
+}
+
 /// A notebook stored in OneNote format, as the session holds it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct OneNoteBook {
     /// The notebook folder the person sees.
     pub root: PathBuf,
     pub sections: Vec<OneSection>,
+    pub groups: Vec<OneGroup>,
     /// Page text read at open, by page id, until the page is first shown.
     pub texts: BTreeMap<String, String>,
     /// Pages waiting for the person to say whether they may be saved although the format loses
@@ -91,6 +103,8 @@ pub struct OneNoteBook {
     pub dismissed: BTreeSet<String>,
     /// The reason the last write of a section failed, by section id.
     pub errors: BTreeMap<String, String>,
+    /// Fingerprint of the tree and texts the search index was last built from.
+    pub indexed: Option<u64>,
 }
 
 impl OneNoteBook {
@@ -107,6 +121,14 @@ impl OneNoteBook {
 
     pub fn section_mut(&mut self, section_id: &str) -> Option<&mut OneSection> {
         self.sections.iter_mut().find(|s| s.id == section_id)
+    }
+
+    pub fn section(&self, section_id: &str) -> Option<&OneSection> {
+        self.sections.iter().find(|s| s.id == section_id)
+    }
+
+    pub fn group(&self, group_id: &str) -> Option<&OneGroup> {
+        self.groups.iter().find(|g| g.id == group_id)
     }
 }
 
@@ -157,7 +179,7 @@ pub fn find_toc(root: &Path) -> Option<PathBuf> {
 
 /// Every `.one` file under `root` with the GUID in its header, by that GUID (text with braces,
 /// as the reader names it). The first file wins when two share a GUID.
-fn section_files(root: &Path) -> HashMap<String, String> {
+pub(crate) fn section_files(root: &Path) -> HashMap<String, String> {
     let mut out: HashMap<String, String> = HashMap::new();
     let mut stack: Vec<(PathBuf, String, usize)> = vec![(root.to_path_buf(), String::new(), 0)];
     let mut seen = 0usize;
@@ -200,7 +222,7 @@ fn section_files(root: &Path) -> HashMap<String, String> {
 }
 
 /// `guidFile` of a revision store file (header bytes 16 to 32).
-fn header_guid(path: &Path) -> Option<String> {
+pub(crate) fn header_guid(path: &Path) -> Option<String> {
     use std::io::Read;
     let mut head = [0u8; 32];
     fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
@@ -230,10 +252,14 @@ fn extract(dir: &Path, page: &ImportPage) -> String {
 struct Build<'a> {
     notebook: &'a str,
     root: &'a Path,
+    /// The disk folder of the group being read, from the notebook folder.
+    folder: Vec<String>,
     files: &'a HashMap<String, String>,
     book: OneNoteBook,
     colors: usize,
     warnings: Vec<String>,
+    /// The id path to give the next section instead of the one the import chose.
+    dir_override: Option<String>,
 }
 
 impl Build<'_> {
@@ -243,7 +269,25 @@ impl Build<'_> {
             match node {
                 ImportNode::Group(g) => {
                     let path = join(parent, &g.dir);
+                    // The folder is named as the group was read (the name), else as the
+                    // import made it (the directory).
+                    let up = self.folder.join("/");
+                    let folder = [&g.name, &g.dir]
+                        .into_iter()
+                        .map(|n| join(&up, n))
+                        .find(|f| self.root.join(f).is_dir())
+                        .unwrap_or_else(|| join(&up, &g.dir));
+                    self.book.groups.push(OneGroup {
+                        id: format!("{}/{path}", self.notebook),
+                        dir: path.clone(),
+                        folder: folder.clone(),
+                    });
+                    let saved = std::mem::replace(
+                        &mut self.folder,
+                        folder.split('/').map(str::to_owned).collect(),
+                    );
                     let children = self.nodes(&g.children, &path);
+                    self.folder = saved;
                     out.push(SectionNode::Group(SectionGroup {
                         id: format!("{}/{path}", self.notebook),
                         name: g.name.clone(),
@@ -261,7 +305,10 @@ impl Build<'_> {
     }
 
     fn section(&mut self, s: &ImportSection, parent: &str) -> Option<Section> {
-        let dir = join(parent, &s.dir);
+        let dir = self
+            .dir_override
+            .take()
+            .unwrap_or_else(|| join(parent, &s.dir));
         let Some(file) = s.guid.as_ref().and_then(|g| self.files.get(g)).cloned() else {
             self.warnings.push(format!(
                 "The section {} has no .one file NoteCraft can match, so it is not shown.",
@@ -333,6 +380,7 @@ pub fn open(root: &Path, tags: &TagSet) -> Result<Loaded, ImportError> {
     let mut build = Build {
         notebook: &header.id,
         root,
+        folder: Vec::new(),
         files: &files,
         book: OneNoteBook {
             root: root.to_path_buf(),
@@ -340,6 +388,7 @@ pub fn open(root: &Path, tags: &TagSet) -> Result<Loaded, ImportError> {
         },
         colors: 0,
         warnings: Vec::new(),
+        dir_override: None,
     };
     let sections = build.nodes(&imported.nodes, "");
     let Build { book, warnings, .. } = build;
@@ -352,6 +401,116 @@ pub fn open(root: &Path, tags: &TagSet) -> Result<Loaded, ImportError> {
         },
         book,
         tags: imported.tags,
+        warnings,
+    })
+}
+
+/// A section or group read from its files after the notebook was opened: a section that was
+/// just made or put back from the Recycle Bin.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LoadedNode {
+    pub node: SectionNode,
+    pub sections: Vec<OneSection>,
+    pub groups: Vec<OneGroup>,
+    /// Page text by page id.
+    pub texts: BTreeMap<String, String>,
+    pub warnings: Vec<String>,
+}
+
+/// Read the section file `file` (from the notebook folder) as a section with the id path
+/// `dir` (so its id is `<notebook>/<dir>`).
+pub fn load_section_file(
+    root: &Path,
+    notebook: &str,
+    file: &str,
+    dir: &str,
+) -> Result<LoadedNode, ImportError> {
+    let path = root.join(file);
+    let imported = map_file_with(&path, &TagSet::default(), false)?;
+    let mut files: HashMap<String, String> = HashMap::new();
+    if let Some(guid) = header_guid(&path) {
+        files.insert(guid, file.to_owned());
+    }
+    let mut build = Build {
+        notebook,
+        root,
+        folder: Vec::new(),
+        files: &files,
+        book: OneNoteBook {
+            root: root.to_path_buf(),
+            ..OneNoteBook::default()
+        },
+        colors: 0,
+        warnings: Vec::new(),
+        dir_override: Some(dir.to_owned()),
+    };
+    let mut nodes = build.nodes(&imported.nodes, "");
+    let Build { book, warnings, .. } = build;
+    match nodes.pop() {
+        Some(node) => Ok(LoadedNode {
+            node,
+            sections: book.sections,
+            groups: book.groups,
+            texts: book.texts,
+            warnings,
+        }),
+        None => fail(format!("{file} has no section NoteCraft can show.")),
+    }
+}
+
+/// Read the group folder `folder` (from the notebook folder, with its own table of contents)
+/// as a group named `name` with the id path `dir`.
+pub fn load_group_folder(
+    root: &Path,
+    notebook: &str,
+    folder: &str,
+    name: &str,
+    dir: &str,
+) -> Result<LoadedNode, ImportError> {
+    let here = root.join(folder);
+    let Some(toc) = find_toc(&here) else {
+        return fail(format!("{folder} has no table of contents ({TOC_NAME})."));
+    };
+    let imported = map_file_with(&toc, &TagSet::default(), false)?;
+    let files: HashMap<String, String> = section_files(&here)
+        .into_iter()
+        .map(|(guid, rel)| (guid, join(folder, &rel)))
+        .collect();
+    let mut build = Build {
+        notebook,
+        root,
+        folder: folder.split('/').map(str::to_owned).collect(),
+        files: &files,
+        book: OneNoteBook {
+            root: root.to_path_buf(),
+            ..OneNoteBook::default()
+        },
+        colors: 0,
+        warnings: Vec::new(),
+        dir_override: None,
+    };
+    let children = build.nodes(&imported.nodes, dir);
+    let Build {
+        mut book, warnings, ..
+    } = build;
+    let id = format!("{notebook}/{dir}");
+    book.groups.insert(
+        0,
+        OneGroup {
+            id: id.clone(),
+            dir: dir.to_owned(),
+            folder: folder.to_owned(),
+        },
+    );
+    Ok(LoadedNode {
+        node: SectionNode::Group(SectionGroup {
+            id,
+            name: name.to_owned(),
+            children,
+        }),
+        sections: book.sections,
+        groups: book.groups,
+        texts: book.texts,
         warnings,
     })
 }
@@ -410,7 +569,7 @@ impl Media for CacheMedia {
     }
 }
 
-fn read_options_files(path: &Path) -> impl Fn(&str) -> Option<Vec<u8>> {
+pub(crate) fn read_options_files(path: &Path) -> impl Fn(&str) -> Option<Vec<u8>> {
     let stem = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -434,7 +593,7 @@ fn read_options_files(path: &Path) -> impl Fn(&str) -> Option<Vec<u8>> {
     }
 }
 
-fn unix_seconds() -> i64 {
+pub(crate) fn unix_seconds() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
@@ -443,7 +602,7 @@ fn unix_seconds() -> i64 {
 }
 
 /// Keep a copy of `bytes` in the history folder, newest [`KEEP_COPIES`] per section file.
-fn keep_copy(root: &Path, file: &str, bytes: &[u8]) {
+pub(crate) fn keep_copy(root: &Path, file: &str, bytes: &[u8]) {
     let dir = root.join(HISTORY_DIR);
     if fs::create_dir_all(&dir).is_err() {
         return;
@@ -561,6 +720,79 @@ pub fn write_section_file(
     regenerate: &BTreeSet<String>,
     confirmed: &BTreeSet<String>,
 ) -> Result<WriteOutcome, SaveError> {
+    let plan = WritePlan {
+        regenerate: regenerate.clone(),
+        confirmed: confirmed.clone(),
+        ..WritePlan::default()
+    };
+    write_section_plan(root, sec, pages, &plan)
+}
+
+/// A page taken from another section file (a move, or a restore from the Recycle Bin): the
+/// page as the reader found it and its object space, which is copied as it is.
+#[derive(Clone, Debug)]
+pub struct Incoming {
+    pub page: Page,
+    pub space: notecraft_onenote::write::layout::SpaceOut,
+}
+
+/// A copy of `space` whose own page metadata says the page has `level` (1 to 3). The reader
+/// takes the level from there, not from the section's list, so a copied page that changes
+/// level needs both (docs/onenote-write.md section 12).
+fn with_level(
+    space: &notecraft_onenote::write::layout::SpaceOut,
+    level: u8,
+) -> notecraft_onenote::write::layout::SpaceOut {
+    use notecraft_onenote::propset::PropValue;
+    use notecraft_onenote::write::layout::ObjBody;
+    let mut out = space.clone();
+    let Some(meta) = out
+        .roots
+        .iter()
+        .find(|(role, _)| *role == 2)
+        .map(|(_, o)| *o)
+    else {
+        return out;
+    };
+    for obj in out.objects.iter_mut().filter(|o| o.oid == meta) {
+        if let ObjBody::Props(props) = &mut obj.body {
+            for prop in props
+                .props
+                .iter_mut()
+                .filter(|p| p.id == notecraft_onenote::pid::prop::PAGE_LEVEL)
+            {
+                prop.value = PropValue::U32(u32::from(level.max(1)));
+            }
+        }
+    }
+    out
+}
+
+/// What a section write does beyond copying the pages as they are (structure changes).
+#[derive(Clone, Debug, Default)]
+pub struct WritePlan {
+    /// Pages written from their text.
+    pub regenerate: BTreeSet<String>,
+    /// Pages the person agreed to save although the format loses something on them.
+    pub confirmed: BTreeSet<String>,
+    /// Copied pages whose place in the section list (their level) is set from
+    /// [`SavePage::level`].
+    pub relevel: BTreeSet<String>,
+    /// Pages that come from another file, by page id (not in the file being replaced).
+    pub incoming: BTreeMap<String, Incoming>,
+}
+
+/// [`write_section_file`] with the extras of a structure change: pages that moved in, pages
+/// whose level changed. A page the file holds that is not in `pages` (and that the section
+/// shows, see `sec.pages`) is dropped from the file.
+pub fn write_section_plan(
+    root: &Path,
+    sec: &OneSection,
+    pages: &[SavePage],
+    plan: &WritePlan,
+) -> Result<WriteOutcome, SaveError> {
+    let regenerate = &plan.regenerate;
+    let confirmed = &plan.confirmed;
     let path = root.join(&sec.file);
     let disk = fs::read(&path).map_err(|err| {
         if err.kind() == std::io::ErrorKind::NotFound {
@@ -597,6 +829,17 @@ pub fn write_section_file(
     let mut used: BTreeSet<usize> = BTreeSet::new();
     let (mut regenerated, mut copied) = (0usize, 0usize);
     for sp in pages {
+        if let Some(inc) = plan.incoming.get(&sp.id) {
+            let mut page = inc.page.clone();
+            let level = sp.level.saturating_add(1).min(3);
+            page.level = level;
+            copied += 1;
+            planned.push(Planned {
+                page,
+                source: PageSource::Copy(with_level(&inc.space, level)),
+            });
+            continue;
+        }
         let guid = sec
             .pages
             .iter()
@@ -646,9 +889,16 @@ pub fn write_section_file(
             )));
         };
         copied += 1;
+        let mut page = page.clone();
+        let mut space = space.clone();
+        if plan.relevel.contains(&sp.id) {
+            let level = sp.level.saturating_add(1).min(3);
+            page.level = level;
+            space = with_level(&space, level);
+        }
         planned.push(Planned {
-            page: page.clone(),
-            source: PageSource::Copy(space.clone()),
+            page,
+            source: PageSource::Copy(space),
         });
     }
     if !needs.is_empty() {

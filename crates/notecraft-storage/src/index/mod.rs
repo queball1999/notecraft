@@ -8,6 +8,7 @@ mod refresh;
 mod schema;
 mod search;
 mod tags;
+mod virtual_tree;
 mod worker;
 
 use std::path::Path;
@@ -24,6 +25,7 @@ pub use search::{
     MARK_START, MAX_HITS,
 };
 pub use tags::{TagRow, TagScope, TaggedRow, MAX_TAGGED_ROWS};
+pub use virtual_tree::VirtualPage;
 pub use worker::{refresh_or_rebuild, IndexWorker, WorkerReport};
 
 /// One section or group row, in sidebar order.

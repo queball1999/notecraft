@@ -60,6 +60,30 @@ impl Session {
         self.onenote.values().any(|book| book.root == folder)
     }
 
+    /// Bring the search index of OneNote notebook `id` in line with the tree in memory (the
+    /// folder scan cannot see its pages). Cheap when nothing changed since the last call.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn onenote_sync_index(&mut self, id: &str) {
+        let Some(book) = self.onenote.get(id) else {
+            return;
+        };
+        let Some(notebook) = self.notebooks.iter().find(|nb| nb.id == id) else {
+            return;
+        };
+        let last = book.indexed;
+        let outcome = crate::onenote_search::sync_index(&book.root, notebook, last, &|page| {
+            self.page_text(page)
+        });
+        match outcome {
+            Ok(done) => {
+                if let Some(book) = self.onenote.get_mut(id) {
+                    book.indexed = Some(done.fingerprint);
+                }
+            }
+            Err(err) => tracing::warn!("cannot index the notebook for search: {err}"),
+        }
+    }
+
     /// The store state of notebook `id`.
     pub fn onenote_book(&self, id: &str) -> Option<&OneNoteBook> {
         self.onenote.get(id)

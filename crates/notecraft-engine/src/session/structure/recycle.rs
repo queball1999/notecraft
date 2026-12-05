@@ -103,6 +103,9 @@ impl Session {
         let Some(item) = list_trash(&root).into_iter().find(|item| item.slot == slot) else {
             return fail(tr("edit-that-item-is-not-in-the"));
         };
+        if self.onenote.contains_key(&notebook) {
+            return self.onenote_restore(&notebook, &item);
+        }
         let mut plan = Plan::new(self, &notebook)?;
         let note_path = format!("{TRASH_DIR}/{}/origin.toml", item.slot);
         let note = read_text(&root.join(&note_path));

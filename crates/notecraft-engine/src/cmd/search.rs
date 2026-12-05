@@ -22,12 +22,33 @@ fn open_box(session: &mut Session) {
     session.mark_changed();
 }
 
-/// The open notebooks that were read from a folder.
-fn roots_of(session: &Session) -> Vec<SearchRoot> {
+/// The open notebooks that were read from a folder. A notebook stored in OneNote format is
+/// searched through an index built from the tree in memory, kept in its folder.
+fn roots_of(session: &mut Session) -> Vec<SearchRoot> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let ids: Vec<String> = session
+            .notebooks()
+            .iter()
+            .filter(|nb| session.is_onenote_notebook(&nb.id))
+            .map(|nb| nb.id.clone())
+            .collect();
+        for id in ids {
+            session.onenote_sync_index(&id);
+        }
+    }
+    let session = &*session;
     session
         .notebooks()
         .iter()
         .filter_map(|nb| {
+            if let Some(book) = session.onenote_book(&nb.id) {
+                return Some(SearchRoot {
+                    id: nb.id.clone(),
+                    name: nb.name.clone(),
+                    path: book.root.clone(),
+                });
+            }
             let path = session
                 .notebook_roots()
                 .find_map(|(id, path)| (id == nb.id).then(|| path.to_path_buf()))?;

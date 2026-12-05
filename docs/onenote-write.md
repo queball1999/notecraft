@@ -1,6 +1,6 @@
 # OneNote write: design for saving and exporting in OneNote's own format (PR 3.18 to 3.20)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-05. Change: section 10.2 updated: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback are built (feat/notebook-properties); earlier: section 11 (new): the OneNote acceptance fix (fix/onenote-writer-accept), section 8 records the first rejection; earlier: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-05. Change: section 12 (new): structure changes, search, and the Recycle Bin in a notebook stored in OneNote format (feat/onenote-format-ops); earlier: section 10.2 updated: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback are built (feat/notebook-properties); earlier: section 11 (new): the OneNote acceptance fix (fix/onenote-writer-accept), section 8 records the first rejection; earlier: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
 
 This doc is the design review step of PR 3.18 to 3.20 (build_plan/05-phase-3-polish-parity.md). It answers decision 15 ("NoteCraft writes `.one` sections and `.onepkg` packages (File > Export, Save As), and a notebook can be stored in OneNote format. Markdown stays the default; the user can switch a notebook's format at any time. The maintainer confirms each writer output opens in OneNote."). PR 3.19 built the writer and the reverse mapping (section 9); the engine side (PR 3.20) is not built. Read docs/onenote-import.md sections 0, 9, 9b, 10, and 11 first: this doc uses their names (the reader `notecraft-onenote`, the mapping crate `notecraft-onenote-import`, "observed", the import report) without repeating them.
 
@@ -574,7 +574,7 @@ Engine: `tests/onenote_format.rs` (export commands, convert both ways with the b
 
 ### 10.4 Not done
 
-- Add, rename, move, and delete of sections and pages, search and the index, page versions, the trash, and templates inside a notebook stored in OneNote format: refused with "not available in a notebook stored in OneNote format yet".
+- Add, rename, move, and delete of sections and pages, search, and the trash now work in a notebook stored in OneNote format (section 12). Left: page versions and templates (12.5, 12.7).
 - The watcher uses the file hash only; a program that rewrites the file with the same bytes is not noticed (nor needs to be).
 - The maintainer's check in OneNote (section 9.5) now also covers a notebook edited in NoteCraft and opened in OneNote.
 
@@ -635,6 +635,66 @@ Produced by `crates/notecraft-onenote/tests/write_diag.rs` and the export crate'
 
 `crates/notecraft-onenote/tests/writer_structure.rs` (synthetic expectations only, no sample bytes): regions and placement, preallocated lists, StpFormat for no-reference nodes, read-only declarations and the hashed list, the misdeclared object caught by the rule check, the write schema revision, continuation fragments for a long root list, a transaction log growing past its minimum, table of contents checks, the compare tool, and the MD5 vector.
 
+## 12. As built: structure changes, search, and the Recycle Bin in OneNote format (feat/onenote-format-ops)
+
+This closes the first bullet of 10.4. Every change below is an existing command (`page.new`, `page.rename`, `page.delete`, `page.move`, `page.set_level`, `page.make_subpage`, `page.promote_subpage`, `page.collapse_subpages`, `section.new`, `section.group_new`, `section.rename`, `section.move`, `section.delete`, `section.set_color`, `notebook.rename`, `notebook.set_color`, `history.recycle.*`, `search.*`); the session methods branch to the OneNote store when the notebook is stored in OneNote format (`session/structure/onenote_ops.rs`, with the file work in `onenote_ops.rs` and the section writer in `onenote_store.rs`). The "not available in a notebook stored in OneNote format yet" refusal is gone for these. No change was needed in the writer or exporter crates: the engine uses their public API only.
+
+### 12.1 Structure changes
+
+- Pages: add (a section write; the new page is written from its text, so it has a GUID at once), rename (the page is saved with the new title, so the same loss question as any save applies), delete (to the Recycle Bin, 12.3), move (inside the section, or to another: the target file is written first, then the source; the moved page is a byte copy of its object space, `PageSource::Copy`), indent and outdent (`page.set_level`, the make and promote commands).
+- Sections and groups: add, rename (the file is renamed and the table of contents entry follows; a taken name gets a number, so no file is overwritten), color (the `.onetoc2` entry), move (the file or the whole group folder moves, and the table of contents of both folders is written), delete (to the Recycle Bin).
+- Notebook name and color: `notebook.toml` only. The OneNote files hold neither.
+- Untouched pages and sections stay byte for byte: a section file is rewritten only when a page of it changes, and a page nobody edited is a `PageSource::Copy` of its object space. A section that was not part of the change is not read or written. A test asserts this for the other section's file.
+- Page level: the reader takes the level from the page's own metadata object, not from the section's page list, so a copied page that changes level gets the `PageLevel` property of its own metadata object changed too (`with_level` in `onenote_store.rs`). Without it the level reads back as the old one.
+- Table of contents entries the model does not show (a section the reader skipped, an entry of a program NoteCraft does not know) are kept when the table is written, unless the change dropped them. The table is read back after it is written.
+- Page ids are `<notebook>/<section path>/<name>`. A page rename keeps its id. A section rename or move changes the ids below it; the session re-keys the open pages, the selection, and the unsaved text, and the media cache folder is renamed (best effort; a failure only means the pictures are cached again).
+- Collapsed subpages are session state. OneNote's files have no property for it that NoteCraft has observed, so a restart shows every page expanded.
+- Not undo steps. `edit.undo` does not reverse a structure change in this format; a delete is recoverable from the Recycle Bin and a rename is renamed again. The markdown store makes structure changes undo steps because they are file moves it can reverse; here a change rewrites binary files.
+- All changes are computed on copies of the tree and the store state, the files are written, and only then does the session take the result, so a failed write leaves the tree as it was.
+
+### 12.2 Crash safety: a deviation from the convert journal
+
+The design (3.6) said to use the conversion journal pattern. The ops do not write a journal. The order of the writes was chosen so that a crash at any point leaves a notebook that opens with every page, and every write goes through craft-atomic (a file is its old content or its new content, never half):
+
+- A file is written before the table of contents names it.
+- A copy is written before the original is removed (a page move writes the target section, then the source; a crash between them shows the page twice, never zero times).
+- The reader adds a `.one` file the table of contents does not list at the end of the notebook, and turns a table of contents entry whose file is missing into a skipped entry with a warning. So a crash between a file write and the table write loses nothing.
+- A delete keeps the item in the Recycle Bin folder before it changes the section file or the table.
+
+The case a journal would cover and this does not is a crash between the two table of contents writes of a move across folders: both tables are consistent on their own, and the section shows in both or neither of two places; the next structure change on either folder repairs it. The conversion keeps its journal because it moves a whole notebook.
+
+### 12.3 Recycle Bin: NoteCraft's own store
+
+OneNote has a recycle bin of its own, but no observed file shows how it is laid out and the writer does not write it, so this PR does not invent it. The NoteCraft Recycle Bin is used (`.notecraft/trash/<time>-<n>/` with `origin.toml` and one item; the pane, restore, delete, empty, and the 60 day purge are unchanged):
+
+- A deleted page is a one page `.one` file (`<title>.one`), made from the page's object space by copy, so nothing is lost on the way to the bin or back. A page without a GUID (not saved yet) is refused with a message: save it first.
+- A deleted section is its folder `<name>/<name>.one` with its `_onefiles` folder. A deleted group is its folder, moved whole.
+- Restore puts a page back in its old section at its old place (the section shown when that section is gone), a section or group in its old group (the top level when that is gone), through the same writes as a move; the bin entry goes when the write is done.
+
+Cost: OneNote itself will not show these items in its own bin, and a page deleted in OneNote is not in the NoteCraft bin. If a later sample shows OneNote's bin, the store can write it and the commands stay as they are.
+
+### 12.4 Search
+
+The folder scan cannot see pages that are not files, so `notecraft_engine::onenote_search::sync_index` builds the index from the tree in memory: the section and group rows, and for each page its title, level, and plain text (`page_search_text`, the same one the folder index uses). The rows are the ones a folder refresh writes (`sections`, `pages`, `fts_pages`), in `<notebook folder>/.notecraft/index.sqlite`, so `search::search` and every scope, sort, and snippet work unchanged. A hash per page text keeps the full-text row of a page that did not change; a fingerprint of the whole tree makes a search with nothing changed cost no database write. The `search.*` commands sync the OneNote notebooks first. The command line `index` and `search` call `index_notebook`, which for a notebook stored in OneNote format opens it through the store and builds the same index.
+
+Not indexed: attachments (pictures and files are in the media cache, not in the folder the attachment index scans), page links, and note tags. Search by tag and the backlinks pane need the link and tag indexes, so they stay empty for a notebook stored in OneNote format. The search index stores no modified time for these pages, so sorting by modified keeps the tree order.
+
+### 12.5 Page versions
+
+Not built. OneNote keeps page versions as further revisions of the page's object space (and, in some files, as version pages the section marks). The reader decodes the current revision only and does not expose older ones, and the writer writes one revision. Showing versions read-only needs the reader to expose them first, from a file that has some; none of the files used so far is known to. NoteCraft's own page versions (`.notecraft/history/<page id>/`) are kept by the markdown save path, which a OneNote save does not take, so History > Page Versions shows an empty list for a page of a notebook stored in OneNote format. Nothing was invented.
+
+### 12.6 Tests
+
+`crates/notecraft-engine/tests/onenote_structure.rs`: pages added, renamed, indented, moved, deleted, and restored, with the tree read back from the files after each step; the untouched section file is byte equal; sections and groups added, renamed, colored, moved, deleted, and restored; a taken name; a deleted page keeps its text; search in the session and through the command line index. Unit tests: `index/virtual_tree.rs` in storage (the virtual index is searched like a folder index; an unchanged page keeps its text and a removed page loses it).
+
+### 12.7 Not done
+
+- Page versions (12.5) and OneNote's own Recycle Bin (12.3).
+- Attachments, links, and tags in the search index (12.4).
+- Undo of structure changes, and collapsed subpages across restarts (12.1).
+- Templates and the default template of a section: they go through the markdown structure plan, which still refuses a notebook stored in OneNote format.
+- The maintainer's hand check: a notebook changed in NoteCraft (a section moved into a group, a page moved, a section renamed) opened in OneNote (add it to the list in 9.5).
+
 ## Revision history
 
 | Date | Phase | Change |
@@ -646,3 +706,4 @@ Produced by `crates/notecraft-onenote/tests/write_diag.rs` and the export crate'
 | 2026-12-05 | 3 | Section 10 (new): PR 3.20 as built (feat/onenote-export): commands, the OneNote store, outside edits, the loss question, the drawing block, the conversion, the differences from the design, tests, limits, and the hand check. |
 | 2026-12-05 | 3 | Section 11 (new) and the section 8 record: OneNote rejected the first files; structure diff tool, read-only declarations with MD5 and the hashed chunk list, the write schema revision, observed layout, bisect files (fix/onenote-writer-accept). |
 | 2026-12-05 | 3 | Section 10.6 (new) and 10.2 updated: the Notebook Properties dialog, the conversion journal and crash repair, the Conversion report page, and the backup fallback (feat/notebook-properties). |
+| 2026-12-05 | 3 | Section 12 (new, feat/onenote-format-ops): structure changes, search, and the Recycle Bin in a notebook stored in OneNote format as built; the crash-safety ordering instead of a journal; NoteCraft's own Recycle Bin store and why; page versions not built and why; 10.4 narrowed. |
