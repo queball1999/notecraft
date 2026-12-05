@@ -97,3 +97,10 @@ path = "fuzz_targets/onenote_lzx.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "onenote_roundtrip"
+path = "fuzz_targets/onenote_roundtrip.rs"
+test = false
+doc = false
+bench = false

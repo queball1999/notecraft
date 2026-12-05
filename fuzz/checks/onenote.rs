@@ -102,3 +102,30 @@ pub fn check_lzx(data: &[u8]) {
     }
     assert!(out.len() <= 3 * FRAME_SIZE);
 }
+
+/// The writer (PR 3.19): whatever tree the reader makes of arbitrary bytes, writing it never
+/// panics, is deterministic, and what is written reads back with the same page count.
+pub fn check_roundtrip(data: &[u8]) {
+    use notecraft_onenote::write::{emit::write_section, WriteOptions};
+    let Ok(first) = read_section(data, &NoFiles, &opts()) else {
+        return;
+    };
+    let wo = WriteOptions::default();
+    let Ok(a) = write_section(&first.value, &wo) else {
+        return;
+    };
+    let Ok(b) = write_section(&first.value, &wo) else {
+        panic!("second write failed where the first worked");
+    };
+    assert!(a.bytes == b.bytes, "same tree, different bytes");
+    let Ok(back) = read_section(&a.bytes, &NoFiles, &opts()) else {
+        panic!("written section does not read back");
+    };
+    let writable = first
+        .value
+        .pages
+        .iter()
+        .filter(|p| p.unreadable.is_none() && !p.encrypted)
+        .count();
+    assert_eq!(back.value.pages.len(), writable);
+}

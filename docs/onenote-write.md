@@ -1,8 +1,8 @@
 # OneNote write: design for saving and exporting in OneNote's own format (PR 3.18 to 3.20)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-04. Change: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-05. Change: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
 
-This doc is the design review step of PR 3.18 to 3.20 (build_plan/05-phase-3-polish-parity.md). It answers decision 15 ("NoteCraft writes `.one` sections and `.onepkg` packages (File > Export, Save As), and a notebook can be stored in OneNote format. Markdown stays the default; the user can switch a notebook's format at any time. The maintainer confirms each writer output opens in OneNote."). No crate code exists for it yet. Read docs/onenote-import.md sections 0, 9, 9b, 10, and 11 first: this doc uses their names (the reader `notecraft-onenote`, the mapping crate `notecraft-onenote-import`, "observed", the import report) without repeating them.
+This doc is the design review step of PR 3.18 to 3.20 (build_plan/05-phase-3-polish-parity.md). It answers decision 15 ("NoteCraft writes `.one` sections and `.onepkg` packages (File > Export, Save As), and a notebook can be stored in OneNote format. Markdown stays the default; the user can switch a notebook's format at any time. The maintainer confirms each writer output opens in OneNote."). PR 3.19 built the writer and the reverse mapping (section 9); the engine side (PR 3.20) is not built. Read docs/onenote-import.md sections 0, 9, 9b, 10, and 11 first: this doc uses their names (the reader `notecraft-onenote`, the mapping crate `notecraft-onenote-import`, "observed", the import report) without repeating them.
 
 ## 0. Scope and clean-room rule
 
@@ -437,9 +437,87 @@ Order: 3.18 can start as soon as the maintainer has made the first samples (S15,
 
 Empty until the first hand check. Each entry: date, OneNote version, file, result, exact prompt text if any.
 
+## 9. As built (PR 3.19)
+
+This section says what landed, where it differs from sections 0 to 7 (which stay as the design), and corrects the design where the specification text, read again in step 1, says something else. Facts that came from the maintainer's own files are marked "(observed)" and are described by structure only.
+
+### 9.1 What exists
+
+| Piece | Where | Notes |
+|---|---|---|
+| Section writer | `notecraft-onenote/src/write/` (`layout.rs`, `emit.rs`) | Header, one transaction, file node lists, object spaces, revisions, global id tables, object groups, property sets, file data store, CRCs. One object group per object space |
+| `.onetoc2` writer | `write/toc.rs` | Same layout, one object space, one entry object per section |
+| Cabinet writer | `write/cabw.rs`, `write/deflate.rs` | `Pack::None` or `Pack::Mszip`. The deflate writer is our own fixed-Huffman greedy coder, one block per 32 KiB. No LZX |
+| Notebook and package writer | `write/notebook.rs` | Unique, sanitized file names; one table of contents per folder; `Open Notebook.onetoc2` |
+| Preservation | `write/carry.rs` | `source_spaces` (decoded page spaces of a file, all properties, same object ids, file data), `reattach_foreign` |
+| Strict check | `write/strict.rs` | `check(bytes)` returns the reader warnings, errors, the length check, and the sentinel CRC check. It replaces the `ReadOptions::strict` idea of section 6.1: the reader was not changed |
+| Reverse mapping | `notecraft-onenote-export` (L4, new) | `export_section`, `export_notebook`, `export_package`, `ExportReport`. Depends on `notecraft-onenote` and `notecraft-markdown` only; no file I/O; builds for wasm32 |
+| Tests | `tests/writer_roundtrip.rs`, `writer_preserve.rs`, `writer_golden.rs`, `fuzz_props.rs`, `fuzz/fuzz_targets/onenote_roundtrip.rs` | Round trip to the canonical form, determinism, golden bytes (`tests/golden/`, `NOTECRAFT_BLESS=1` rewrites them), strict read-back, bounds, the fuzz twin, and the opt-in private files test (`NOTECRAFT_ONENOTE_SAMPLES`) |
+| Maintainer files | `write_out.rs` in `notecraft-onenote-export/tests` (ignored; `NOTECRAFT_WRITER_OUT=<folder>`) | Writes the nine files of section 9.5 |
+
+The input of the writer is the reader's own tree (`tree::Section`, `tree::Toc`). The design's separate `WriteTree` type was not needed. `WriteOptions { seed }` replaces the fixed clock and GUID source of section 2.1: all identifiers come from a SplitMix64 stream, so the same tree and seed give the same bytes. Dates come from the tree.
+
+### 9.2 Differences from the design
+
+- Section 1.2 lists a "global identification table" per revision. As built (and as the reader needs) there is one per object group, and the revision lists only its object group, dependency overrides, and root references.
+- `ReadOptions::strict` (section 6.1) was not added. `write::strict::check` does the same job outside the reader, so the reader stays as reviewed in PR 3.16.
+- `vocab` (section 5) was not moved: the export crate carries its own small style, tag, and color tables. Moving them is a follow-up when the import mapping is next touched.
+- Packaged layout and the differential check of section 6.1: not built (the packaged layout is not written).
+- `cargo xtask onenote-dump` (section 6.2): not built. The scratch tools used to read hex dumps stayed outside the repository.
+- Hyperlinks: the reader reports a run that has the hyperlink flag but no target as `LinkTargetDropped`. The export mapping therefore does not set the flag and reports `LinkTargetNotWritten`. Web links and page links stay text with the address in the report.
+- The hashed chunk list is not written (the header field is zero); contexts, and the OneNote internal properties and objects that NoteCraft has no use for, are not written either. Our files are leaner than OneNote's. Whether OneNote accepts that is exactly what the hand check of section 9.5 decides.
+
+### 9.3 Spec corrections (found when re-reading the specifications for step 1)
+
+1. Two CRC-32 variants are in use. `.one` uses the zlib CRC-32 (reflected, polynomial 0xEDB88320, initial and final xor 0xFFFFFFFF). `.onetoc2` uses the MSO CRC (`MsoCrc32Compute`: most significant bit first, polynomial 0xAF, initial value 0, no final xor). Section 1.5, item 2 asked which one: both, per file type.
+2. The transaction sentinel entry (srcID 1) carries the CRC of the transaction entries that come before it (for one transaction: the `(listID, nodeCount)` entries, as little-endian u32 pairs). It is not a CRC of file content.
+3. The `ObjectInfoDependencyOverrides` node (0x084) is written with a nil reference, an inline `c8Bit` and `c32Bit` count (both u32) and a CRC (u32) of all object reference counts (`cRef`, as u32 values) of the group. `.one` uses the zlib CRC and `.onetoc2` the MSO CRC (observed to match the files OneNote writes, three objects with `cRef` 1 give 0x9466EDFB and 0xD9103979).
+4. File node header: id in 10 bits, size in 13 bits (shift 10), stpFormat 2 bits (shift 23), cbFormat 2 bits (shift 25), baseType 4 bits (shift 27) and the top bit reserved and set. Compressed forms: stpFormat 0 is a u64, 1 a u32, 2 a u16 times 8, 3 a u32 times 8; cbFormat 0 is a u32, 1 a u64, 2 a u8 times 8, 3 a u16 times 8. A nil reference is stp format 0 (all ones) with cb format 2.
+5. Header field offsets used by the writer: 0 type guid, 16 `guidFile`, 32 legacy version (zero), 48 format guid, 64 to 76 the four ffv values (0x2A for `.one`, 0x1B for `.onetoc2`), 88 legacy transaction log (nil), 96 `cTransactionsInLog`, 112 legacy root (nil), 128 ancestor, 144 `crcName`, 148 hashed chunk list (zero), 160 transaction log, 172 root file node list, 184 free chunk list (nil), 196 `cbExpectedFileLength`, 204 free space, 212 `guidFileVersion`, 228 generation, 236 `guidDenyReadFileVersion`, 280 to 292 the four build numbers (observed: all four hold the same constant).
+6. A file node list fragment is: magic, list id, sequence, the nodes, zero padding so that the fragment is a multiple of 8 bytes, the next fragment reference (nil for the last), and the footer. The transaction log fragment is the entries followed by 12 zero bytes.
+7. A file data store object is a 36 byte header, the data, padding so that the whole object is a multiple of 8, and a footer. A file data object declaration (0x072) carries the object id, JCID, reference count, the string `<ifndf>{GUID}` and the file extension string.
+8. Property set encoding: the object id stream (count with bit 30 for the extended form and bit 31 for "no object space ids"), then the optional object space id and context streams, then the property set: u16 count, the property ids (id, type in bits 26 to 30, the boolean value in bit 31), the values, the data streams of arrays (property type 0x11 for arrays), padded to 8 bytes. A CompactID is `guidIndex << 8 | n` with n in the low 8 bits. The writer allocates 255 numbers per global id table entry.
+9. Text: text that is all ASCII goes to `TextExtendedAscii` (0x3498, no terminator); all other text to `RichEditTextUnicode` (UTF-16, no terminator). `TextRunIndex` holds N-1 character positions for N runs, `TextRunFormatting` holds N object ids.
+10. Page object space roots: role 1 `jcidPageManifestNode`, role 2 `jcidPageMetaData`, role 4 the revision metadata. The section space has role 1 `jcidSectionNode` and role 2 `jcidSectionMetaData`. The page series node repeats the page metadata under `MetaDataObjectsAboveGraphSpace`. The root file node list holds the section space first, then `ObjectSpaceManifestRootFND`, then the other spaces, then the file data store list reference.
+11. `.onetoc2` is a different shape of revision: `RevisionManifestStart4FND` (revision id, dependency id, time stamp as u64, role, and the object declaration count), a global id table at revision level (`GlobalIdTableStartFNDX` with one reserved byte), then `ObjectDeclarationWithRefCountFNDX` (0x2D: object id, a 16 bit JCID index, flags, three zero bytes, `cRef` as u8), the dependency overrides node, `RootObjectReference2FNDX` (object id and role), and the revision end.
+12. TOC property ids (observed, not in the published specs): 0x1CB9 entry order, 0x1D6B file or folder name (a wide string), 0x1CBE color (COLORREF), 0x1CF6 the list of entries on the root; `FileIdentityGuid` is 0x1D94 as published. The reader does not read section or notebook colors yet (known gap); the writer writes them.
+13. Cabinet (observed: the maintainer's own `.onepkg` uses LZX, one folder, and a backslash as the path separator in names). The writer writes `Pack::None` or `Pack::Mszip` with the same names and a correct checksum (`csum_compute(header, csum_compute(body, 0))`).
+14. A section group folder shows up in the reader as a skipped section entry of its parent; tests filter the `Section` entries.
+
+### 9.4 Preservation as built
+
+`carry::source_spaces` decodes every page object space of a file with all properties (also unknown ones), the same object ids, and its file data. `PageSource::Copy` writes such a space as it was (the page is not regenerated); `PageSource::Regenerate` writes the page from the tree and then `reattach_foreign` re-attaches the top level children of the page node whose JCID is not an outline, picture, or embedded file, together with everything they reference. Objects deeper inside a regenerated page that cannot be re-attached are not kept; the number kept is returned. The private samples test copies every page of 15 samples and reads the result back.
+
+### 9.5 The hand check of this PR
+
+The files are made with `NOTECRAFT_WRITER_OUT=<folder> cargo test -p notecraft-onenote-export --test write_out -- --ignored`. Open each in OneNote (Microsoft 365 desktop first) and record the result in section 8.
+
+| File | Expected in OneNote |
+|---|---|
+| `01-one-page-text.one` | Opens with no prompt; one page "Hello" with the line "This is one line of plain text." |
+| `02-formatting-lists.one` | Two headings, one paragraph with bold, italic, underline, strike, and code runs, bullet list with a nested bullet, numbered list 1 and 2, an open and a done task, a quote line, a code line, and the link text (no clickable link yet) |
+| `03-table-picture.one` | A table of three rows and two columns (header row bold) and a gradient picture with the alt text "gradient" |
+| `04-subpages.one` | Four pages: "Top page", subpage "Subpage", sub-subpage "Sub-subpage", and "Second top page" |
+| `05-attachment-page-picture.one` | One page with text, a file attachment "note.txt" (double click opens it), and a picture placed on the page |
+| `06-hybrid.one` | The same pages as file 04, the second titled "Subpage (rewritten)"; the other pages unchanged |
+| `07-notebook-mszip.onepkg`, `08-notebook-stored.onepkg` | OneNote offers to unpack; sections "First section", "Second section", and the group "A group" with "Grouped section" appear in order. The two packages are the same content with and without MSZIP |
+| `09-export-report.txt` | Text only: what the export approximated or did not write |
+
+If OneNote shows a prompt (repair, corrupt, newer version), copy its exact words into section 8 together with the file number. The most likely causes are named in section 9.2 (leaner files than OneNote writes) and section 1.5.
+
+### 9.6 Not done
+
+- Acceptance in OneNote is unverified (section 8 is empty).
+- The strict check and goldens prove the spec rules we know, not OneNote's own checks.
+- Hyperlink targets, ink, shapes, page color, rule lines, merged cells, crop, rotation, and equation structure are not written (observed only, PR 3.18).
+- The hashed chunk list, contexts, and OneNote internal properties are not written.
+- LZX is not written (question 4: not needed if OneNote opens MSZIP or stored packages).
+- Everything of PR 3.20: commands, Export and Save As pages, the format switch, the sync layer.
+
 ## Revision history
 
 | Date | Phase | Change |
 |---|---|---|
 | 2026-12-04 | 3 | Created: the design for saving and exporting in OneNote's own format (decision 15): writer, reverse mapping, round trip and preservation, the storage format switch with a working copy and sync layer, UI and commands, layering, tests, risks, open questions, and estimates (PR 3.18 to 3.20). |
 | 2026-12-04 | 3 | Section 7.2a (new): maintainer decisions on open questions 1, 3, 5, 6; the rest take the recommended answers. |
+| 2026-12-05 | 3 | Section 9 (new): PR 3.19 as built, the differences from the design, the spec corrections found in the step 1 re-read (two CRC variants, the sentinel and override CRC, node and header layouts, observed table of contents ids), preservation as built, and the hand check list of the nine output files. Section 8 stays empty until OneNote opens them. |

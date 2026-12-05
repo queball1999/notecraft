@@ -15,6 +15,8 @@ mod checks;
 mod common;
 #[path = "../../../fuzz/checks/mutate.rs"]
 mod mutate;
+#[path = "common/sample.rs"]
+mod sample;
 
 use common::samples::*;
 use common::*;
@@ -130,6 +132,20 @@ fn run(name: &str, seed: u64, seeds: &[Vec<u8>], check: fn(&[u8])) {
 #[test]
 fn sections_survive_mutated_input() {
     run("section", 0x4F4E, &section_seeds(), checks::check_section);
+}
+
+#[test]
+fn written_sections_round_trip_from_mutated_input() {
+    let mut seeds = section_seeds();
+    seeds.push(
+        notecraft_onenote::write::emit::write_section(
+            &sample::sample_section(),
+            &notecraft_onenote::write::WriteOptions::default(),
+        )
+        .unwrap()
+        .bytes,
+    );
+    run("roundtrip", 0x5254, &seeds, checks::check_roundtrip);
 }
 
 #[test]
