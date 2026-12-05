@@ -19,6 +19,7 @@ notecraft-model.workspace = true
 notecraft-markdown.workspace = true
 notecraft-onenote.workspace = true
 notecraft-onenote-import.workspace = true
+notecraft-onenote-export.workspace = true
 notecraft-canvas.workspace = true
 serde_json.workspace = true
 craft-atomic.workspace = true

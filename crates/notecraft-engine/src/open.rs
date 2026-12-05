@@ -70,6 +70,8 @@ pub struct NavOpened {
     pub opened: OpenedNotebook,
     /// Frontmatter titles by page id, when the tree came from the index.
     pub titles: std::collections::BTreeMap<String, String>,
+    /// For a notebook stored in OneNote format: what the store read (the session keeps it).
+    pub onenote: Option<Box<crate::onenote_store::Loaded>>,
 }
 
 /// Open the notebook at `path` for the navigation. When the folder has a usable index with
@@ -78,6 +80,21 @@ pub struct NavOpened {
 /// index, an empty one, or one that cannot be read, the folder reader is the fallback. The
 /// index is never repaired here, so a large database cannot slow the open.
 pub fn open_folder_for_navigation(path: &Path) -> Result<NavOpened, ScanError> {
+    if notecraft_storage::read_storage_kind(path) == notecraft_storage::StorageKind::OneNote {
+        let loaded =
+            crate::onenote_store::open(path, &Default::default()).map_err(|err| ScanError::Io {
+                path: path.to_path_buf(),
+                message: err.to_string(),
+            })?;
+        return Ok(NavOpened {
+            opened: OpenedNotebook {
+                notebook: loaded.notebook.clone(),
+                warnings: loaded.warnings.clone(),
+            },
+            titles: std::collections::BTreeMap::new(),
+            onenote: Some(Box::new(loaded)),
+        });
+    }
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(found) = open_from_index(path) {
         return Ok(found);
@@ -85,6 +102,7 @@ pub fn open_folder_for_navigation(path: &Path) -> Result<NavOpened, ScanError> {
     Ok(NavOpened {
         opened: open_folder(path)?,
         titles: std::collections::BTreeMap::new(),
+        onenote: None,
     })
 }
 
@@ -107,6 +125,7 @@ fn open_from_index(path: &Path) -> Option<NavOpened> {
             warnings: Vec::new(),
         },
         titles,
+        onenote: None,
     })
 }
 

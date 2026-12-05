@@ -26,6 +26,7 @@ fn pages(name: &str) -> Option<Vec<ImportPage>> {
             source_name: name.into(),
             tags: TagSet::default(),
             fallback_section_name: None,
+            report_page: true,
         },
     );
     let mut out = Vec::new();

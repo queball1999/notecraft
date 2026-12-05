@@ -41,23 +41,25 @@ const MAX_DEPTH: usize = 24;
 /// Half inches per pixel at 96 dpi (OneNote measures in half inches).
 const HALF_INCH_PER_PX: f32 = 1.0 / 48.0;
 
-/// Where pictures come from: the page's link target, as written in the markdown.
+/// Where pictures come from: the page's link target, as written in the markdown, and the
+/// `scope` of the section the page is in ([`ExportSection::scope`]), which says where relative
+/// targets start.
 pub trait Media {
-    fn read(&self, target: &str) -> Option<Vec<u8>>;
+    fn read(&self, scope: &str, target: &str) -> Option<Vec<u8>>;
 }
 
 /// No pictures at all.
 pub struct NoMedia;
 
 impl Media for NoMedia {
-    fn read(&self, _target: &str) -> Option<Vec<u8>> {
+    fn read(&self, _scope: &str, _target: &str) -> Option<Vec<u8>> {
         None
     }
 }
 
-impl<F: Fn(&str) -> Option<Vec<u8>>> Media for F {
-    fn read(&self, target: &str) -> Option<Vec<u8>> {
-        self(target)
+impl<F: Fn(&str, &str) -> Option<Vec<u8>>> Media for F {
+    fn read(&self, scope: &str, target: &str) -> Option<Vec<u8>> {
+        self(scope, target)
     }
 }
 
@@ -79,6 +81,8 @@ pub struct ExportPage {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ExportSection {
     pub name: String,
+    /// Handed to [`Media::read`]: for example the section's folder. Empty when not needed.
+    pub scope: String,
     pub color: Option<(u8, u8, u8)>,
     pub pages: Vec<ExportPage>,
 }
@@ -186,6 +190,11 @@ impl ExportReport {
     }
 }
 
+/// The words for a kind of report line.
+pub fn kind_label(k: ReportKind) -> &'static str {
+    kind_text(k)
+}
+
 fn kind_text(k: ReportKind) -> &'static str {
     match k {
         ReportKind::ConstructAsText => "Markdown construct written as plain text",
@@ -220,6 +229,7 @@ fn rgb(c: u32) -> Rgb {
 
 struct Mapper<'a> {
     media: &'a dyn Media,
+    scope: String,
     report: &'a mut ExportReport,
     page: String,
 }
@@ -271,7 +281,10 @@ impl Mapper<'_> {
         let mut images: Vec<Image> = Vec::new();
         for r in runs {
             if r.image {
-                let data = r.link.as_deref().and_then(|t| self.media.read(t));
+                let data = r
+                    .link
+                    .as_deref()
+                    .and_then(|t| self.media.read(&self.scope, t));
                 match data {
                     Some(d) => {
                         let format = sniff_image(&d);
@@ -564,6 +577,20 @@ impl Mapper<'_> {
                     ))));
                 }
                 BlockKind::Html { literal } => {
+                    // A container marker is NoteCraft's own layout comment, not content.
+                    let is_marker = |l: &str| {
+                        let t = l.trim();
+                        t.starts_with("<!--")
+                            && t.ends_with("-->")
+                            && t.contains("notecraft:container")
+                    };
+                    if literal
+                        .lines()
+                        .filter(|l| !l.trim().is_empty())
+                        .all(is_marker)
+                    {
+                        continue;
+                    }
                     self.note(ReportKind::ConstructAsText, "HTML block");
                     for line in literal.lines().filter(|l| !l.trim().is_empty()) {
                         let run = TextRun {
@@ -605,7 +632,13 @@ fn title_outline(title: &str) -> Outline {
     }
 }
 
-fn map_page(p: &ExportPage, section: &str, media: &dyn Media, report: &mut ExportReport) -> Page {
+fn map_page(
+    p: &ExportPage,
+    section: &str,
+    scope: &str,
+    media: &dyn Media,
+    report: &mut ExportReport,
+) -> Page {
     let doc = parse(&p.source);
     if p.ink_strokes > 0 {
         report.push(
@@ -616,6 +649,7 @@ fn map_page(p: &ExportPage, section: &str, media: &dyn Media, report: &mut Expor
     }
     let mut m = Mapper {
         media,
+        scope: scope.to_owned(),
         report,
         page: format!("{section} / {}", p.title),
     };
@@ -643,12 +677,23 @@ fn map_page(p: &ExportPage, section: &str, media: &dyn Media, report: &mut Expor
     }
 }
 
+/// Map one page of the section named `section` (its `scope` is handed to [`Media::read`]).
+pub fn export_page(
+    p: &ExportPage,
+    section: &str,
+    scope: &str,
+    media: &dyn Media,
+    report: &mut ExportReport,
+) -> Page {
+    map_page(p, section, scope, media, report)
+}
+
 /// Map one section.
 pub fn export_section(s: &ExportSection, media: &dyn Media, report: &mut ExportReport) -> Section {
     let pages = s
         .pages
         .iter()
-        .map(|p| map_page(p, &s.name, media, report))
+        .map(|p| map_page(p, &s.name, &s.scope, media, report))
         .collect();
     Section {
         display_name: Some(s.name.clone()),
@@ -734,6 +779,7 @@ mod tests {
         let s = export_section(
             &ExportSection {
                 name: "S".into(),
+                scope: String::new(),
                 color: None,
                 pages: vec![ExportPage {
                     title: "T".into(),
@@ -780,10 +826,11 @@ mod tests {
     fn picture_comes_from_media() {
         let png = vec![0x89, b'P', b'N', b'G', 1, 2, 3, 4];
         let mut rep = ExportReport::default();
-        let media = |t: &str| (t == "a.png").then(|| png.clone());
+        let media = |_: &str, t: &str| (t == "a.png").then(|| png.clone());
         let s = export_section(
             &ExportSection {
                 name: "S".into(),
+                scope: String::new(),
                 color: None,
                 pages: vec![ExportPage {
                     title: "P".into(),
@@ -813,6 +860,7 @@ mod tests {
             color: None,
             sections: vec![ExportSection {
                 name: "One".into(),
+                scope: String::new(),
                 color: Some((1, 2, 3)),
                 pages: vec![ExportPage {
                     title: "P".into(),
@@ -837,6 +885,7 @@ mod tests {
         let s = export_section(
             &ExportSection {
                 name: "S".into(),
+                scope: String::new(),
                 color: None,
                 pages: vec![ExportPage {
                     title: "P".into(),

@@ -195,6 +195,16 @@ pub fn suggested_folder(parent: &Path, source: &Path) -> PathBuf {
 
 /// Read `source` and map it, without writing anything.
 pub fn map_file(source: &Path, tags: &TagSet) -> Result<Imported, ImportError> {
+    map_file_with(source, tags, true)
+}
+
+/// Like [`map_file`]; with `report_page` false the "Import report" section is left out (a
+/// notebook that stays in OneNote format has only the file's pages).
+pub fn map_file_with(
+    source: &Path,
+    tags: &TagSet,
+    report_page: bool,
+) -> Result<Imported, ImportError> {
     let opts = ReadOptions::default();
     let ext = source
         .extension()
@@ -224,6 +234,7 @@ pub fn map_file(source: &Path, tags: &TagSet) -> Result<Imported, ImportError> {
         source_name,
         tags: tags.clone(),
         fallback_section_name: fallback,
+        report_page,
     };
     let source_name = source
         .file_name()
@@ -366,7 +377,7 @@ pub fn import_to_folder(source: &Path, out: &Path, tags: &TagSet) -> Result<Writ
     })
 }
 
-fn write_nodes(
+pub(crate) fn write_nodes(
     parent: &Path,
     nodes: &[ImportNode],
     failed: &mut Vec<String>,

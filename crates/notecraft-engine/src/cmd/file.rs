@@ -137,7 +137,15 @@ pub(super) fn register_notebook(
     folder: &Path,
     nav: NavOpened,
 ) -> Vec<String> {
-    let NavOpened { opened, titles } = nav;
+    let NavOpened {
+        opened,
+        titles,
+        onenote,
+    } = nav;
+    if let Some(loaded) = onenote {
+        session.adopt_onenote(*loaded);
+        return opened.warnings;
+    }
     let notebook_id = opened.notebook.id.clone();
     session.open_notebook(opened.notebook);
     session.set_notebook_root(&notebook_id, folder);

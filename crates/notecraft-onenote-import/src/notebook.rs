@@ -34,6 +34,9 @@ pub struct ImportOptions {
     pub tags: TagSet,
     /// The name to give a section that has none (a single `.one` file: its file name).
     pub fallback_section_name: Option<String>,
+    /// Put the "Import report" section first (an import into a new notebook). A notebook that
+    /// stays in OneNote format has no report page: its pages are the file's pages.
+    pub report_page: bool,
 }
 
 struct PPage<'a> {
@@ -315,6 +318,7 @@ fn map_nodes(shared: &mut Shared, nodes: Vec<PNode<'_>>) -> Vec<ImportNode> {
                     dir,
                     name,
                     color,
+                    guid: Some(section.guid.clone()).filter(|g| !g.is_empty()),
                     pages: mapped,
                 }));
             }
@@ -356,7 +360,7 @@ fn run(
     };
     let mut top = Taken::default();
     // The report page is the first thing in the notebook.
-    let report_dir = top.claim(REPORT_NAME);
+    let report_dir = opts.report_page.then(|| top.claim(REPORT_NAME));
     let mut plan = planner.plan_entries(entries, groups, &[], &mut top, 0);
     let mut counts = HashMap::new();
     count_stems(&plan, &mut counts);
@@ -387,18 +391,23 @@ fn run(
     let mut summary = summary;
     summary.custom_tags = custom_tags.len();
     let text = report.render(&opts.source_name, &summary);
-    let mut all = vec![ImportNode::Section(ImportSection {
-        dir: report_dir,
-        name: REPORT_NAME.to_owned(),
-        color: None,
-        pages: vec![ImportPage {
-            file: format!("{REPORT_NAME}.md"),
-            title: REPORT_NAME.to_owned(),
-            level: 0,
-            text,
-            attachments: Vec::new(),
-        }],
-    })];
+    let mut all = Vec::new();
+    if let Some(report_dir) = report_dir {
+        all.push(ImportNode::Section(ImportSection {
+            dir: report_dir,
+            name: REPORT_NAME.to_owned(),
+            color: None,
+            guid: None,
+            pages: vec![ImportPage {
+                file: format!("{REPORT_NAME}.md"),
+                title: REPORT_NAME.to_owned(),
+                level: 0,
+                text,
+                attachments: Vec::new(),
+                guid: None,
+            }],
+        }));
+    }
     all.append(&mut nodes);
     Imported {
         name: opts.notebook_name,
