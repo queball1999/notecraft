@@ -12,6 +12,9 @@ use notecraft_onenote::{read_section, read_toc, NoFiles};
 
 #[path = "common/sample.rs"]
 mod sample;
+#[path = "common/canon.rs"]
+mod canon;
+use canon::canonical;
 use sample::sample_section;
 
 #[test]
@@ -25,6 +28,14 @@ fn section_writes_strictly_and_reads_back() {
     assert_eq!(r.value.pages[0].title, "First");
     assert_eq!(r.value.pages[1].level, 2);
     assert_eq!(r.value.display_name.as_deref(), Some("Sec"));
+}
+
+#[test]
+fn round_trip_is_canonical() {
+    let s = sample_section();
+    let w = write_section(&s, &WriteOptions::default()).unwrap();
+    let r = read_section(&w.bytes, &NoFiles, &ReadOptions::default()).unwrap();
+    assert_eq!(canonical(&r.value), canonical(&s));
 }
 
 #[test]
