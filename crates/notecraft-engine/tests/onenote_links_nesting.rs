@@ -13,7 +13,7 @@ use notecraft_onenote::observed::structure::{render, structure};
 use notecraft_onenote::tree::*;
 use notecraft_onenote::write::emit::write_section;
 use notecraft_onenote::write::strict;
-use notecraft_onenote::write::{PageDetail, WriteOptions};
+use notecraft_onenote::write::{LinkLayout, PageDetail, WriteOptions};
 use notecraft_onenote::{read_section, NoFiles, ReadOptions};
 use notecraft_onenote_export::*;
 use notecraft_onenote_import::{import_section, ImportNode, ImportOptions};
@@ -247,4 +247,76 @@ fn every_page_node_has_an_identifier_of_its_own() {
         .value;
     let guids: std::collections::HashSet<_> = back.pages.iter().map(|p| p.guid.clone()).collect();
     assert_eq!(guids.len(), 3);
+}
+
+/// The link property ids of the character formatting objects, in the order they are listed.
+fn link_formats(l: &[String]) -> Vec<String> {
+    objects(l, "0x0012004d")
+        .into_iter()
+        .filter(|f| f.contains("0x1e14:2=true"))
+        .cloned()
+        .collect()
+}
+
+fn at(s: &str, needle: &str) -> usize {
+    s.find(needle)
+        .unwrap_or_else(|| panic!("{needle} not in {s}"))
+}
+
+#[test]
+fn the_link_formatting_lists_its_properties_in_ascending_order() {
+    let s = export(&[("Link", 1, "A [web link](https://example.org/a) here.\n")]);
+    assert_eq!(
+        WriteOptions::default().link_layout,
+        LinkLayout::Observed,
+        "the default is the observed layout"
+    );
+    assert_eq!(WriteOptions::default().page_detail, PageDetail::Full);
+    let (_, l) = dump(&s, &WriteOptions::default());
+    let f = link_formats(&l);
+    assert_eq!(f.len(), 2, "{f:#?}");
+    for x in &f {
+        // Hyperlink 0x1e14, then Hidden 0x1e16 (field code only), then HyperlinkProtected 0x1e19.
+        assert!(at(x, "0x1e14:") < at(x, "0x1e19:"), "{x}");
+        if x.contains("0x1e16:") {
+            assert!(at(x, "0x1e14:") < at(x, "0x1e16:") && at(x, "0x1e16:") < at(x, "0x1e19:"));
+        }
+    }
+    // The batch 3 and 4 order is still available for the hand check.
+    let (_, l) = dump(
+        &s,
+        &WriteOptions {
+            link_layout: LinkLayout::Legacy,
+            ..WriteOptions::default()
+        },
+    );
+    let code = link_formats(&l)
+        .into_iter()
+        .find(|x| x.contains("0x1e16:"))
+        .unwrap();
+    assert!(at(&code, "0x1e16:") < at(&code, "0x1e14:"), "{code}");
+}
+
+#[test]
+fn the_link_layout_variants_take_one_flag_away() {
+    let s = export(&[("Link", 1, "A [web link](https://example.org/a) here.\n")]);
+    let flags = |layout| {
+        let (_, l) = dump(
+            &s,
+            &WriteOptions {
+                link_layout: layout,
+                ..WriteOptions::default()
+            },
+        );
+        let f = link_formats(&l);
+        (
+            f.iter().filter(|x| x.contains("0x1e16:2=true")).count(),
+            f.iter().filter(|x| x.contains("0x1e19:2=true")).count(),
+            f.len(),
+        )
+    };
+    assert_eq!(flags(LinkLayout::Observed), (1, 2, 2));
+    assert_eq!(flags(LinkLayout::NoProtected), (1, 0, 2));
+    // Without Hidden the field code run and the display runs share one formatting object.
+    assert_eq!(flags(LinkLayout::NoHidden), (0, 1, 1));
 }
