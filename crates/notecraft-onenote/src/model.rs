@@ -889,6 +889,7 @@ impl<'s> Walk<'s> {
         if let Some(meta) = self.view.roots.get(&2).copied() {
             if let Some(mps) = self.load_as(meta, 0, jcid::SECTION_META_DATA) {
                 section.display_name = self.wz(&mps, prop::SECTION_DISPLAY_NAME);
+                section.color = Self::color(&mps, observed::ids::prop::SECTION_COLOR);
             }
         }
         series

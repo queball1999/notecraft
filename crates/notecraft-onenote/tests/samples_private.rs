@@ -85,3 +85,33 @@ fn rule_and_color_sample() {
     assert_eq!(with_color, 3);
     assert!(presets.contains(&2) && presets.contains(&7));
 }
+
+#[test]
+fn package_section_colors_and_names() {
+    let Some(dir) = std::env::var_os("NOTECRAFT_ONENOTE_SAMPLES") else {
+        return;
+    };
+    let Ok(bytes) = std::fs::read(PathBuf::from(dir).join("S13-notebook.onepkg")) else {
+        return;
+    };
+    let nb = notecraft_onenote::read_package(&bytes, &ReadOptions::default())
+        .expect("package reads")
+        .value;
+    let mut sections: Vec<&notecraft_onenote::tree::Section> = Vec::new();
+    let mut skipped = 0;
+    for e in nb
+        .entries
+        .iter()
+        .chain(nb.groups.iter().flat_map(|g| g.entries.iter()))
+    {
+        match e {
+            notecraft_onenote::tree::NotebookEntry::Section(s) => sections.push(s),
+            notecraft_onenote::tree::NotebookEntry::Skipped(_) => skipped += 1,
+        }
+    }
+    assert_eq!((sections.len(), skipped, nb.groups.len()), (3, 0, 1));
+    assert!(sections.iter().all(|s| s.color.is_some()));
+    assert!(sections
+        .iter()
+        .all(|s| s.display_name.as_deref().is_some_and(|n| !n.is_empty())));
+}

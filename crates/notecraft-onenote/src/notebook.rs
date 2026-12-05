@@ -148,8 +148,12 @@ fn toc_entry(
     TocSection {
         guid,
         file_name,
-        color: None,
-        order,
+        color: eps
+            .u32(crate::observed::ids::prop::SECTION_COLOR)
+            .and_then(crate::model::colorref),
+        order: eps
+            .u32(crate::observed::ids::prop::TOC_ORDER)
+            .unwrap_or(order),
     }
 }
 
@@ -239,6 +243,7 @@ fn assemble(
         .collect();
     let mut used: BTreeSet<String> = BTreeSet::new();
     let mut entries = Vec::new();
+    let mut group_colors: BTreeMap<String, Option<crate::tree::Rgb>> = BTreeMap::new();
     if let Some(toc) = toc {
         for s in &toc.sections {
             let candidates = [s.file_name.clone(), format!("{}.one", s.file_name)];
@@ -254,7 +259,14 @@ fn assemble(
             match chosen {
                 Some((name, bytes)) => {
                     used.insert(name.clone());
-                    entries.push(read_one(&bytes, dir, &name, folder, opts, warnings));
+                    entries.push(read_one(
+                        s.color, &bytes, dir, &name, folder, opts, warnings,
+                    ));
+                }
+                None if is_group_dir(all, dir, &s.file_name) => {
+                    // A section group (observed): its entry names the folder and carries the
+                    // group color. The folder is read below.
+                    group_colors.insert(s.file_name.clone(), s.color);
                 }
                 None => entries.push(NotebookEntry::Skipped(SkippedSection {
                     name: s.file_name.clone(),
@@ -280,7 +292,7 @@ fn assemble(
             );
         }
         if let Some(bytes) = folder.read(&join(dir, name)) {
-            entries.push(read_one(&bytes, dir, name, folder, opts, warnings));
+            entries.push(read_one(None, &bytes, dir, name, folder, opts, warnings));
         }
     }
     // Section groups: subfolders that hold their own table of contents.
@@ -324,8 +336,7 @@ fn assemble(
             );
             groups.push(SectionGroup {
                 name: name.clone(),
-                // Decision 7: groups keep the default color; the report lists them.
-                color: None,
+                color: group_colors.get(name).copied().flatten(),
                 entries: e,
                 groups: g,
             });
@@ -334,7 +345,17 @@ fn assemble(
     (entries, groups)
 }
 
+/// Whether `name` is a subfolder of `dir` that holds files (a section group, observed).
+fn is_group_dir(all: &[String], dir: &str, name: &str) -> bool {
+    if name.is_empty() || name.contains('/') {
+        return false;
+    }
+    let sub = format!("{}/", join(dir, name));
+    all.iter().any(|p| p.starts_with(sub.as_str()))
+}
+
 fn read_one(
+    toc_color: Option<crate::tree::Rgb>,
     bytes: &[u8],
     dir: &str,
     name: &str,
@@ -351,6 +372,9 @@ fn read_one(
         Ok(r) => {
             warnings.extend(r.warnings);
             let mut section = r.value;
+            if section.color.is_none() {
+                section.color = toc_color;
+            }
             // A real section file has no SectionDisplayName (observed): OneNote shows the file
             // name without its extension as the section name.
             if section

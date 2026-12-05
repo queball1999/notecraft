@@ -44,6 +44,11 @@ pub mod prop {
     /// Rule set: the spacing between lines.
     pub const RULE_SPACING: u32 = 0x3532;
 
+    /// Section file metadata and table of contents entry: the section color (COLORREF).
+    pub const SECTION_COLOR: u32 = 0x1CBE;
+    /// Table of contents entry: the position of the section in the notebook.
+    pub const TOC_ORDER: u32 = 0x1CB9;
+
     /// Every property id of this module (the reader does not report them as unknown).
     pub const ALL: &[u32] = &[
         INK_GROUP,
@@ -58,5 +63,7 @@ pub mod prop {
         RULE_COLOR,
         RULE_ANGLE,
         RULE_SPACING,
+        SECTION_COLOR,
+        TOC_ORDER,
     ];
 }
