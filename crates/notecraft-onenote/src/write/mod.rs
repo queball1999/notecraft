@@ -12,6 +12,7 @@ pub mod carry;
 pub mod crc;
 pub mod deflate;
 pub mod emit;
+pub mod icon;
 pub mod ids;
 pub mod layout;
 pub mod md5;

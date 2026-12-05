@@ -5,7 +5,7 @@
 
 use super::cabw::{write_cab, Pack, PackEntry};
 use super::emit::write_section;
-use super::ids::IdSource;
+use super::ids::{Fingerprint, IdSource};
 use super::toc::write_toc;
 use super::{NoteKind, WriteNote, WriteOptions, WriteResult, Written};
 use crate::guid::Guid;
@@ -148,14 +148,47 @@ impl Ctx<'_> {
     }
 }
 
+fn entries_fingerprint(f: &mut Fingerprint, entries: &[NotebookEntry], groups: &[SectionGroup]) {
+    for e in entries.iter().take(1000) {
+        match e {
+            NotebookEntry::Section(s) => {
+                f.str(s.display_name.as_deref().unwrap_or(""));
+                f.num(s.pages.len() as i64);
+                for p in s.pages.iter().take(100) {
+                    f.str(&p.title);
+                }
+            }
+            NotebookEntry::Skipped(sk) => {
+                f.str(&sk.name);
+            }
+        }
+    }
+    for g in groups.iter().take(1000) {
+        f.str(&g.name);
+        entries_fingerprint(f, &g.entries, &g.groups);
+    }
+}
+
+fn notebook_fingerprint(nb: &Notebook) -> u64 {
+    let mut f = Fingerprint::default();
+    f.str(nb.name.as_deref().unwrap_or(""));
+    entries_fingerprint(&mut f, &nb.entries, &nb.groups);
+    f.value()
+}
+
 /// The files of a notebook folder: a table of contents, the sections, and the section group
 /// folders, each with its own table of contents. Paths use `/`.
 pub fn notebook_files(
     nb: &Notebook,
     opts: &WriteOptions,
 ) -> WriteResult<(Vec<PackEntry>, Vec<WriteNote>)> {
+    // The notebook's own identifiers (and its sections') depend on what it holds, so two
+    // notebooks written with the default seed do not share table of contents or section GUIDs.
+    let mixed = WriteOptions {
+        seed: opts.seed ^ notebook_fingerprint(nb),
+    };
     let mut cx = Ctx {
-        opts,
+        opts: &mixed,
         counter: 0,
         entries: Vec::new(),
         notes: Vec::new(),

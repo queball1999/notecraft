@@ -4,7 +4,7 @@
 //! (2.2.x property sets, 2.1.x structure) that the reader reads it from. PropertyID types come
 //! from the table of [MS-ONE] 2.1.12. docs/onenote-write.md section 1.3.
 
-use super::ids::{IdSource, OidAlloc};
+use super::ids::{Fingerprint, IdSource, OidAlloc};
 use super::layout::{build, prop, FileOut, Kind, ObjBody, ObjOut, SpaceOut};
 use super::{NoteKind, WriteError, WriteNote, WriteOptions, WriteResult, Written};
 use crate::guid::{ExGuid, Guid};
@@ -25,6 +25,10 @@ const TIME32_EPOCH_UNIX: i64 = 315_532_800;
 const FILETIME_UNIX_EPOCH_SECS: i64 = 11_644_473_600;
 /// SchemaRevisionInOrderToRead of OneNote 2016 and later (observed: 0x28 in every sample).
 const SCHEMA_REVISION: u32 = 0x28;
+/// The time used where one is required and nothing in the tree gives it (2025-01-01 UTC).
+const DEFAULT_TIME: UnixTime = 1_735_689_600;
+/// en-US, the language of text objects that need one ([MS-ONE] 2.3.26).
+const LANG_EN_US: u32 = 1033;
 
 // ----- value helpers -----
 
@@ -169,6 +173,11 @@ fn clean_target(t: &str) -> String {
         .collect()
 }
 
+/// The format contains the numbering character U+FFFD ([MS-ONE] 2.3.20).
+fn numbered_format(f: &str) -> bool {
+    f.contains('\u{FFFD}')
+}
+
 fn parse_guid(s: &Option<String>, ids: &mut IdSource) -> Guid {
     s.as_deref()
         .and_then(Guid::parse)
@@ -188,6 +197,37 @@ fn image_ext(f: ImageFormat) -> &'static str {
     }
 }
 
+/// NoteTagPropertyStatus of a normal tag ([MS-ONE] 2.3.87): bit 0 has a label, bit 1 has a font
+/// color, bit 2 has a highlight color, bit 3 has an icon. Observed: OneNote writes 15 for its
+/// own default tags (identities below 30) also when no color property is written (their colors
+/// come from the program), and only the label bit for a custom tag without icon or color.
+fn normal_status_bits(t: &NoteTag) -> u32 {
+    let mut b = 0u32;
+    if t.label.as_deref().is_some_and(|l| !l.is_empty()) {
+        b |= 1;
+    }
+    if t.text_color.is_some() || t.action_item_type < 30 {
+        b |= 2;
+    }
+    if t.highlight.is_some() || t.action_item_type < 30 {
+        b |= 4;
+    }
+    if t.shape != 0 {
+        b |= 8;
+    }
+    b
+}
+
+/// NoteTagPropertyStatus of a task tag: label, font color, highlight and icon bits, plus the
+/// bit of its due date kind (bits 6 to 11 for 100 to 105).
+fn task_status_bits(action_type: u16, shape: u16) -> u32 {
+    let mut b = 0b0111;
+    if shape != 0 {
+        b |= 8;
+    }
+    b | (1u32 << (6 + u32::from(action_type.saturating_sub(100).min(5))))
+}
+
 // ----- the page emitter -----
 
 struct PageWriter<'a, 'n> {
@@ -197,6 +237,8 @@ struct PageWriter<'a, 'n> {
     formats: HashMap<String, ExGuid>,
     styles: HashMap<String, ExGuid>,
     tag_defs: HashMap<String, ExGuid>,
+    /// The time written where a time is required and the tree has none (page modified time).
+    now: UnixTime,
 }
 
 impl PageWriter<'_, '_> {
@@ -266,38 +308,69 @@ impl PageWriter<'_, '_> {
         Some(o)
     }
 
-    /// NoteTagStates ([MS-ONE] 2.2.88): one NoteTagState per tag, each pointing at a shared
-    /// definition (2.2.41).
+    /// NoteTagStates ([MS-ONE] 2.2.88): one NoteTagState per tag. A normal tag points at a
+    /// shared definition (2.2.41); a task tag carries its definition in the state (2.2.42).
     fn tags(&mut self, tags: &[NoteTag], ps: &mut Ps) {
         if tags.is_empty() {
             return;
         }
         let mut sets: Vec<PropSet> = Vec::new();
+        let mut used: Vec<u16> = Vec::new();
         for t in tags.iter().take(9) {
-            let key = format!(
-                "{}|{}|{:?}|{:?}|{:?}",
-                t.shape, t.action_item_type, t.label, t.highlight, t.text_color
-            );
-            let def = match self.tag_defs.get(&key) {
-                Some(o) => *o,
-                None => {
-                    let mut d = Ps::new();
-                    d.u16(pid::ACTION_ITEM_TYPE, t.action_item_type);
-                    d.u16(pid::NOTE_TAG_SHAPE, t.shape);
-                    d.opt_wz(pid::NOTE_TAG_LABEL, &t.label);
-                    d.color(pid::NOTE_TAG_HIGHLIGHT_COLOR, t.highlight);
-                    d.color(pid::NOTE_TAG_TEXT_COLOR, t.text_color);
-                    let o = self.sp.add(jcid::NOTE_TAG_SHARED_DEFINITION, d);
-                    self.tag_defs.insert(key, o);
-                    o
-                }
-            };
+            // The identities in one array MUST be unique (2.2.88).
+            if used.contains(&t.action_item_type) {
+                continue;
+            }
+            used.push(t.action_item_type);
+            let created = t.created.unwrap_or(self.now);
             let mut st = Ps::new();
-            st.oid(pid::NOTE_TAG_DEFINITION_OID, def);
-            st.time(pid::NOTE_TAG_CREATED, t.created);
-            st.time(pid::NOTE_TAG_COMPLETED, t.completed_at);
-            st.u16(pid::ACTION_ITEM_STATUS, u16::from(t.completed));
-            st.time(pid::TASK_TAG_DUE_DATE, t.due);
+            if t.task {
+                // ActionItemType 100 to 105, shape, status bits, schema version, due date.
+                let at = t.action_item_type.clamp(100, 105);
+                st.u16(pid::ACTION_ITEM_TYPE, at);
+                st.u16(pid::NOTE_TAG_SHAPE, t.shape);
+                st.u32(pid::NOTE_TAG_PROPERTY_STATUS, task_status_bits(at, t.shape));
+                st.u8(pid::ACTION_ITEM_SCHEMA_VERSION, 0);
+                st.time(pid::TASK_TAG_DUE_DATE, Some(t.due.unwrap_or(created)));
+            } else {
+                let key = format!(
+                    "{}|{}|{:?}|{:?}|{:?}",
+                    t.shape, t.action_item_type, t.label, t.highlight, t.text_color
+                );
+                let def = match self.tag_defs.get(&key) {
+                    Some(o) => *o,
+                    None => {
+                        let mut d = Ps::new();
+                        d.u8(pid::ACTION_ITEM_SCHEMA_VERSION, 0);
+                        d.u16(pid::ACTION_ITEM_TYPE, t.action_item_type.min(99));
+                        d.u16(pid::NOTE_TAG_SHAPE, t.shape);
+                        d.u32(pid::NOTE_TAG_PROPERTY_STATUS, normal_status_bits(t));
+                        d.opt_wz(pid::NOTE_TAG_LABEL, &t.label);
+                        d.color(pid::NOTE_TAG_HIGHLIGHT_COLOR, t.highlight);
+                        d.color(pid::NOTE_TAG_TEXT_COLOR, t.text_color);
+                        let o = self.sp.add(jcid::NOTE_TAG_SHARED_DEFINITION, d);
+                        self.tag_defs.insert(key, o);
+                        o
+                    }
+                };
+                st.oid(pid::NOTE_TAG_DEFINITION_OID, def);
+            }
+            // A tag with no check box is always complete, and its completion time is its
+            // creation time (2.1.9); an open check box has completion time zero.
+            let boxed = t.checkable || t.task;
+            let done = t.completed || !boxed;
+            st.u32(pid::NOTE_TAG_CREATED, time32(created));
+            let completed_at = match (done, boxed) {
+                (false, _) => 0,
+                (true, false) => time32(created),
+                (true, true) => time32(t.completed_at.unwrap_or(created)),
+            };
+            st.u32(pid::NOTE_TAG_COMPLETED, completed_at);
+            let mut status = u16::from(done);
+            if t.task {
+                status |= 0b100;
+            }
+            st.u16(pid::ACTION_ITEM_STATUS, status);
             sets.push(st.set());
         }
         ps.put(pid::NOTE_TAG_STATES, PropValue::Array(sets));
@@ -401,7 +474,13 @@ impl PageWriter<'_, '_> {
         if let Some(r) = l.restart {
             ps.u32(pid::LIST_RESTART, r);
         }
-        ps.opt_wz(pid::LIST_FONT, &l.font);
+        // ListFont MUST be set for a bulleted item, and exactly one of ListFont and Font is
+        // set ([MS-ONE] 2.2.25); a number gets it too.
+        match &l.font {
+            Some(f) => ps.wz(pid::LIST_FONT, f),
+            None if numbered_format(&l.format) => ps.wz(pid::LIST_FONT, "Calibri"),
+            None => ps.wz(pid::LIST_FONT, "Arial"),
+        }
         if let Some(s) = l.font_size {
             ps.u16(pid::FONT_SIZE, s);
         }
@@ -425,6 +504,12 @@ impl PageWriter<'_, '_> {
                 "a picture without bytes was written empty",
             ),
         }
+        // Observed: OneNote writes a modified time and the language of every complete picture
+        // (LanguageID MUST be set when the upload is complete, [MS-ONE] 2.2.24).
+        ps.u32(pid::LAST_MODIFIED_TIME, time32(self.now));
+        if img.data.is_some() {
+            ps.u32(pid::LANGUAGE_ID, LANG_EN_US);
+        }
         ps.opt_wz(pid::IMAGE_ALT_TEXT, &img.alt_text);
         ps.opt_wz(pid::IMAGE_FILENAME, &img.file_name);
         ps.opt_wz(pid::WZ_HYPERLINK_URL, &img.hyperlink);
@@ -441,6 +526,7 @@ impl PageWriter<'_, '_> {
 
     fn embedded_file(&mut self, f: &EmbeddedFile) -> ExGuid {
         let mut ps = Ps::new();
+        ps.u32(pid::LAST_MODIFIED_TIME, time32(self.now));
         match &f.data {
             Some(d) => {
                 let ext = f.extension.clone().unwrap_or_default();
@@ -452,19 +538,41 @@ impl PageWriter<'_, '_> {
                 "an attachment without bytes was written empty",
             ),
         }
-        if let Some(icon) = &f.icon {
-            let c = self.sp.file(jcid::PICTURE_CONTAINER14, ".png", icon);
-            ps.oid(pid::PICTURE_CONTAINER, c);
-        }
-        ps.opt_wz(pid::EMBEDDED_FILE_NAME, &f.name);
+        // The icon MUST be set ([MS-ONE] 2.2.32; every embedded file of an OneNote file has
+        // one, observed). Without one, the drawn default is used.
+        let (icon, icon_default) = match &f.icon {
+            Some(i) => (i.clone(), false),
+            None => (Arc::new(super::icon::file_icon_png()), true),
+        };
+        let c = self.sp.file(jcid::PICTURE_CONTAINER14, ".png", &icon);
+        ps.oid(pid::PICTURE_CONTAINER, c);
+        let name = f.name.clone().unwrap_or_default();
+        ps.wz(pid::EMBEDDED_FILE_NAME, &name);
         ps.opt_wz(pid::SOURCE_FILEPATH, &f.source_path);
+        // RichEditTextUnicode MUST be set; observed: the file name and one more character.
+        let text: String = name
+            .chars()
+            .filter(|c| *c != '\n' && *c != '\r')
+            .chain(std::iter::once('\0'))
+            .collect();
+        ps.put(
+            pid::RICH_EDIT_TEXT_UNICODE,
+            PropValue::Bytes(text.encode_utf16().flat_map(u16::to_le_bytes).collect()),
+        );
+        ps.u32(pid::LANGUAGE_ID, LANG_EN_US);
+        if f.x.is_none() && f.y.is_none() {
+            // Observed on every file inside an outline element.
+            ps.u32(pid::LAYOUT_ALIGNMENT_IN_PARENT, 1);
+            ps.u32(pid::LAYOUT_ALIGNMENT_SELF, 1);
+        }
         match f.media {
             Some(MediaKind::Audio) => ps.u32(pid::I_RECORD_MEDIA, 1),
             Some(MediaKind::Video) => ps.u32(pid::I_RECORD_MEDIA, 2),
             None => {}
         }
-        ps.opt_f32(pid::PICTURE_WIDTH, f.width);
-        ps.opt_f32(pid::PICTURE_HEIGHT, f.height);
+        let dim = |v: Option<f32>| v.or(icon_default.then_some(super::icon::ICON_HALF_INCHES));
+        ps.opt_f32(pid::PICTURE_WIDTH, dim(f.width));
+        ps.opt_f32(pid::PICTURE_HEIGHT, dim(f.height));
         ps.opt_f32(pid::OFFSET_FROM_PARENT_HORIZ, f.x);
         ps.opt_f32(pid::OFFSET_FROM_PARENT_VERT, f.y);
         self.tags(&f.tags, &mut ps);
@@ -598,6 +706,7 @@ fn write_page(
         formats: HashMap::new(),
         styles: HashMap::new(),
         tag_defs: HashMap::new(),
+        now: page.modified.or(page.created).unwrap_or(DEFAULT_TIME),
     };
     // Title block (2.1.16).
     let mut title_outlines = Vec::new();
@@ -712,6 +821,33 @@ pub enum PageSource {
     Regenerate(SpaceOut),
 }
 
+/// What makes a section different from another one: its name and the titles, levels, and text
+/// of its pages. Mixed into the seed (see [`Fingerprint`]).
+fn section_fingerprint(s: &Section) -> u64 {
+    let mut f = Fingerprint::default();
+    f.str(s.display_name.as_deref().unwrap_or(""));
+    f.num(s.pages.len() as i64);
+    for p in s.pages.iter().take(1000) {
+        f.str(&p.title).num(i64::from(p.level));
+        f.num(p.created.unwrap_or(0));
+        f.num(p.content.len() as i64);
+        for c in p.content.iter().take(64) {
+            if let PageContent::Outline(o) = c {
+                for k in o.children.iter().take(64) {
+                    if let OutlineChild::Element(e) = k {
+                        for c in e.content.iter().take(4) {
+                            if let ElementContent::Text(t) = c {
+                                f.str(&t.text);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    f.value()
+}
+
 /// Write a section as a `.one` file.
 pub fn write_section(section: &Section, opts: &WriteOptions) -> WriteResult<Written> {
     write_section_with(section, &[], opts)
@@ -723,7 +859,7 @@ pub fn write_section_with(
     sources: &[PageSource],
     opts: &WriteOptions,
 ) -> WriteResult<Written> {
-    let mut ids = IdSource::new(opts.seed);
+    let mut ids = IdSource::new(opts.seed ^ section_fingerprint(section));
     let mut notes: Vec<WriteNote> = Vec::new();
     let guid_file = parse_guid(&Some(section.guid.clone()), &mut ids);
     let mut pages: Vec<PageSpace> = Vec::new();

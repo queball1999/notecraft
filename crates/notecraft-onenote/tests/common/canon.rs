@@ -27,6 +27,28 @@ pub fn canonical(s: &Section) -> Section {
         rt.text = out.iter().map(|r| r.text.as_str()).collect();
         rt.runs = out;
     }
+    // The writer adds what OneNote needs: times on a tag, the icon of a file, its name text.
+    fn tags(t: &mut [NoteTag]) {
+        for x in t {
+            x.created = None;
+            x.completed_at = None;
+            x.completed = x.completed && x.checkable;
+            x.due = None;
+        }
+    }
+    fn file(f: &mut EmbeddedFile) {
+        f.icon = None;
+        if f.name.as_deref() == Some("") {
+            f.name = None;
+        }
+        if f.width.is_some_and(|w| (w - 2.0 / 3.0).abs() < 1e-4) {
+            f.width = None;
+        }
+        if f.height.is_some_and(|w| (w - 2.0 / 3.0).abs() < 1e-4) {
+            f.height = None;
+        }
+        tags(&mut f.tags);
+    }
     fn kids(c: &mut [OutlineChild]) {
         for k in c {
             match k {
@@ -37,6 +59,10 @@ pub fn canonical(s: &Section) -> Section {
     }
     fn elem(e: &mut OutlineElement) {
         for l in &mut e.lists {
+            // The writer gives every list item a font (ListFont MUST be set).
+            if matches!(l.font.as_deref(), Some("Arial" | "Calibri")) {
+                l.font = None;
+            }
             let units: Vec<u16> = l.format.encode_utf16().collect();
             let pos = units.iter().position(|u| *u == 0xFFFD);
             l.numbered = pos.is_some();
@@ -44,7 +70,12 @@ pub fn canonical(s: &Section) -> Section {
         }
         for c in &mut e.content {
             match c {
-                ElementContent::Text(t) => runs(t),
+                ElementContent::Text(t) => {
+                    runs(t);
+                    tags(&mut t.tags);
+                }
+                ElementContent::File(f) => file(f),
+                ElementContent::Image(i) => tags(&mut i.tags),
                 ElementContent::Table(t) => {
                     for row in &mut t.cells {
                         for cell in row {
@@ -52,7 +83,6 @@ pub fn canonical(s: &Section) -> Section {
                         }
                     }
                 }
-                _ => {}
             }
         }
         kids(&mut e.children);
@@ -67,8 +97,11 @@ pub fn canonical(s: &Section) -> Section {
             kids(&mut o.children);
         }
         for pc in &mut p.content {
-            if let PageContent::Outline(o) = pc {
-                kids(&mut o.children);
+            match pc {
+                PageContent::Outline(o) => kids(&mut o.children),
+                PageContent::File(f) => file(f),
+                PageContent::Image(i) => tags(&mut i.tags),
+                _ => {}
             }
         }
     }

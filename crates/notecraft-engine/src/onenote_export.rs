@@ -196,6 +196,7 @@ impl Walk<'_> {
             scope: s.rel_path.clone(),
             color: s.color.map(rgb_of),
             pages,
+            tags: None,
         })
     }
 
@@ -343,6 +344,7 @@ impl Collected {
                 source,
                 ..ExportPage::default()
             }],
+            tags: None,
         });
         self.sections += 1;
         self.pages += 1;
