@@ -52,6 +52,9 @@ pub struct WriteOptions {
     /// How much of the page node OneNote itself writes is written (section 14 of
     /// docs/onenote-write.md). Only the hand check files use anything but the default.
     pub page_detail: PageDetail,
+    /// How a text link is laid out in runs (section 15 of docs/onenote-write.md). Only the hand
+    /// check files use anything but the default.
+    pub link_layout: LinkLayout,
 }
 
 impl Default for WriteOptions {
@@ -59,6 +62,7 @@ impl Default for WriteOptions {
         Self {
             seed: 0x4E6F_7465_4372_6166,
             page_detail: PageDetail::Full,
+            link_layout: LinkLayout::Observed,
         }
     }
 }
@@ -74,6 +78,25 @@ pub enum PageDetail {
     Identity,
     /// Identity plus the observed author, margin origin, and text direction properties.
     Full,
+}
+
+/// The run layout of a text link (docs/onenote-write.md section 15). The default is the layout
+/// OneNote's own files have. The other values exist for the batch 5 hand check files, which
+/// take one thing away at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LinkLayout {
+    /// The field code in a run of its own (Hidden, Hyperlink, HyperlinkProtected), the display
+    /// runs with Hyperlink and HyperlinkProtected, and the properties of every character
+    /// formatting object in ascending id order (the order the properties of every other object
+    /// the writer wrote, and every property set of a file that opened cleanly, already follow).
+    Observed,
+    /// What batches 3 and 4 wrote: the same runs, but the properties in the order the writer
+    /// listed them (Hidden before Hyperlink).
+    Legacy,
+    /// Observed, with HyperlinkProtected left out.
+    NoProtected,
+    /// Observed, with the Hidden flag left off the field code run.
+    NoHidden,
 }
 
 /// What the writer could not express (the export report of docs/onenote-write.md section 1.10

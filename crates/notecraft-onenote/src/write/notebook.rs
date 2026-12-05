@@ -66,6 +66,7 @@ impl Ctx<'_> {
                 .seed
                 .wrapping_add(self.counter.wrapping_mul(0x0100_0193)),
             page_detail: self.opts.page_detail,
+            link_layout: self.opts.link_layout,
         }
     }
 
@@ -188,6 +189,7 @@ pub fn notebook_files(
     let mixed = WriteOptions {
         seed: opts.seed ^ notebook_fingerprint(nb),
         page_detail: opts.page_detail,
+        link_layout: opts.link_layout,
     };
     let mut cx = Ctx {
         opts: &mixed,

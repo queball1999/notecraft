@@ -20,7 +20,7 @@ use notecraft_onenote::write::carry::source_spaces;
 use notecraft_onenote::write::crc::crc32;
 use notecraft_onenote::write::emit::{write_section, write_section_with, PageSource};
 use notecraft_onenote::write::strict;
-use notecraft_onenote::write::{PageDetail, WriteOptions};
+use notecraft_onenote::write::{LinkLayout, PageDetail, WriteOptions};
 use notecraft_onenote::{read_section, NoFiles};
 use notecraft_onenote_export::*;
 use notecraft_onenote_import::{import_section, ImportNode, ImportOptions};
@@ -402,4 +402,175 @@ fn write_files_for_the_maintainer() {
         let (w, _) = export_package(&nb, &NoMedia, &opts, Pack::Mszip).unwrap();
         put("K3-control-styles.onepkg", &w.bytes);
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Batch 5 (docs/onenote-write.md section 15): the link files. Synthetic only, so it needs no
+// samples folder.
+// ---------------------------------------------------------------------------------------------
+
+fn link_opts(layout: LinkLayout) -> WriteOptions {
+    WriteOptions {
+        link_layout: layout,
+        ..WriteOptions::default()
+    }
+}
+
+/// One markdown page as a section tree. The section name and the page title are the same text,
+/// and each variant has its own, so the identifiers of two files differ.
+fn md_tree(name: &str, md: &str) -> Section {
+    let mut rep = ExportReport::default();
+    export_section(&section(name, vec![page(name, 1, md)]), &NoMedia, &mut rep)
+}
+
+fn write_checked(name: &str, tree: &Section, opts: &WriteOptions) -> Vec<u8> {
+    let w = write_section(tree, opts).unwrap();
+    if name == "L2" {
+        // A pasted address has a link flag and no field code: the reader notes it, by design.
+        check_rules(name, &w.bytes);
+    } else {
+        check(name, &w.bytes);
+    }
+    // Reads back with no failure.
+    read_section(&w.bytes, &NoFiles, &ReadOptions::default()).unwrap();
+    w.bytes
+}
+
+/// The first paragraph of the first outline of the first page.
+fn first_text(tree: &mut Section) -> &mut RichText {
+    let Some(PageContent::Outline(o)) = tree.pages.first_mut().and_then(|p| p.content.first_mut())
+    else {
+        panic!("no outline");
+    };
+    let Some(OutlineChild::Element(e)) = o.children.first_mut() else {
+        panic!("no element");
+    };
+    match e.content.first_mut() {
+        Some(ElementContent::Text(t)) => t,
+        _ => panic!("no text"),
+    }
+}
+
+/// A pasted address: the text is the address and the run has the Hyperlink flag and nothing else
+/// (observed, docs/onenote-import.md section 13.4).
+fn pasted_address(name: &str) -> Section {
+    let mut tree = md_tree(name, "placeholder\n");
+    let t = first_text(&mut tree);
+    let url = "https://example.org/pasted";
+    t.text = format!("Before {url} after.");
+    let plain = CharFormat::default();
+    let linked = CharFormat {
+        hyperlink: true,
+        ..CharFormat::default()
+    };
+    t.runs = vec![
+        TextRun {
+            text: "Before ".into(),
+            format: plain.clone(),
+        },
+        TextRun {
+            text: url.into(),
+            format: linked,
+        },
+        TextRun {
+            text: " after.".into(),
+            format: plain,
+        },
+    ];
+    tree
+}
+
+/// The files of the fifth hand check (docs/onenote-write.md section 15.4):
+/// `NOTECRAFT_WRITER_OUT=<folder> cargo test -p notecraft-engine --test onenote_write_out
+/// write_batch5 -- --ignored`.
+#[test]
+#[ignore]
+fn write_batch5_for_the_maintainer() {
+    let Ok(dir) = std::env::var("NOTECRAFT_WRITER_OUT") else {
+        return;
+    };
+    let dir = PathBuf::from(dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let put = |name: &str, bytes: &[u8]| std::fs::write(dir.join(name), bytes).unwrap();
+    let alone = "[Example link](https://example.org/one)\n";
+    let mid = "Text before [the link](https://example.org/two) and text after it.\n";
+
+    // L1: the layout of batches 3 and 4 (property order Hidden before Hyperlink), link alone.
+    let t = md_tree("L1 legacy alone", alone);
+    put(
+        "L1-legacy-link-alone.one",
+        &write_checked("L1", &t, &link_opts(LinkLayout::Legacy)),
+    );
+    // L2: a pasted address, Hyperlink only, no field code.
+    let t = pasted_address("L2 pasted address");
+    put(
+        "L2-pasted-address.one",
+        &write_checked("L2", &t, &WriteOptions::default()),
+    );
+    // L3: the fixed layout without HyperlinkProtected.
+    let t = md_tree("L3 no protected", mid);
+    put(
+        "L3-no-hyperlink-protected.one",
+        &write_checked("L3", &t, &link_opts(LinkLayout::NoProtected)),
+    );
+    // L4: the fixed layout, the field code run without Hidden.
+    let t = md_tree("L4 no hidden", mid);
+    put(
+        "L4-field-code-not-hidden.one",
+        &write_checked("L4", &t, &link_opts(LinkLayout::NoHidden)),
+    );
+    // L5: the legacy layout, the link in the middle of a paragraph (L1 has it alone).
+    let t = md_tree("L5 legacy mid", mid);
+    put(
+        "L5-legacy-link-mid-paragraph.one",
+        &write_checked("L5", &t, &link_opts(LinkLayout::Legacy)),
+    );
+    // L6: the legacy layout, two links in two paragraphs.
+    let t = md_tree(
+        "L6 legacy two",
+        "First line with [one link](https://example.org/a) in it.\n\n\
+Second line with [another link](https://example.org/b) in it.\n",
+    );
+    put(
+        "L6-legacy-two-links.one",
+        &write_checked("L6", &t, &link_opts(LinkLayout::Legacy)),
+    );
+    // L7: the fix of section 15.2 (properties in ascending order), the link mid-paragraph.
+    let t = md_tree("L7 fixed mid", mid);
+    put(
+        "L7-fixed-link-mid-paragraph.one",
+        &write_checked("L7", &t, &WriteOptions::default()),
+    );
+    // L8: the fix, the link alone (the pair of L1).
+    let t = md_tree("L8 fixed alone", alone);
+    put(
+        "L8-fixed-link-alone.one",
+        &write_checked("L8", &t, &WriteOptions::default()),
+    );
+
+    // C1: control, one plain page.
+    let t = md_tree("C1 plain", "This is one line of plain text.\n");
+    put(
+        "C1-control-plain.one",
+        &write_checked("C1", &t, &WriteOptions::default()),
+    );
+    // C2: control, the nested bullets of F3.
+    let t = md_tree(
+        "C2 nested",
+        "- top\n  - nested one\n  - nested two\n    - deeper\n- top again\n",
+    );
+    put(
+        "C2-control-nested-bullets.one",
+        &write_checked("C2", &t, &WriteOptions::default()),
+    );
+    // U1: text outside ASCII, no link. A link page is the first one that always has
+    // non-ASCII text (the field code mark), so this separates the text encoding from the link.
+    let t = md_tree(
+        "U1 unicode",
+        "Caf\u{e9} na\u{ef}ve, \u{4e2d}\u{6587}, and a dash \u{2014} in one line.\n",
+    );
+    put(
+        "U1-control-non-ascii-text.one",
+        &write_checked("U1", &t, &WriteOptions::default()),
+    );
 }

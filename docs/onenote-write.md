@@ -1,6 +1,6 @@
 # OneNote write: design for saving and exporting in OneNote's own format (PR 3.18 to 3.20)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-05. Change: section 14 (new): the third hand check (batch 3): the link layout, nested bullets, and the red mark traced to the page sync (fix/onenote-writer-batch3); earlier: section 13 (new): structure changes, search, and the Recycle Bin in a notebook stored in OneNote format (feat/onenote-format-ops); earlier: section 12 (new): the second OneNote hand check (batch 2) and the fixes for the two rejected files, the warning marks, and the lost note tags (fix/onenote-writer-batch2); earlier: section 10.2 updated: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback are built (feat/notebook-properties); earlier: section 11 (new): the OneNote acceptance fix (fix/onenote-writer-accept), section 8 records the first rejection; earlier: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-05. Change: section 15 (new): the fourth hand check (batch 4): nesting fixed, the page node detail confirmed as the sync mark cause, R6 probably a collision, links still flagged, the link code review, and the batch 5 files (fix/onenote-writer-batch4); earlier: section 14 (new): the third hand check (batch 3): the link layout, nested bullets, and the red mark traced to the page sync (fix/onenote-writer-batch3); earlier: section 13 (new): structure changes, search, and the Recycle Bin in a notebook stored in OneNote format (feat/onenote-format-ops); earlier: section 12 (new): the second OneNote hand check (batch 2) and the fixes for the two rejected files, the warning marks, and the lost note tags (fix/onenote-writer-batch2); earlier: section 10.2 updated: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback are built (feat/notebook-properties); earlier: section 11 (new): the OneNote acceptance fix (fix/onenote-writer-accept), section 8 records the first rejection; earlier: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
 
 This doc is the design review step of PR 3.18 to 3.20 (build_plan/05-phase-3-polish-parity.md). It answers decision 15 ("NoteCraft writes `.one` sections and `.onepkg` packages (File > Export, Save As), and a notebook can be stored in OneNote format. Markdown stays the default; the user can switch a notebook's format at any time. The maintainer confirms each writer output opens in OneNote."). PR 3.19 built the writer and the reverse mapping (section 9); the engine side (PR 3.20) is not built. Read docs/onenote-import.md sections 0, 9, 9b, 10, and 11 first: this doc uses their names (the reader `notecraft-onenote`, the mapping crate `notecraft-onenote-import`, "observed", the import report) without repeating them.
 
@@ -478,6 +478,11 @@ Empty until the first hand check. Each entry: date, OneNote version, file, resul
 | 2026-12-05 | Microsoft 365 desktop, Windows | Batch 3: C02e (nested bullets) | Opens; the bullets show at one level |
 | 2026-12-05 | Microsoft 365 desktop, Windows | Batch 3: C02h (link), C02 | Error, will not open |
 | 2026-12-05 | Microsoft 365 desktop, Windows | Batch 3: B2a, B2b, C04, C05, C06, C07, C08, D1-S16 | Red mark on the section tab; View Sync Status: incomplete sync, "OneNote can't sync this page", error code 0xE000020C, one entry per page |
+| 2026-12-05 | Microsoft 365 desktop, Windows | Batch 4: F3, F4 (nested bullets) | Three levels visible: nesting fixed |
+| 2026-12-05 | Microsoft 365 desktop, Windows | Batch 4: K1, K2, K3, R1, R4, R7, R8 | Open cleanly (R1, R4, R7 with the full page node detail; R8 basic is clean as well) |
+| 2026-12-05 | Microsoft 365 desktop, Windows | Batch 4: R2, R3, R5 (basic or identity only page node) | Red mark, "OneNote can't sync this page", error code 0xE000020C: the full page node detail is required, the identifier alone is not enough. Confirmed fixed by the default |
+| 2026-12-05 | Microsoft 365 desktop, Windows | Batch 4: R6 (the real section regenerated, full) | Red mark; open together with K1 (same page identifiers), so probably a collision, unconfirmed |
+| 2026-12-05 | Microsoft 365 desktop, Windows | Batch 4: F1-link, F2 | Open, but OneNote flags the pages (content warning); batch 5 isolates it (section 15) |
 
 OneNote rejected the first files. Section 11 lists the structural differences found against OneNote's own files and fixed; the cause is not yet known, so the bisect files in section 11.4 narrow it down.
 
@@ -832,6 +837,66 @@ Batch 4 (`NOTECRAFT_WRITER_OUT=<folder> NOTECRAFT_ONENOTE_SAMPLES=<samples> carg
 
 Open each group after closing the previous section, and read File > Info > View Sync Status for each file: it names the page that cannot sync.
 
+## 15. Fourth hand check (batch 4) and the link review (fix/onenote-writer-batch4)
+
+Batch 4 (section 14.6) was opened in Microsoft 365 desktop. The page node detail is confirmed as the cause of the sync mark, nesting is fixed, and links are still flagged. No file or content of the maintainer's samples is recorded here.
+
+### 15.1 Results
+
+| File | Result |
+|---|---|
+| F3, F4 (nested bullets) | Three levels visible: nesting fixed (the relative child level on every outline and element, 14.4) |
+| K1, K2, K3 (controls) | Clean |
+| R1 (subpages, full), R4 (two pages, full), R7, R8 (attachment and picture, full and basic) | Clean |
+| R2 (basic), R3 (identity only), R5 (two pages, basic) | Red mark, "OneNote can't sync this page" (error code 0xE000020C) |
+| R6 (the real tags section regenerated, full) | Red mark, probably a duplicate page collision, see 15.2 |
+| F1-link (two links), F2 (formatting, lists, and a link) | The pages open, but OneNote flags them (a content warning) |
+
+### 15.2 Causes
+
+- Sync mark: confirmed. The full page node detail (14.4) is needed, and the entity identifier alone (R3) is not enough. R1 and R4 (Full) are clean and R2, R3, R5 (Basic or Identity) are marked, so some of the observed properties beyond the identifier (the authors, the text direction, the margin origin) are required by the sync. `Full` is the default, so the app writes it. The files R7 and R8 are clean in both modes: the second cause suspected in 14.6 for the attachment page does not exist.
+- R6: the real section regenerated with the full page node was marked. It was open at the same time as K1, a copy of the same section with the same page identifiers, so it is most probably a collision of two sections that have the same pages, not a writer fault. Unconfirmed: open R6 alone, with K1 closed and never opened, to settle it.
+- Links: the pages open but OneNote flags them. Every other feature of F2 passed alone in batch 3 (C02a to C02g), so the link is the trigger. Section 15.3 is the review.
+
+### 15.3 The link review
+
+What was checked against [MS-ONE] and the structure recorded in docs/onenote-import.md 13.4:
+
+| Item | Finding |
+|---|---|
+| Property ids and types | Hyperlink 0x1E14, Hidden 0x1E16, HyperlinkProtected 0x1E19 are bool properties; TextRunIndex 0x1E12 is length-prefixed data (an array of 4 byte values); TextRunFormatting 0x1E13 is an array of object ids. The writer emits each with the type the table of [MS-ONE] 2.1.12 gives (the type is in bits 26 to 30 of the id, a bool carries its value in bit 31). Correct |
+| Run ends | N runs write N-1 ends and N formatting objects. An end is the count of UTF-16 code units before the run's end, summed over the runs, so a character outside the basic plane counts 2 and U+FDDF counts 1. The text goes in RichEditTextUnicode as UTF-16 whenever the paragraph holds the field mark (it is not ASCII). The ends are never past the text length, and the last run runs to the end of the text. Correct; the existing test checks the byte length (3 ends, 12 bytes, 4 formatting objects) |
+| Field code string | U+FDDF, `HYPERLINK`, one space, a double quote, the target, a double quote. The closing quote ends the run; no terminating character is recorded in the observed layout (13.4), and none is written. A target holding a double quote or a control character has those removed (the quote would end the target). Correct as recorded |
+| Required properties | The run flags Hidden, Hyperlink, and HyperlinkProtected are set on the field code run and Hyperlink and HyperlinkProtected on the display runs, as observed. Nothing in the specification marks another property as required for a run. The page node detail is Full. No missing property found |
+| Property order | The character formatting writer listed Hidden (0x1E16) before Hyperlink (0x1E14), and, for the rarely used flags, MathFormatting (0x3401) and TextRunIsEmbeddedObject (0x1E22) before LanguageID (0x1C3B) and Charset (0x1D01). The properties of the formatting that passed alone in batch 3 (bold, italic, underline, strikethrough, super and subscript, font, size, colors, language) were written in ascending id order; a link is the first ordinary feature that put two out of order. The specification text that was read does not say the order is required, so this is a difference from the order of the files that opened clean, not a proven rule. It is the one verifiable difference in the formatting objects of a link |
+
+The review therefore found one candidate. It is not shown to be the cause: the layout (13.4) is observed, and the arithmetic is right. Batch 5 (15.4) tests it against the old order and takes each flag away in turn.
+
+### 15.4 What changed
+
+Writer (`notecraft-onenote`): `WriteOptions::link_layout` (`LinkLayout`): `Observed` (the default), `Legacy` (the batch 3 and 4 property order), `NoProtected` (no HyperlinkProtected), and `NoHidden` (the field code run without Hidden). The character formatting properties (`char_props`) are now written in ascending id order except under `Legacy`. The golden file did not change. The variants other than `Observed` exist for the hand check files only.
+
+Tests (`crates/notecraft-engine/tests/onenote_links_nesting.rs`): the default is `Observed` and `Full`; the link formatting lists Hyperlink, Hidden, HyperlinkProtected in that order; `Legacy` keeps Hidden first; `NoProtected` and `NoHidden` take one flag away.
+
+### 15.5 Batch 5
+
+`NOTECRAFT_WRITER_OUT=<folder> cargo test -p notecraft-engine --test onenote_write_out write_batch5 -- --ignored` writes 11 synthetic files (no samples folder is needed), one page each, each with its own section name and page title. The maintainer's checklist is written next to them.
+
+| File | Layout | What it isolates |
+|---|---|---|
+| L1 | Legacy order, link alone | Is the old layout flagged when the paragraph is only the link |
+| L5 | Legacy order, link mid-paragraph | Text around the link (L1 against L5) |
+| L6 | Legacy order, two links in two paragraphs | A second link (L5 against L6) |
+| L8 | Fixed order, link alone | The fix; pair of L1 |
+| L7 | Fixed order, link mid-paragraph | The fix, what the app writes; pair of L5 |
+| L3 | Fixed order, no HyperlinkProtected | Whether HyperlinkProtected is what OneNote objects to |
+| L4 | Fixed order, field code run without Hidden | Whether Hidden is |
+| L2 | A pasted address, Hyperlink only, no field code | Whether the field code form itself is refused |
+| C1, C2 | Plain page, the nested bullets of F3 | Controls: must be clean |
+| U1 | Accented and Chinese text and a dash, no link | Whether the UTF-16 text path is the trigger and not the link |
+
+Reading: L1, L5, L6 flagged and L7, L8 clean confirms the order. L7 and L8 flagged: L3 clean means HyperlinkProtected, L4 clean means Hidden, L2 clean means the field code form. U1 flagged means the text property (a null terminator after UTF-16 text is the next thing to try; the specification describes the text as null-terminated and the writer writes none).
+
 ## Revision history
 
 | Date | Phase | Change |
@@ -846,3 +911,4 @@ Open each group after closing the previous section, and read File > Info > View 
 | 2026-12-05 | 3 | Section 12 (new) and the section 8 record: the second hand check (batch 2): causes and fixes for C02, C05, the warning marks, and the lost tags; batch 3 (fix/onenote-writer-batch2). |
 | 2026-12-05 | 3 | Section 14 (new) and the section 8 record: the third hand check (batch 3): the observed link layout, child levels, the page node identity as the likely cause of the sync mark, the batch 4 files (fix/onenote-writer-batch3). |
 | 2026-12-05 | 3 | Section 13 (new, feat/onenote-format-ops): structure changes, search, and the Recycle Bin in a notebook stored in OneNote format as built; the crash-safety ordering instead of a journal; NoteCraft's own Recycle Bin store and why; page versions not built and why; 10.4 narrowed. |
+| 2026-12-05 | 3 | Section 15 (new) and the section 8 record: the fourth hand check (batch 4): nesting fixed, the page node detail confirmed as the sync mark cause, R6 probably a collision, the link code review (property order), and the batch 5 link files (fix/onenote-writer-batch4). |

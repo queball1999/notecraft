@@ -7,7 +7,9 @@
 use super::ids::{Fingerprint, IdSource, OidAlloc};
 use super::layout::{build, prop, FileOut, Kind, ObjBody, ObjOut, SpaceOut};
 use super::md5::md5;
-use super::{NoteKind, PageDetail, WriteError, WriteNote, WriteOptions, WriteResult, Written};
+use super::{
+    LinkLayout, NoteKind, PageDetail, WriteError, WriteNote, WriteOptions, WriteResult, Written,
+};
 use crate::guid::{ExGuid, Guid};
 use crate::observed::links::{FIELD_MARK, MAX_TARGET};
 use crate::pid::{jcid, prop as pid};
@@ -240,6 +242,7 @@ struct PageWriter<'a, 'n> {
     tag_defs: HashMap<String, ExGuid>,
     /// The time written where a time is required and the tree has none (page modified time).
     now: UnixTime,
+    link_layout: LinkLayout,
 }
 
 impl PageWriter<'_, '_> {
@@ -253,7 +256,8 @@ impl PageWriter<'_, '_> {
 
     /// jcidParagraphStyleObjectForText and jcidParagraphStyleObject character properties
     /// ([MS-ONE] 2.2.43, 2.2.44).
-    fn char_props(f: &CharFormat, ps: &mut Ps) {
+    fn char_props(&self, f: &CharFormat, ps: &mut Ps) {
+        let start = ps.0.len();
         ps.bool(pid::BOLD, f.bold);
         ps.bool(pid::ITALIC, f.italic);
         ps.bool(pid::UNDERLINE, f.underline);
@@ -277,6 +281,13 @@ impl PageWriter<'_, '_> {
         if let Some(c) = f.charset {
             ps.u8(pid::CHARSET, c);
         }
+        // Ascending property id order, as OneNote's own files list them. The batch 3 and 4
+        // files listed Hidden (0x1E16) before Hyperlink (0x1E14); `Legacy` keeps that.
+        if self.link_layout != LinkLayout::Legacy {
+            if let Some(mine) = ps.0.get_mut(start..) {
+                mine.sort_by_key(|p| p.id);
+            }
+        }
     }
 
     fn format_oid(&mut self, f: &CharFormat) -> ExGuid {
@@ -285,7 +296,7 @@ impl PageWriter<'_, '_> {
             return *o;
         }
         let mut ps = Ps::new();
-        Self::char_props(f, &mut ps);
+        self.char_props(f, &mut ps);
         let o = self.sp.add(jcid::PARAGRAPH_STYLE_OBJECT, ps);
         self.formats.insert(key, o);
         o
@@ -302,7 +313,7 @@ impl PageWriter<'_, '_> {
         let mut ps = Ps::new();
         ps.opt_wz(pid::PARAGRAPH_STYLE_ID, name);
         if let Some(f) = f {
-            Self::char_props(f, &mut ps);
+            self.char_props(f, &mut ps);
         }
         let o = self.sp.add(jcid::PARAGRAPH_STYLE_OBJECT, ps);
         self.styles.insert(key, o);
@@ -391,10 +402,10 @@ impl PageWriter<'_, '_> {
             match r.format.link.as_deref() {
                 Some(target) => {
                     f.hyperlink = true;
-                    f.hyperlink_display = true;
+                    f.hyperlink_display = self.link_layout != LinkLayout::NoProtected;
                     if prev_link != Some(target) {
                         let mut code = f.clone();
-                        code.hidden = true;
+                        code.hidden = self.link_layout != LinkLayout::NoHidden;
                         linked.push((
                             format!("{FIELD_MARK}HYPERLINK \"{}\"", clean_target(target)),
                             code,
@@ -713,6 +724,7 @@ fn write_page(
     ids: &mut IdSource,
     notes: &mut Vec<WriteNote>,
     detail: PageDetail,
+    link_layout: LinkLayout,
 ) -> WriteResult<PageSpace> {
     let gosid = ExGuid::new(ids.guid(), 1);
     let rid = ExGuid::new(ids.guid(), 1);
@@ -725,6 +737,7 @@ fn write_page(
         styles: HashMap::new(),
         tag_defs: HashMap::new(),
         now: page.modified.or(page.created).unwrap_or(DEFAULT_TIME),
+        link_layout,
     };
     // Title block (2.1.16).
     let mut title_outlines = Vec::new();
@@ -931,7 +944,7 @@ pub fn write_section_with(
             });
             continue;
         }
-        let mut ps = write_page(p, &mut ids, &mut notes, opts.page_detail)?;
+        let mut ps = write_page(p, &mut ids, &mut notes, opts.page_detail, opts.link_layout)?;
         if let Some(PageSource::Regenerate(old)) = sources.get(pi) {
             super::carry::reattach_foreign(old, &mut ps.space);
         }
