@@ -63,7 +63,7 @@ fn signed(v: u64) -> i64 {
 /// layout is not the observed one (fewer than two streams, a size that does not divide, or bytes
 /// left over or missing).
 pub fn decode(blob: &[u8], layout: &[u8]) -> Option<Vec<Sample>> {
-    if layout.is_empty() || layout.len() % 32 != 0 {
+    if layout.is_empty() || !layout.len().is_multiple_of(32) {
         return None;
     }
     let streams = layout.len() / 32;
@@ -72,11 +72,11 @@ pub fn decode(blob: &[u8], layout: &[u8]) -> Option<Vec<Sample>> {
     }
     let mut at = 0usize;
     let n = varint(blob, &mut at)?;
-    if n % 2 != 0 {
+    if !n.is_multiple_of(2) {
         return None;
     }
     let total = usize::try_from(n / 2).ok()?;
-    if total % streams != 0 {
+    if !total.is_multiple_of(streams) {
         return None;
     }
     let count = total / streams;

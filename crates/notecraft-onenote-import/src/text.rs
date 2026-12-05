@@ -449,6 +449,15 @@ impl PageCtx<'_> {
     }
 }
 
+/// An address that is its own link text: `http://`, `https://`, or `mailto:`.
+fn is_web_url(text: &str) -> bool {
+    let lower = text.get(..8).unwrap_or(text).to_ascii_lowercase();
+    !text.contains(char::is_whitespace)
+        && (lower.starts_with("http://")
+            || lower.starts_with("https://")
+            || lower.starts_with("mailto:"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -474,13 +483,4 @@ mod tests {
         assert_eq!(lines_of("abc"), ["abc"]);
         assert_eq!(lines_of("\n"), ["", ""]);
     }
-}
-
-/// An address that is its own link text: `http://`, `https://`, or `mailto:`.
-fn is_web_url(text: &str) -> bool {
-    let lower = text.get(..8).unwrap_or(text).to_ascii_lowercase();
-    !text.contains(char::is_whitespace)
-        && (lower.starts_with("http://")
-            || lower.starts_with("https://")
-            || lower.starts_with("mailto:"))
 }
