@@ -1,0 +1,776 @@
+//! NoteCraft L4: map NoteCraft pages to the OneNote tree.
+//!
+//! This is the reverse of `notecraft-onenote-import` (docs/onenote-write.md sections 1.8 and
+//! 1.10). Pages are NoteCraft markdown text; the result is the reader's OneNote tree
+//! ([`notecraft_onenote::tree`]), which `notecraft_onenote::write` turns into `.one`,
+//! `.onetoc2`, and `.onepkg` bytes. Whatever has no OneNote form, or only an approximate one,
+//! is listed in the [`ExportReport`]; an export is never lossy in silence.
+//!
+//! There is no file I/O here (pictures come through the [`Media`] trait), so the crate builds
+//! for wasm32.
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unimplemented,
+    clippy::todo,
+    clippy::unreachable
+)]
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
+#![forbid(unsafe_code)]
+
+use notecraft_markdown::{
+    parse, Align, Block, BlockKind, ListItem as MdListItem, ListKind, Math, Run, Script,
+};
+use notecraft_onenote::model::sniff_image;
+use notecraft_onenote::tree::{
+    CharFormat, ElementContent, Image, ListItem, Notebook, NotebookEntry, NoteTag,
+    Outline, OutlineChild, OutlineElement, Page, PageContent, Rgb, RichText, Section,
+    SectionGroup, Table, TableCell, TextRun, UnixTime,
+};
+use notecraft_onenote::write::cabw::Pack;
+use notecraft_onenote::write::notebook::write_package;
+use notecraft_onenote::write::{NoteKind, WriteError, WriteOptions, Written};
+use std::sync::Arc;
+
+/// Layer number, read by `cargo xtask layers`.
+pub const LAYER: u8 = 4;
+
+/// Deepest nesting of blocks the mapping follows (deeper content is flattened into text).
+const MAX_DEPTH: usize = 24;
+/// Half inches per pixel at 96 dpi (OneNote measures in half inches).
+const HALF_INCH_PER_PX: f32 = 1.0 / 48.0;
+
+/// Where pictures come from: the page's link target, as written in the markdown.
+pub trait Media {
+    fn read(&self, target: &str) -> Option<Vec<u8>>;
+}
+
+/// No pictures at all.
+pub struct NoMedia;
+
+impl Media for NoMedia {
+    fn read(&self, _target: &str) -> Option<Vec<u8>> {
+        None
+    }
+}
+
+impl<F: Fn(&str) -> Option<Vec<u8>>> Media for F {
+    fn read(&self, target: &str) -> Option<Vec<u8>> {
+        self(target)
+    }
+}
+
+/// One page to export.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ExportPage {
+    pub title: String,
+    /// 1 for a page, 2 for a subpage, 3 for a sub-subpage.
+    pub level: u8,
+    pub created: Option<UnixTime>,
+    pub modified: Option<UnixTime>,
+    /// The page text (frontmatter and markdown).
+    pub source: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ExportSection {
+    pub name: String,
+    pub color: Option<(u8, u8, u8)>,
+    pub pages: Vec<ExportPage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ExportGroup {
+    pub name: String,
+    pub color: Option<(u8, u8, u8)>,
+    pub sections: Vec<ExportSection>,
+    pub groups: Vec<ExportGroup>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ExportNotebook {
+    pub name: String,
+    pub color: Option<(u8, u8, u8)>,
+    pub sections: Vec<ExportSection>,
+    pub groups: Vec<ExportGroup>,
+}
+
+/// What kind of loss an [`ExportItem`] reports.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ReportKind {
+    /// A markdown construct with no OneNote form, written as plain text.
+    ConstructAsText,
+    /// A link: the text is written, the target is not (the specifications do not say where
+    /// OneNote stores it).
+    LinkTargetNotWritten,
+    /// A page link `[[Page]]` written as its text.
+    PageLinkAsText,
+    /// An equation written as its LaTeX text.
+    EquationAsText,
+    /// A picture whose bytes were not available.
+    PictureMissing,
+    /// Table column alignment has no cell property in the specification.
+    TableAlignmentNotWritten,
+    /// Color or highlight outside what the property takes, or other approximations.
+    Approximated,
+    /// A section or group color: OneNote keeps it in the table of contents.
+    ColorNotWritten,
+    /// The writer dropped something (see the detail).
+    Dropped,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportItem {
+    pub kind: ReportKind,
+    /// Section and page title, or empty.
+    pub page: String,
+    pub detail: String,
+}
+
+/// Everything the export could not express, by kind and page.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ExportReport {
+    pub items: Vec<ExportItem>,
+}
+
+impl ExportReport {
+    fn push(&mut self, kind: ReportKind, page: &str, detail: impl Into<String>) {
+        self.items.push(ExportItem {
+            kind,
+            page: page.to_owned(),
+            detail: detail.into(),
+        });
+    }
+
+    /// Count of items per kind, in kind order.
+    pub fn counts(&self) -> Vec<(ReportKind, usize)> {
+        let mut v: Vec<(ReportKind, usize)> = Vec::new();
+        for i in &self.items {
+            match v.iter_mut().find(|(k, _)| *k == i.kind) {
+                Some((_, n)) => *n += 1,
+                None => v.push((i.kind, 1)),
+            }
+        }
+        v.sort_unstable();
+        v
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    /// Plain text lines for a report page: one line per kind with the count, then the pages.
+    pub fn lines(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for (k, n) in self.counts() {
+            out.push(format!("{}: {n}", kind_text(k)));
+            let mut pages: Vec<&str> = self
+                .items
+                .iter()
+                .filter(|i| i.kind == k)
+                .map(|i| i.page.as_str())
+                .collect();
+            pages.sort_unstable();
+            pages.dedup();
+            for p in pages.into_iter().take(50) {
+                out.push(format!("  {}", if p.is_empty() { "(notebook)" } else { p }));
+            }
+        }
+        out
+    }
+}
+
+fn kind_text(k: ReportKind) -> &'static str {
+    match k {
+        ReportKind::ConstructAsText => "Markdown construct written as plain text",
+        ReportKind::LinkTargetNotWritten => "Link target not written",
+        ReportKind::PageLinkAsText => "Page link written as text",
+        ReportKind::EquationAsText => "Equation written as text",
+        ReportKind::PictureMissing => "Picture not written",
+        ReportKind::TableAlignmentNotWritten => "Table alignment not written",
+        ReportKind::Approximated => "Approximated",
+        ReportKind::ColorNotWritten => "Color kept in the table of contents only",
+        ReportKind::Dropped => "Not written",
+    }
+}
+
+fn rgb(c: u32) -> Rgb {
+    Rgb(((c >> 16) & 0xFF) as u8, ((c >> 8) & 0xFF) as u8, (c & 0xFF) as u8)
+}
+
+struct Mapper<'a> {
+    media: &'a dyn Media,
+    report: &'a mut ExportReport,
+    page: String,
+}
+
+fn text_of(runs: &[TextRun]) -> String {
+    runs.iter().map(|r| r.text.as_str()).collect()
+}
+
+fn rich(runs: Vec<TextRun>, style: Option<(&str, CharFormat)>) -> RichText {
+    let mut rt = RichText {
+        text: text_of(&runs),
+        runs,
+        ..RichText::default()
+    };
+    if let Some((name, f)) = style {
+        rt.style = Some(name.to_owned());
+        rt.style_format = Some(f);
+    }
+    rt
+}
+
+fn element(content: Vec<ElementContent>, level: usize) -> OutlineElement {
+    OutlineElement {
+        child_level: Some(level.min(255) as u8),
+        content,
+        ..OutlineElement::default()
+    }
+}
+
+fn style_format(size_half_points: u16, bold: bool, italic: bool, font: &str) -> CharFormat {
+    CharFormat {
+        bold,
+        italic,
+        size: Some(size_half_points),
+        font: Some(font.to_owned()),
+        ..CharFormat::default()
+    }
+}
+
+impl Mapper<'_> {
+    fn note(&mut self, kind: ReportKind, detail: impl Into<String>) {
+        let page = self.page.clone();
+        self.report.push(kind, &page, detail);
+    }
+
+    /// Runs of a paragraph: text runs and pictures.
+    fn inline(&mut self, runs: &[Run], base: &CharFormat) -> (Vec<TextRun>, Vec<Image>) {
+        let mut out: Vec<TextRun> = Vec::new();
+        let mut images: Vec<Image> = Vec::new();
+        for r in runs {
+            if r.image {
+                let data = r.link.as_deref().and_then(|t| self.media.read(t));
+                match data {
+                    Some(d) => {
+                        let format = sniff_image(&d);
+                        images.push(Image {
+                            format,
+                            data: Some(Arc::new(d)),
+                            alt_text: Some(r.text.clone()).filter(|t| !t.is_empty()),
+                            file_name: r
+                                .link
+                                .as_deref()
+                                .and_then(|t| t.rsplit('/').next())
+                                .map(str::to_owned),
+                            hyperlink: None,
+                            width: r.image_width.map(|w| f32::from(w) * HALF_INCH_PER_PX),
+                            height: None,
+                            max_width: None,
+                            max_height: None,
+                            x: None,
+                            y: None,
+                            is_background: false,
+                            tags: Vec::new(),
+                        });
+                    }
+                    None => {
+                        self.note(
+                            ReportKind::PictureMissing,
+                            r.link.clone().unwrap_or_default(),
+                        );
+                        out.push(TextRun {
+                            text: r.text.clone(),
+                            format: base.clone(),
+                        });
+                    }
+                }
+                continue;
+            }
+            let mut f = base.clone();
+            f.bold |= r.bold;
+            f.italic |= r.italic;
+            f.underline |= r.underline;
+            f.strikethrough |= r.strike;
+            match r.script {
+                Script::Sub => f.subscript = true,
+                Script::Sup => f.superscript = true,
+                Script::None => {}
+            }
+            if r.code {
+                f.font = Some("Consolas".to_owned());
+            }
+            if let Some(h) = r.highlight {
+                f.highlight = Some(rgb(h));
+            }
+            if let Some(c) = r.color {
+                f.color = Some(rgb(c));
+            }
+            if let Some(s) = r.size_pt {
+                f.size = Some(s.saturating_mul(2));
+            }
+            if let Some(fam) = &r.family {
+                f.font = Some(fam.clone());
+            }
+            if r.math != Math::None {
+                f.math = true;
+                self.note(ReportKind::EquationAsText, r.text.clone());
+            }
+            if let Some(p) = &r.page_link {
+                self.note(ReportKind::PageLinkAsText, p.clone());
+            } else if let Some(l) = &r.link {
+                self.note(ReportKind::LinkTargetNotWritten, l.clone());
+            }
+            let text = if r.text == "\n" {
+                "\u{000B}".to_owned()
+            } else {
+                r.text.clone()
+            };
+            out.push(TextRun { text, format: f });
+        }
+        (out, images)
+    }
+
+    fn paragraph(&mut self, runs: &[Run], style: Option<(&str, CharFormat)>, level: usize) -> OutlineElement {
+        let base = style
+            .as_ref()
+            .map(|(_, f)| CharFormat {
+                bold: f.bold,
+                italic: f.italic,
+                size: f.size,
+                font: f.font.clone(),
+                ..CharFormat::default()
+            })
+            .unwrap_or_default();
+        let (tr, images) = self.inline(runs, &base);
+        let mut content = Vec::new();
+        if !tr.is_empty() || images.is_empty() {
+            content.push(ElementContent::Text(rich(tr, style)));
+        }
+        content.extend(images.into_iter().map(ElementContent::Image));
+        element(content, level)
+    }
+
+    fn table(&mut self, t: &notecraft_markdown::Table) -> Table {
+        let columns = t.header.len().max(t.rows.iter().map(Vec::len).max().unwrap_or(0));
+        if t.align.iter().any(|a| *a != Align::None) {
+            self.note(ReportKind::TableAlignmentNotWritten, "");
+        }
+        let mut rows: Vec<Vec<TableCell>> = Vec::new();
+        let mut all: Vec<&Vec<notecraft_markdown::Cell>> = vec![&t.header];
+        all.extend(t.rows.iter());
+        for (ri, r) in all.iter().enumerate() {
+            let mut cells = Vec::new();
+            for ci in 0..columns {
+                let runs = r.get(ci).map(|c| c.runs.as_slice()).unwrap_or(&[]);
+                let base = CharFormat {
+                    bold: ri == 0,
+                    ..CharFormat::default()
+                };
+                let (tr, images) = self.inline(runs, &base);
+                let mut content = vec![ElementContent::Text(rich(tr, None))];
+                content.extend(images.into_iter().map(ElementContent::Image));
+                cells.push(TableCell {
+                    shading: None,
+                    content: vec![OutlineChild::Element(Box::new(element(content, 0)))],
+                });
+            }
+            rows.push(cells);
+        }
+        let w = (16.0 / columns.max(1) as f32).clamp(2.0, 8.0);
+        Table {
+            rows: rows.len() as u32,
+            columns: columns as u32,
+            column_widths: vec![w; columns.min(255)],
+            borders_visible: true,
+            cells: rows,
+            tags: Vec::new(),
+        }
+    }
+
+    fn list(
+        &mut self,
+        kind: ListKind,
+        items: &[MdListItem],
+        level: usize,
+        depth: usize,
+    ) -> Vec<OutlineChild> {
+        let mut out = Vec::new();
+        for (i, it) in items.iter().enumerate() {
+            let mut e = OutlineElement {
+                child_level: Some((level + 1).min(255) as u8),
+                ..OutlineElement::default()
+            };
+            let mut item = ListItem::default();
+            match kind {
+                ListKind::Ordered(n) => {
+                    item.format = "\u{FFFD}\u{0}.".to_owned();
+                    item.numbered = true;
+                    item.number_style = Some(0);
+                    if i == 0 && n != 1 {
+                        item.restart = Some(n);
+                    }
+                }
+                ListKind::Bullet | ListKind::Task => item.format = "\u{2022}".to_owned(),
+            }
+            e.lists.push(item);
+            let mut first = true;
+            for b in &it.blocks {
+                match &b.kind {
+                    BlockKind::Paragraph { runs } if first => {
+                        let p = self.paragraph(runs, None, level);
+                        e.content = p.content;
+                    }
+                    _ => {
+                        let kids = self.blocks(std::slice::from_ref(b), level + 1, depth + 1, false);
+                        e.children.extend(kids);
+                    }
+                }
+                first = false;
+            }
+            if e.content.is_empty() {
+                e.content.push(ElementContent::Text(rich(Vec::new(), None)));
+            }
+            if let Some(done) = it.task {
+                if let Some(ElementContent::Text(rt)) = e.content.first_mut() {
+                    rt.tags.push(NoteTag {
+                        shape: 3,
+                        action_item_type: 0,
+                        label: Some("To Do".to_owned()),
+                        task: false,
+                        checkable: true,
+                        completed: done,
+                        ..NoteTag::default()
+                    });
+                }
+            }
+            out.push(OutlineChild::Element(Box::new(e)));
+        }
+        out
+    }
+
+    fn blocks(
+        &mut self,
+        blocks: &[Block],
+        level: usize,
+        depth: usize,
+        quote: bool,
+    ) -> Vec<OutlineChild> {
+        let mut out: Vec<OutlineChild> = Vec::new();
+        if depth > MAX_DEPTH {
+            self.note(ReportKind::Dropped, "nesting too deep");
+            return out;
+        }
+        for b in blocks {
+            match &b.kind {
+                BlockKind::Heading { level: h, runs } => {
+                    let (size, italic) = match h {
+                        1 => (32, false),
+                        2 => (28, false),
+                        3 => (24, false),
+                        4 => (24, true),
+                        5 => (22, false),
+                        _ => (22, true),
+                    };
+                    let f = style_format(size, true, italic, "Calibri");
+                    let name = format!("h{h}");
+                    let e = self.paragraph(runs, Some((&name, f)), level);
+                    out.push(OutlineChild::Element(Box::new(e)));
+                }
+                BlockKind::Paragraph { runs } => {
+                    let style = quote.then(|| ("quote", style_format(22, false, true, "Calibri")));
+                    let e = self.paragraph(runs, style, level);
+                    out.push(OutlineChild::Element(Box::new(e)));
+                }
+                BlockKind::List { kind, items, .. } => {
+                    out.extend(self.list(*kind, items, level, depth));
+                }
+                BlockKind::Table(t) => {
+                    let tb = self.table(t);
+                    out.push(OutlineChild::Element(Box::new(element(
+                        vec![ElementContent::Table(tb)],
+                        level,
+                    ))));
+                }
+                BlockKind::Code { literal, .. } => {
+                    let f = style_format(20, false, false, "Consolas");
+                    for line in literal.lines().chain(literal.is_empty().then_some("")) {
+                        let run = TextRun {
+                            text: line.to_owned(),
+                            format: CharFormat {
+                                font: Some("Consolas".to_owned()),
+                                ..CharFormat::default()
+                            },
+                        };
+                        let e = element(
+                            vec![ElementContent::Text(rich(vec![run], Some(("code", f.clone()))))],
+                            level,
+                        );
+                        out.push(OutlineChild::Element(Box::new(e)));
+                    }
+                }
+                BlockKind::Quote { blocks } => {
+                    out.extend(self.blocks(blocks, level, depth + 1, true));
+                }
+                BlockKind::Rule => {
+                    self.note(ReportKind::ConstructAsText, "thematic break");
+                    let run = TextRun {
+                        text: "______".to_owned(),
+                        format: CharFormat::default(),
+                    };
+                    out.push(OutlineChild::Element(Box::new(element(
+                        vec![ElementContent::Text(rich(vec![run], None))],
+                        level,
+                    ))));
+                }
+                BlockKind::Html { literal } => {
+                    self.note(ReportKind::ConstructAsText, "HTML block");
+                    for line in literal.lines().filter(|l| !l.trim().is_empty()) {
+                        let run = TextRun {
+                            text: line.to_owned(),
+                            format: CharFormat::default(),
+                        };
+                        out.push(OutlineChild::Element(Box::new(element(
+                            vec![ElementContent::Text(rich(vec![run], None))],
+                            level,
+                        ))));
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The title block of a page: one outline with the title as text (`IsTitleText`).
+fn title_outline(title: &str) -> Outline {
+    let run = TextRun {
+        text: title.to_owned(),
+        format: CharFormat {
+            font: Some("Calibri Light".to_owned()),
+            size: Some(40),
+            ..CharFormat::default()
+        },
+    };
+    let mut rt = rich(vec![run], None);
+    rt.is_title_text = true;
+    let mut e = element(vec![ElementContent::Text(rt)], 0);
+    e.is_title_text = true;
+    Outline {
+        x: Some(0.0),
+        y: Some(0.0),
+        is_title_text: true,
+        children: vec![OutlineChild::Element(Box::new(e))],
+        ..Outline::default()
+    }
+}
+
+fn map_page(p: &ExportPage, section: &str, media: &dyn Media, report: &mut ExportReport) -> Page {
+    let doc = parse(&p.source);
+    let mut m = Mapper {
+        media,
+        report,
+        page: format!("{section} / {}", p.title),
+    };
+    let children = m.blocks(&doc.blocks, 0, 0, false);
+    let mut content = Vec::new();
+    if !children.is_empty() {
+        content.push(PageContent::Outline(Outline {
+            x: Some(1.0),
+            y: Some(3.0),
+            children,
+            ..Outline::default()
+        }));
+    }
+    Page {
+        title: p.title.clone(),
+        level: p.level.clamp(1, 3),
+        created: p.created,
+        modified: p.modified.or(p.created),
+        width: Some(17.0),
+        height: Some(22.0),
+        margins: Some([1.0, 1.0, 2.0, 2.0]),
+        title_outlines: vec![title_outline(&p.title)],
+        content,
+        ..Page::default()
+    }
+}
+
+/// Map one section.
+pub fn export_section(
+    s: &ExportSection,
+    media: &dyn Media,
+    report: &mut ExportReport,
+) -> Section {
+    let pages = s
+        .pages
+        .iter()
+        .map(|p| map_page(p, &s.name, media, report))
+        .collect();
+    Section {
+        display_name: Some(s.name.clone()),
+        color: s.color.map(|(r, g, b)| Rgb(r, g, b)),
+        pages,
+        ..Section::default()
+    }
+}
+
+fn map_group(g: &ExportGroup, media: &dyn Media, report: &mut ExportReport) -> SectionGroup {
+    SectionGroup {
+        name: g.name.clone(),
+        color: g.color.map(|(r, g, b)| Rgb(r, g, b)),
+        entries: g
+            .sections
+            .iter()
+            .map(|s| NotebookEntry::Section(Box::new(export_section(s, media, report))))
+            .collect(),
+        groups: g.groups.iter().map(|x| map_group(x, media, report)).collect(),
+    }
+}
+
+/// Map a notebook: its sections and section groups.
+pub fn export_notebook(
+    nb: &ExportNotebook,
+    media: &dyn Media,
+    report: &mut ExportReport,
+) -> Notebook {
+    Notebook {
+        name: Some(nb.name.clone()),
+        color: nb.color.map(|(r, g, b)| Rgb(r, g, b)),
+        entries: nb
+            .sections
+            .iter()
+            .map(|s| NotebookEntry::Section(Box::new(export_section(s, media, report))))
+            .collect(),
+        groups: nb.groups.iter().map(|g| map_group(g, media, report)).collect(),
+    }
+}
+
+/// Map and write a notebook as a `.onepkg`, with its report.
+pub fn export_package(
+    nb: &ExportNotebook,
+    media: &dyn Media,
+    opts: &WriteOptions,
+    pack: Pack,
+) -> Result<(Written, ExportReport), WriteError> {
+    let mut report = ExportReport::default();
+    let tree = export_notebook(nb, media, &mut report);
+    let w = write_package(&tree, opts, pack)?;
+    for n in &w.notes {
+        let kind = match n.kind {
+            NoteKind::LinkTarget => ReportKind::LinkTargetNotWritten,
+            NoteKind::MissingData => ReportKind::PictureMissing,
+            NoteKind::Clamped => ReportKind::Approximated,
+            NoteKind::Dropped => ReportKind::Dropped,
+        };
+        if kind != ReportKind::LinkTargetNotWritten {
+            report.push(kind, &n.where_, n.detail.clone());
+        }
+    }
+    Ok((w, report))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use notecraft_onenote::error::ReadOptions;
+    use notecraft_onenote::write::emit::write_section;
+    use notecraft_onenote::write::strict;
+    use notecraft_onenote::{read_section, NoFiles};
+
+    fn export(src: &str) -> (Section, ExportReport) {
+        let mut rep = ExportReport::default();
+        let s = export_section(
+            &ExportSection {
+                name: "S".into(),
+                color: None,
+                pages: vec![ExportPage {
+                    title: "T".into(),
+                    level: 1,
+                    created: Some(1_700_000_000),
+                    modified: None,
+                    source: src.into(),
+                }],
+            },
+            &NoMedia,
+            &mut rep,
+        );
+        (s, rep)
+    }
+
+    #[test]
+    fn rich_page_writes_strictly_and_reads_back() {
+        let src = "# Head\n\nSome **bold** and *italic* text with a [link](https://example.org).\n\n\
+                   - one\n- two\n  - nested\n\n1. a\n2. b\n\n- [ ] todo\n- [x] done\n\n\
+                   | a | b |\n|:--|--|\n| 1 | 2 |\n\n```\ncode\n```\n\n> quoted\n\n---\n";
+        let (sec, rep) = export(src);
+        let w = write_section(&sec, &WriteOptions::default()).unwrap();
+        let problems = strict::check(&w.bytes);
+        assert!(problems.is_empty(), "{problems:#?}");
+        let back = read_section(&w.bytes, &NoFiles, &ReadOptions::default())
+            .unwrap()
+            .value;
+        let page = &back.pages[0];
+        assert_eq!(page.title, "T");
+        assert_eq!(page.created, Some(1_700_000_000));
+        assert!(!page.content.is_empty());
+        let kinds: Vec<ReportKind> = rep.counts().iter().map(|(k, _)| *k).collect();
+        assert!(kinds.contains(&ReportKind::LinkTargetNotWritten));
+        assert!(kinds.contains(&ReportKind::TableAlignmentNotWritten));
+        assert!(kinds.contains(&ReportKind::ConstructAsText));
+    }
+
+    #[test]
+    fn picture_comes_from_media() {
+        let png = vec![0x89, b'P', b'N', b'G', 1, 2, 3, 4];
+        let mut rep = ExportReport::default();
+        let media = |t: &str| (t == "a.png").then(|| png.clone());
+        let s = export_section(
+            &ExportSection {
+                name: "S".into(),
+                color: None,
+                pages: vec![ExportPage {
+                    title: "P".into(),
+                    level: 1,
+                    created: None,
+                    modified: None,
+                    source: "![alt](a.png)\n\n![gone](b.png)\n".into(),
+                }],
+            },
+            &media,
+            &mut rep,
+        );
+        let w = write_section(&s, &WriteOptions::default()).unwrap();
+        let back = read_section(&w.bytes, &NoFiles, &ReadOptions::default())
+            .unwrap()
+            .value;
+        let found = format!("{:?}", back.pages[0].content).contains("Png");
+        assert!(found);
+        assert_eq!(rep.counts(), vec![(ReportKind::PictureMissing, 1)]);
+    }
+
+    #[test]
+    fn package_of_a_notebook() {
+        let nb = ExportNotebook {
+            name: "N".into(),
+            color: None,
+            sections: vec![ExportSection {
+                name: "One".into(),
+                color: Some((1, 2, 3)),
+                pages: vec![ExportPage {
+                    title: "P".into(),
+                    level: 1,
+                    created: None,
+                    modified: None,
+                    source: "hello\n".into(),
+                }],
+            }],
+            groups: vec![],
+        };
+        let (w, _rep) = export_package(&nb, &NoMedia, &WriteOptions::default(), Pack::Mszip).unwrap();
+        let r = notecraft_onenote::read_package(&w.bytes, &ReadOptions::default()).unwrap();
+        assert_eq!(r.value.entries.len(), 1);
+    }
+}

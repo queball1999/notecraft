@@ -1,0 +1,18 @@
+[package]
+name = "notecraft-onenote-export"
+description = "NoteCraft L4: map NoteCraft pages to the OneNote tree for writing .one, .onetoc2, and .onepkg files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+# No file I/O and no new dependencies: the crate maps page text to the OneNote tree in memory
+# and the caller writes the bytes (docs/onenote-write.md section 5).
+[dependencies]
+notecraft-onenote.workspace = true
+notecraft-markdown.workspace = true
