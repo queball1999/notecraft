@@ -88,6 +88,7 @@ pub fn sample_section() -> Section {
         x: Some(0.0),
         y: Some(0.0),
         tags: vec![],
+        printout_group: None,
     };
     let body = OutlineElement {
         content: vec![

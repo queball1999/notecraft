@@ -112,6 +112,8 @@ pub struct Page {
     pub title_outlines: Vec<Outline>,
     /// Content directly on the page, in file order.
     pub content: Vec<PageContent>,
+    /// Which pictures of `content` are the pages of a file printout (observed, section 13.10).
+    pub printout_pages: Vec<PrintoutPage>,
     /// Set when the page could not be read at all.
     pub unreadable: Option<ReadError>,
     pub warnings: Vec<ReadWarning>,
@@ -124,6 +126,17 @@ pub enum PageContent {
     File(EmbeddedFile),
     /// Ink strokes on the page (observed, section 13.2).
     Ink(InkGroup),
+}
+
+/// A picture of `Page::content` that is one page of a file printout (observed).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrintoutPage {
+    /// Index of the picture in `Page::content`.
+    pub content_index: usize,
+    /// The printout: the group of the embedded file (`EmbeddedFile::printout_group`).
+    pub group: String,
+    /// Page number of the printed file, counted from 1.
+    pub page: u32,
 }
 
 /// Rule lines of a page (observed): a preset id and its line sets.
@@ -196,6 +209,28 @@ pub struct OutlineElement {
     pub content: Vec<ElementContent>,
     pub children: Vec<OutlineChild>,
     pub is_title_text: bool,
+    /// Merged cells of the tables in `content` (observed, section 13.8).
+    pub table_merges: Vec<TableMerges>,
+}
+
+/// The merged cells of one table of `OutlineElement::content` (observed).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TableMerges {
+    /// Index of the table in `OutlineElement::content`.
+    pub content_index: usize,
+    pub cells: Vec<CellMerge>,
+}
+
+/// One cell that starts a merge, or is covered by one (observed): the raw numbers of the cell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CellMerge {
+    pub row: usize,
+    pub column: usize,
+    /// Columns the cell spans (2 or more on the first cell of a horizontal merge, 0 on a cell
+    /// that it covers); `None` when the cell has no such property.
+    pub across: Option<u32>,
+    /// Rows the cell spans, the same way.
+    pub down: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -213,6 +248,9 @@ pub struct RichText {
     pub text: String,
     /// Text runs in order; their texts concatenate to `text`.
     pub runs: Vec<TextRun>,
+    /// One entry per run of an equation, in run order (observed, section 13.9); empty for text
+    /// with no math structure.
+    pub math: Vec<MathMark>,
     /// ParagraphStyleId (2.2.83) of the paragraph style, for example "Normal" or "Heading 1".
     pub style: Option<String>,
     /// The character formatting of the paragraph style object itself (jcidParagraphStyleObject,
@@ -230,6 +268,20 @@ pub struct RichText {
     pub is_title_text: bool,
     pub is_title_date: bool,
     pub is_title_time: bool,
+}
+
+/// What the file says about one run of an equation (observed): the run is a structure marker
+/// or plain math text. Raw values; the importer gives them meaning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MathMark {
+    /// The kind code (`0x90000000` for plain math text).
+    pub kind: u32,
+    /// Argument count (on the run that starts an object) or argument number (on an argument).
+    pub args: Option<u32>,
+    /// Operator character, for example 0x5E for a superscript.
+    pub ch: Option<u16>,
+    /// Closing character of a delimiter object.
+    pub ch2: Option<u16>,
 }
 
 /// One text run with its character formatting (jcidParagraphStyleObjectForText, 2.2.43).
@@ -361,6 +413,9 @@ pub struct EmbeddedFile {
     pub x: Option<f32>,
     pub y: Option<f32>,
     pub tags: Vec<NoteTag>,
+    /// The GUID (as 32 lowercase hex digits) that ties this file to the pictures that are the
+    /// pages of its printout (observed, section 13.10).
+    pub printout_group: Option<String>,
 }
 
 /// A note tag on an object ([MS-ONE] 2.1.9, 2.2.41, 2.2.42).

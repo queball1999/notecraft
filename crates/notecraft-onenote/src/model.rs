@@ -13,9 +13,10 @@ use crate::pid::{jcid, prop, shape_is_checkable};
 use crate::propset::{decode_units, PropSet, PropValue};
 use crate::store::{DeclBody, Store, View, ViewObj, ROLE_ACTIVE};
 use crate::tree::{
-    CharFormat, ElementContent, EmbeddedFile, Image, ImageFormat, InkGroup, InkStroke, ListItem,
-    MediaKind, NoteTag, Outline, OutlineChild, OutlineElement, Page, PageContent, PageRules, Rgb,
-    RichText, RuleSet, Section, Table, TableCell, TextRun, UnixTime,
+    CellMerge, CharFormat, ElementContent, EmbeddedFile, Image, ImageFormat, InkGroup, InkStroke,
+    ListItem, MathMark, MediaKind, NoteTag, Outline, OutlineChild, OutlineElement, Page,
+    PageContent, PageRules, PrintoutPage, Rgb, RichText, RuleSet, Section, Table, TableCell,
+    TableMerges, TextRun, UnixTime,
 };
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -41,6 +42,11 @@ impl Files for NoFiles {
         None
     }
 }
+
+/// Most merged cells kept for one table (observed structures are bounded like everything else).
+const MAX_MERGES: usize = 4096;
+/// Most math runs read for one paragraph.
+const MAX_MATH_RUNS: usize = 4096;
 
 const FILETIME_UNIX_EPOCH_SECS: u64 = 11_644_473_600;
 /// 1980-01-01 00:00:00 UTC as Unix seconds ([MS-ONE] 2.3.1 Time32).
@@ -281,6 +287,17 @@ impl<'s> Walk<'s> {
         }
     }
 
+    /// One run's entry of the math array (observed, section 13.9).
+    fn math_mark(set: &PropSet) -> MathMark {
+        use observed::ids::prop as op;
+        MathMark {
+            kind: set.u32(op::MATH_KIND).unwrap_or(0),
+            args: set.u32(op::MATH_ARGS),
+            ch: set.u16(op::MATH_CHAR),
+            ch2: set.u16(op::MATH_CHAR2),
+        }
+    }
+
     /// jcidRichTextOENode ([MS-ONE] 2.2.23).
     fn rich_text(&mut self, ps: &PropSet, depth: usize) -> RichText {
         let limits = self.limits;
@@ -324,6 +341,8 @@ impl<'s> Walk<'s> {
         }
         bounds.push(units.len());
         let mut runs = Vec::new();
+        // One property set per run in an equation (observed, section 13.9).
+        let math_sets: &[PropSet] = ps.array(observed::ids::prop::MATH_NODES);
         let mut text_override: Option<String> = None;
         let mut start = 0usize;
         let mut first_charset: Option<u8> = None;
@@ -344,6 +363,14 @@ impl<'s> Walk<'s> {
             runs.push(TextRun { text, format });
             start = *end;
         }
+        let math = if !math_sets.is_empty()
+            && math_sets.len() == runs.len()
+            && math_sets.len() <= MAX_MATH_RUNS
+        {
+            math_sets.iter().map(Self::math_mark).collect()
+        } else {
+            Vec::new()
+        };
         let linked = observed::links::apply(&mut runs);
         if linked > 0 {
             // The field codes are gone from the runs; the paragraph text follows them.
@@ -386,6 +413,7 @@ impl<'s> Walk<'s> {
         RichText {
             text,
             runs,
+            math,
             style,
             style_format,
             alignment: ps.u8(prop::PARAGRAPH_ALIGNMENT),
@@ -533,6 +561,25 @@ impl<'s> Walk<'s> {
 
     // ----- content -----
 
+    /// The printout group GUID of a file or picture, as 32 hex digits (observed, section
+    /// 13.10).
+    fn printout_group_of(ps: &PropSet) -> Option<String> {
+        let b = ps.bytes(observed::ids::prop::PRINTOUT_GROUP)?;
+        if b.len() != 16 {
+            return None;
+        }
+        Some(b.iter().map(|x| format!("{x:02x}")).collect())
+    }
+
+    /// The group and page number of a picture that is one page of a file printout.
+    fn printout_page_of(ps: &PropSet) -> Option<(String, u32)> {
+        let group = Self::printout_group_of(ps)?;
+        let page = ps
+            .u32(observed::ids::prop::PRINTOUT_PAGE)
+            .filter(|p| *p > 0)?;
+        Some((group, page))
+    }
+
     fn image(&mut self, ps: &PropSet, depth: usize) -> Image {
         let data = ps
             .oid(prop::PICTURE_CONTAINER)
@@ -568,6 +615,7 @@ impl<'s> Walk<'s> {
             x: ps.f32(prop::OFFSET_FROM_PARENT_HORIZ),
             y: ps.f32(prop::OFFSET_FROM_PARENT_VERT),
             tags: self.note_tags(ps, depth),
+            printout_group: Self::printout_group_of(ps),
             ..EmbeddedFile::default()
         };
         if let Some((d, ext)) = ps
@@ -592,7 +640,8 @@ impl<'s> Walk<'s> {
     }
 
     /// jcidTableNode, jcidTableRowNode, jcidTableCellNode ([MS-ONE] 2.2.26 to 2.2.28).
-    fn table(&mut self, ps: &PropSet, depth: usize) -> Table {
+    fn table(&mut self, ps: &PropSet, depth: usize) -> (Table, Vec<CellMerge>) {
+        let mut merges: Vec<CellMerge> = Vec::new();
         let mut t = Table {
             rows: ps.u32(prop::ROW_COUNT).unwrap_or(0),
             columns: ps.u32(prop::COLUMN_COUNT).unwrap_or(0),
@@ -620,6 +669,16 @@ impl<'s> Walk<'s> {
                 let Some(cps) = self.load_as(cell_oid, depth + 2, jcid::TABLE_CELL_NODE) else {
                     continue;
                 };
+                let across = cps.u32(observed::ids::prop::CELL_MERGE_ACROSS);
+                let down = cps.u32(observed::ids::prop::CELL_MERGE_DOWN);
+                if (across.is_some() || down.is_some()) && merges.len() < MAX_MERGES {
+                    merges.push(CellMerge {
+                        row: t.cells.len(),
+                        column: row.len(),
+                        across,
+                        down,
+                    });
+                }
                 row.push(TableCell {
                     shading: Self::color(&cps, prop::CELL_SHADING_COLOR),
                     content: self.children(&cps, depth + 3),
@@ -627,17 +686,25 @@ impl<'s> Walk<'s> {
             }
             t.cells.push(row);
         }
-        t
+        (t, merges)
     }
 
     /// One content child of an outline element ([MS-ONE] 2.2.46).
-    fn content_child(&mut self, oid: ExGuid, depth: usize) -> Option<ElementContent> {
+    fn content_child(
+        &mut self,
+        oid: ExGuid,
+        depth: usize,
+    ) -> Option<(ElementContent, Vec<CellMerge>)> {
         let (vo, ps) = self.load_any(oid, depth)?;
+        let plain = |c: ElementContent| Some((c, Vec::new()));
         match vo.jcid & jcid::MASK {
-            jcid::RICH_TEXT_OE_NODE => Some(ElementContent::Text(self.rich_text(&ps, depth))),
-            jcid::TABLE_NODE => Some(ElementContent::Table(self.table(&ps, depth))),
-            jcid::IMAGE_NODE => Some(ElementContent::Image(self.image(&ps, depth))),
-            jcid::EMBEDDED_FILE_NODE => Some(ElementContent::File(self.embedded_file(&ps, depth))),
+            jcid::RICH_TEXT_OE_NODE => plain(ElementContent::Text(self.rich_text(&ps, depth))),
+            jcid::TABLE_NODE => {
+                let (t, merges) = self.table(&ps, depth);
+                Some((ElementContent::Table(t), merges))
+            }
+            jcid::IMAGE_NODE => plain(ElementContent::Image(self.image(&ps, depth))),
+            jcid::EMBEDDED_FILE_NODE => plain(ElementContent::File(self.embedded_file(&ps, depth))),
             other => {
                 self.unknown_object(other, vo.decl.offset);
                 None
@@ -687,7 +754,13 @@ impl<'s> Walk<'s> {
             }
         }
         for c in ps.oids(prop::CONTENT_CHILD_NODES) {
-            if let Some(content) = self.content_child(c, depth + 1) {
+            if let Some((content, merges)) = self.content_child(c, depth + 1) {
+                if !merges.is_empty() {
+                    e.table_merges.push(TableMerges {
+                        content_index: e.content.len(),
+                        cells: merges,
+                    });
+                }
                 e.content.push(content);
             }
         }
@@ -820,6 +893,13 @@ impl<'s> Walk<'s> {
                     }
                     jcid::IMAGE_NODE => {
                         let i = self.image(&cps, 2);
+                        if let Some((group, number)) = Self::printout_page_of(&cps) {
+                            page.printout_pages.push(PrintoutPage {
+                                content_index: page.content.len(),
+                                group,
+                                page: number,
+                            });
+                        }
                         page.content.push(PageContent::Image(i));
                     }
                     jcid::EMBEDDED_FILE_NODE => {
