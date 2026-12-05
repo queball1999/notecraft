@@ -50,6 +50,16 @@ impl Session {
             .map(String::as_str)
     }
 
+    /// The folders of the notebooks stored in OneNote format (what the file watcher watches).
+    pub fn onenote_folders(&self) -> impl Iterator<Item = &Path> {
+        self.onenote.values().map(|book| book.root.as_path())
+    }
+
+    /// Whether `folder` is the folder of a notebook stored in OneNote format.
+    pub fn is_onenote_folder(&self, folder: &Path) -> bool {
+        self.onenote.values().any(|book| book.root == folder)
+    }
+
     /// The store state of notebook `id`.
     pub fn onenote_book(&self, id: &str) -> Option<&OneNoteBook> {
         self.onenote.get(id)

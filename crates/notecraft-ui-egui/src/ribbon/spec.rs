@@ -539,6 +539,7 @@ const BACKSTAGE: &[Item] = &[
     Item::new("ribbon-file-info", ids::FILE_INFO),
     Item::new("ribbon-file-new", ids::FILE_NEW_NOTEBOOK),
     Item::new("ribbon-file-open", ids::FILE_OPEN),
+    Item::new("ribbon-file-save-as", ids::FILE_SAVE_AS),
     Item::new("ribbon-file-print", ids::FILE_PRINT),
     Item::new("ribbon-file-export", ids::FILE_EXPORT),
     Item::new("ribbon-file-close", ids::FILE_CLOSE_NOTEBOOK),

@@ -61,6 +61,20 @@ pub fn save_label(session: &Session, save_error: Option<&str>) -> Option<String>
     }))
 }
 
+/// "OneNote format" for a notebook stored in OneNote format, with the number of pages not
+/// written yet when there are some.
+pub fn onenote_label(session: &Session) -> Option<String> {
+    if !session.current_is_onenote() {
+        return None;
+    }
+    let waiting = session.save_state().unsaved;
+    Some(if waiting > 0 {
+        tr_args("status-onenote-not-written", &[("count", waiting.into())])
+    } else {
+        tr("status-onenote-format")
+    })
+}
+
 /// The zoom button's text, for example "Zoom 100%".
 pub fn zoom_label(session: &Session) -> String {
     tr_args(
@@ -89,6 +103,11 @@ pub fn show(
         if let Some(saved) = save_label(session, save_error) {
             ui.add_space(16.0);
             ui.label(RichText::new(saved).size(12.0).color(tokens.ribbon_text));
+        }
+        if let Some(text) = onenote_label(session) {
+            ui.add_space(16.0);
+            ui.label(RichText::new(text).size(12.0).color(tokens.ribbon_text))
+                .on_hover_text(tr("status-onenote-format-tip"));
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_space(8.0);

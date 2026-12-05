@@ -28,6 +28,14 @@ pub trait FilePicker: std::fmt::Debug {
     fn save_zip(&mut self, _title: &str, _file_name: &str) -> Option<String> {
         None
     }
+    /// Where to save a OneNote section file (.one), named `file_name` to start with.
+    fn save_onenote_section(&mut self, _title: &str, _file_name: &str) -> Option<String> {
+        None
+    }
+    /// Where to save a OneNote package (.onepkg), named `file_name` to start with.
+    fn save_onenote_package(&mut self, _title: &str, _file_name: &str) -> Option<String> {
+        None
+    }
     /// A PDF file to insert as a file printout.
     fn pick_pdf(&mut self, _title: &str) -> Option<String> {
         None

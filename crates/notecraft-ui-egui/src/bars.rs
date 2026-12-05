@@ -36,6 +36,9 @@ pub enum Bar {
     /// A link to a page of this notebook was pasted as a `notecraft://` URL; it can become a
     /// page link (`links.convert_pasted_url`).
     PastedUrl,
+    /// Saving the page in OneNote format would lose something (`notebook.onenote_confirm_save`
+    /// or `notebook.onenote_cancel_save`): how many kinds of things.
+    OneNoteLoss(usize),
 }
 
 /// The bars to show now, top to bottom: the global recovery question first, then the shown
@@ -61,7 +64,16 @@ pub fn all(session: &Session) -> Vec<Bar> {
     if session.url_paste_offer().is_some() {
         bars.push(Bar::PastedUrl);
     }
+    if let Some(lines) = onenote_loss(session) {
+        bars.push(Bar::OneNoteLoss(lines.len()));
+    }
     bars
+}
+
+/// What saving the page shown in OneNote format would lose, when the person has to say yes.
+pub fn onenote_loss(session: &Session) -> Option<&[String]> {
+    let page = session.selection().page.as_deref()?;
+    session.onenote_pending(page).filter(|l| !l.is_empty())
 }
 
 /// The room the bars take: a row each, or 0 with none.
@@ -78,6 +90,7 @@ pub fn message(bar: Bar) -> String {
         Bar::CanvasUnreadable => tr("bar-canvas-unreadable"),
         Bar::PastedUrl => tr("bar-pasted-url"),
         Bar::LinkRename(n) => tr_args("bar-link-rename", &[("count", n.into())]),
+        Bar::OneNoteLoss(n) => tr_args("bar-onenote-loss", &[("count", n.into())]),
     }
 }
 
@@ -93,6 +106,13 @@ fn buttons(bar: Bar) -> Vec<(String, CommandId)> {
             (tr("bar-keep-as-link"), ids::LINKS_KEEP_PASTED_URL),
         ],
         Bar::NotUtf8(_) => vec![(tr("bar-convert-to-utf8"), ids::PAGE_CONVERT_ENCODING)],
+        Bar::OneNoteLoss(_) => vec![
+            (
+                tr("bar-onenote-save-anyway"),
+                ids::NOTEBOOK_ONENOTE_CONFIRM_SAVE,
+            ),
+            (tr("bar-keep-editing"), ids::NOTEBOOK_ONENOTE_CANCEL_SAVE),
+        ],
         Bar::Recovery(_) => vec![
             (tr("dialog-restore"), ids::FILE_RESTORE_UNSAVED),
             (tr("bar-discard"), ids::FILE_DISCARD_UNSAVED),
@@ -169,6 +189,8 @@ pub(crate) mod tests {
             Bar::LinkRename(1),
             Bar::LinkRename(4),
             Bar::PastedUrl,
+            Bar::OneNoteLoss(1),
+            Bar::OneNoteLoss(3),
             Bar::NotUtf8(PageEncoding::Windows1252),
             Bar::NotUtf8(PageEncoding::Utf16Le),
         ] {

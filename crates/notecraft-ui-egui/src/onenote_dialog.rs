@@ -1,0 +1,140 @@
+//! The two dialogs of PR 3.20: the report of what an export left out, and the question before a
+//! notebook is switched to another storage format (the conversion report with Convert and
+//! Cancel). Both are centered windows; Esc closes them. Convert sends `notebook.convert` with
+//! `yes`; nothing here changes the session itself.
+
+use crate::i18n::{tr, tr_args};
+use egui::{Context, Id, RichText, ScrollArea};
+use notecraft_engine::cmd::ids;
+
+use crate::ribbon::Clicked;
+use crate::themes::ThemeTokens;
+
+/// Widest the dialog text gets, in points.
+const WIDTH: f32 = 520.0;
+/// Tallest the report area gets before it scrolls, in points.
+const REPORT_HEIGHT: f32 = 300.0;
+/// Most report lines kept for the dialog.
+const MAX_LINES: usize = 2000;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Dialog {
+    /// What an export left out.
+    Report { lines: Vec<String> },
+    /// The question before a format switch.
+    Convert {
+        to: String,
+        sections: u64,
+        pages: u64,
+        lines: Vec<String>,
+    },
+}
+
+/// The dialog state: at most one dialog is open.
+#[derive(Debug, Default)]
+pub(crate) struct OneNoteDialogs {
+    open: Option<Dialog>,
+}
+
+impl OneNoteDialogs {
+    /// Show the report of an export (nothing opens when there are no lines).
+    pub(crate) fn show_report(&mut self, lines: Vec<String>) {
+        if lines.is_empty() {
+            return;
+        }
+        let lines = lines.into_iter().take(MAX_LINES).collect();
+        self.open = Some(Dialog::Report { lines });
+    }
+
+    /// Ask whether to switch the notebook to `to` (`markdown` or `onenote`).
+    pub(crate) fn ask_convert(&mut self, to: &str, sections: u64, pages: u64, lines: Vec<String>) {
+        self.open = Some(Dialog::Convert {
+            to: to.to_owned(),
+            sections,
+            pages,
+            lines: lines.into_iter().take(MAX_LINES).collect(),
+        });
+    }
+
+    /// Draw the open dialog, pushing the command a button asks for.
+    pub(crate) fn show(&mut self, ctx: &Context, t: &ThemeTokens, out: &mut Vec<Clicked>) {
+        let Some(dialog) = self.open.clone() else {
+            return;
+        };
+        let mut close = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        let title = match &dialog {
+            Dialog::Report { .. } => tr("onenote-report-title"),
+            Dialog::Convert { .. } => tr("onenote-convert-title"),
+        };
+        egui::Window::new(title)
+            .id(Id::new("onenote_dialog"))
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.set_width(WIDTH);
+                match &dialog {
+                    Dialog::Report { lines } => {
+                        ui.label(RichText::new(tr("onenote-report-intro")).color(t.text));
+                        ui.add_space(8.0);
+                        lines_area(ui, lines, t);
+                        ui.add_space(10.0);
+                        if ui.button(tr("dialog-close")).clicked() {
+                            close = true;
+                        }
+                    }
+                    Dialog::Convert {
+                        to,
+                        sections,
+                        pages,
+                        lines,
+                    } => {
+                        let key = if to == "onenote" {
+                            "onenote-convert-to-onenote"
+                        } else {
+                            "onenote-convert-to-markdown"
+                        };
+                        ui.label(
+                            RichText::new(tr_args(
+                                key,
+                                &[("sections", (*sections).into()), ("pages", (*pages).into())],
+                            ))
+                            .color(t.text),
+                        );
+                        ui.add_space(8.0);
+                        lines_area(ui, lines, t);
+                        ui.add_space(10.0);
+                        ui.horizontal(|ui| {
+                            if ui.button(tr("onenote-convert-button")).clicked() {
+                                out.push(Clicked {
+                                    command: ids::NOTEBOOK_CONVERT,
+                                    args: serde_json::json!({ "to": to, "yes": true }),
+                                });
+                                close = true;
+                            }
+                            if ui.button(tr("dialog-cancel")).clicked() {
+                                close = true;
+                            }
+                        });
+                    }
+                }
+            });
+        if close {
+            self.open = None;
+        }
+    }
+}
+
+fn lines_area(ui: &mut egui::Ui, lines: &[String], t: &ThemeTokens) {
+    if lines.is_empty() {
+        ui.label(RichText::new(tr("onenote-report-none")).color(t.text_muted));
+        return;
+    }
+    ScrollArea::vertical()
+        .max_height(REPORT_HEIGHT)
+        .show(ui, |ui| {
+            for line in lines {
+                ui.label(RichText::new(line).color(t.text));
+            }
+        });
+}

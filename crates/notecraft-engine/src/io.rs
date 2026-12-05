@@ -278,7 +278,11 @@ impl SessionIo {
     /// Start a watcher for each open notebook folder, drop the ones for closed folders, and
     /// offer the journal's unsaved text for folders seen for the first time.
     fn sync_notebooks(&mut self, session: &mut Session) {
-        let folders: Vec<PathBuf> = session.notebook_folders().map(Path::to_path_buf).collect();
+        let folders: Vec<PathBuf> = session
+            .notebook_folders()
+            .chain(session.onenote_folders())
+            .map(Path::to_path_buf)
+            .collect();
         self.watchers.retain(|root, _| folders.contains(root));
         for folder in folders {
             if !self.watchers.contains_key(&folder) {
@@ -320,7 +324,19 @@ impl SessionIo {
     fn drain_watchers(&mut self, session: &mut Session, now: Instant) {
         self.loose.drain(session);
         for (root, watcher) in &self.watchers {
+            let onenote = session.is_onenote_folder(root);
             for path in watcher.poll() {
+                if onenote {
+                    // A notebook in OneNote format: only its section files matter.
+                    let in_settings = path
+                        .strip_prefix(root)
+                        .is_ok_and(|rel| rel.starts_with(".notecraft"));
+                    let is_section = path.extension().is_some_and(|e| e == "one");
+                    if is_section && !in_settings {
+                        session.note_onenote_file_change(&path);
+                    }
+                    continue;
+                }
                 let id = session.page_id_for_path(&path);
                 if !self.own_writes.is_echo(id.as_deref(), &path, now) {
                     self.index_sync.note_change(root, &path);
@@ -374,6 +390,8 @@ mod index_sync;
 mod loose;
 #[cfg(test)]
 mod loose_tests;
+#[cfg(test)]
+mod onenote_tests;
 mod own_writes;
 #[cfg(test)]
 mod tests;
