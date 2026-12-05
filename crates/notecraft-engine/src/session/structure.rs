@@ -20,6 +20,7 @@ use notecraft_storage::structure::{
     read_text, render_notebook_config, render_section_config, TRASH_DIR,
 };
 
+mod onenote_ops;
 mod recycle;
 mod templates;
 
@@ -714,6 +715,10 @@ impl Session {
         body: &dyn Fn(&str) -> String,
         files: &[(String, PathBuf)],
     ) -> Result<String, EditError> {
+        let _ = ext;
+        if self.onenote_owner(section).is_some() {
+            return self.onenote_create_page(section, title, body, files);
+        }
         let mut plan = Plan::owning(self, section)?;
         let Some(target) = plan.notebook.section(section).cloned() else {
             return fail(tr("edit-no-section-with-that-id"));
@@ -761,6 +766,9 @@ impl Session {
     /// Rename a page: its file is renamed to the new title (made safe for every system and
     /// numbered if the name is taken). Returns the new id. One undo step.
     pub fn rename_page(&mut self, page: &str, title: &str) -> Result<String, EditError> {
+        if self.onenote_owner(page).is_some() {
+            return self.onenote_rename_page(page, title);
+        }
         let (mut plan, section, index) = self.page_parts(page)?;
         let dir = plan.rel(&section.id).to_owned();
         let old_file = base(page).to_owned();
@@ -801,6 +809,9 @@ impl Session {
     /// Delete a page: its file moves to the notebook's trash folder (`.notecraft/trash`), from
     /// where Undo, and in Phase 3 the Recycle Bin, bring it back. One undo step.
     pub fn delete_page(&mut self, page: &str) -> Result<(), EditError> {
+        if self.onenote_owner(page).is_some() {
+            return self.onenote_delete_page(page);
+        }
         let (mut plan, section, index) = self.page_parts(page)?;
         let dir = plan.rel(&section.id).to_owned();
         let mut pages = listings(&section);
@@ -847,6 +858,9 @@ impl Session {
         section: &str,
         index: usize,
     ) -> Result<String, EditError> {
+        if self.onenote_owner(page).is_some() {
+            return self.onenote_move_page(page, section, index);
+        }
         let has_disk = self
             .notebooks
             .iter()
@@ -941,6 +955,9 @@ impl Session {
     /// kept in the section's `.section.toml`. One undo step. Folding while a subpage is
     /// shown selects the parent instead.
     pub fn set_subpages_collapsed(&mut self, page: &str, collapsed: bool) -> Result<(), EditError> {
+        if self.onenote_owner(page).is_some() {
+            return self.onenote_set_collapsed(page, collapsed);
+        }
         let (mut plan, section, index) = self.page_parts(page)?;
         let mut pages = listings(&section);
         let count = block_len(&pages, index);
@@ -978,6 +995,9 @@ impl Session {
     /// first page of a section stays at level 0 and a page is at most one level deeper than
     /// the page before it. Returns the level that was set. One undo step.
     pub fn set_page_level(&mut self, page: &str, level: u8) -> Result<u8, EditError> {
+        if self.onenote_owner(page).is_some() {
+            return self.onenote_set_page_level(page, level);
+        }
         let (mut plan, section, index) = self.page_parts(page)?;
         let before = index.checked_sub(1).and_then(|i| section.pages.get(i));
         let ceiling = before.map_or(0, |p| p.level + 1);
@@ -1033,6 +1053,9 @@ impl Session {
         name: Option<&str>,
         group: bool,
     ) -> Result<String, EditError> {
+        if self.onenote.contains_key(notebook) {
+            return self.onenote_create_node(notebook, parent, name, group);
+        }
         let mut plan = Plan::new(self, notebook)?;
         let nb = plan.notebook.clone();
         let (children, parent_dir): (&[SectionNode], Option<String>) = match parent {
@@ -1115,6 +1138,9 @@ impl Session {
     /// Rename a section or section group (its folder is renamed). Returns the new id. One undo
     /// step.
     pub fn rename_section(&mut self, id: &str, name: &str) -> Result<String, EditError> {
+        if self.onenote_owner(id).is_some() {
+            return self.onenote_rename_node(id, name);
+        }
         let mut plan = Plan::owning(self, id)?;
         let nb = plan.notebook.clone();
         let Some(found) = find_node(&nb.sections, None, id, 0) else {
@@ -1149,6 +1175,9 @@ impl Session {
 
     /// Set a section's tab color. One undo step.
     pub fn set_section_color(&mut self, id: &str, color: u32) -> Result<(), EditError> {
+        if self.onenote_owner(id).is_some() {
+            return self.onenote_set_color(id, color);
+        }
         let mut plan = Plan::owning(self, id)?;
         let nb = plan.notebook.clone();
         let Some(found) = find_node(&nb.sections, None, id, 0) else {
@@ -1176,6 +1205,9 @@ impl Session {
 
     /// Delete a section or section group: its folder moves to the trash folder. One undo step.
     pub fn delete_section(&mut self, id: &str) -> Result<(), EditError> {
+        if self.onenote_owner(id).is_some() {
+            return self.onenote_delete_node(id);
+        }
         let mut plan = Plan::owning(self, id)?;
         let nb = plan.notebook.clone();
         let Some(found) = find_node(&nb.sections, None, id, 0) else {
@@ -1233,6 +1265,9 @@ impl Session {
         parent: Option<&str>,
         index: usize,
     ) -> Result<String, EditError> {
+        if self.onenote_owner(id).is_some() {
+            return self.onenote_move_node(id, parent, index);
+        }
         let mut plan = Plan::owning(self, id)?;
         let nb = plan.notebook.clone();
         let Some(found) = find_node(&nb.sections, None, id, 0) else {
@@ -1296,6 +1331,9 @@ impl Session {
         if name.is_empty() || name.chars().any(char::is_control) || name.chars().count() > 256 {
             return fail(tr("edit-a-notebook-name-is-1-to"));
         }
+        if self.onenote.contains_key(notebook) {
+            return self.onenote_notebook_settings(notebook, Some(name), None);
+        }
         let mut plan = Plan::new(self, notebook)?;
         if plan.notebook.name == name {
             return Ok(());
@@ -1306,6 +1344,9 @@ impl Session {
 
     /// Set a notebook's color. One undo step.
     pub fn set_notebook_color(&mut self, notebook: &str, color: u32) -> Result<(), EditError> {
+        if self.onenote.contains_key(notebook) {
+            return self.onenote_notebook_settings(notebook, None, Some(color));
+        }
         let mut plan = Plan::new(self, notebook)?;
         if plan.notebook.color == color & 0x00FF_FFFF {
             return Ok(());
