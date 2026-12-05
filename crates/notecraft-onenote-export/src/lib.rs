@@ -20,7 +20,8 @@
 #![forbid(unsafe_code)]
 
 use notecraft_markdown::{
-    parse, Align, Block, BlockKind, ListItem as MdListItem, ListKind, Math, Run, Script,
+    parse, tags::scan_tags, Align, Block, BlockKind, ListItem as MdListItem, ListKind, Math, Run,
+    Script, TagDef, TagIcon, TagSet,
 };
 use notecraft_onenote::model::sniff_image;
 use notecraft_onenote::tree::{
@@ -85,6 +86,9 @@ pub struct ExportSection {
     pub scope: String,
     pub color: Option<(u8, u8, u8)>,
     pub pages: Vec<ExportPage>,
+    /// The tag gallery the `#name` tags of the pages are looked up in; `None` means the
+    /// default gallery (a name it does not know still becomes a tag, named after the slug).
+    pub tags: Option<TagSet>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -229,6 +233,7 @@ fn rgb(c: u32) -> Rgb {
 
 struct Mapper<'a> {
     media: &'a dyn Media,
+    tags: &'a TagSet,
     scope: String,
     report: &'a mut ExportReport,
     page: String,
@@ -269,10 +274,160 @@ fn style_format(size_half_points: u16, bold: bool, italic: bool, font: &str) -> 
     }
 }
 
+/// The NoteTagShape ([MS-ONE] 2.3.86) that draws a gallery icon.
+fn shape_of(def: &TagDef) -> u16 {
+    match (def.slug.as_str(), def.icon) {
+        ("todo-1", _) => 28,
+        ("todo-2", _) => 30,
+        (_, TagIcon::Checkbox) => 3,
+        (_, TagIcon::Star) => 13,
+        (_, TagIcon::Question) => 15,
+        (_, TagIcon::Marker) => {
+            if def.highlight.is_some() {
+                0
+            } else {
+                13
+            }
+        }
+        (_, TagIcon::Person) => 18,
+        (_, TagIcon::Pin) => 22,
+        (_, TagIcon::Phone) => 109,
+        (_, TagIcon::Globe) => 124,
+        (_, TagIcon::Bulb) => 21,
+        (_, TagIcon::Key) => 27,
+        (_, TagIcon::Alert) => 17,
+        ("project-a", _) => 102,
+        ("project-b", _) => 103,
+        (_, TagIcon::Flag) => 14,
+        (_, TagIcon::Film) => 122,
+        (_, TagIcon::Book) => 132,
+        (_, TagIcon::Note) => 121,
+        (_, TagIcon::Quote) => 123,
+        (_, TagIcon::Pencil) => 136,
+        (_, TagIcon::Chat) => 24,
+        (_, TagIcon::Mail) => 106,
+        (_, TagIcon::Calendar) => 19,
+        (_, TagIcon::Callback) => 110,
+        (_, TagIcon::Briefcase) => 118,
+        (_, TagIcon::Heart) => 142,
+        (_, TagIcon::Dot) => 36,
+    }
+}
+
+/// The OneNote note tag of a gallery tag. The identity (ActionItemType, 0 to 99) is the place
+/// in the default gallery for a default tag (observed: To Do is 0, Important is 1), and 30 and
+/// up for a custom tag.
+fn note_tag_of(def: &TagDef, set: &TagSet) -> NoteTag {
+    let defaults = notecraft_markdown::default_tags();
+    let ident = match defaults.iter().position(|d| d.slug == def.slug) {
+        Some(i) => i as u16,
+        None => {
+            let at = set.custom().position(|c| c.slug == def.slug).unwrap_or(0);
+            (30 + at).min(99) as u16
+        }
+    };
+    NoteTag {
+        shape: shape_of(def),
+        action_item_type: ident,
+        label: Some(def.name.clone()),
+        task: false,
+        checkable: def.icon == TagIcon::Checkbox,
+        highlight: def.highlight.map(rgb),
+        text_color: def.font_color.map(rgb),
+        ..NoteTag::default()
+    }
+}
+
+/// A tag the gallery does not know: named after its slug, with a plain dot.
+fn unknown_note_tag(slug: &str, set: &TagSet) -> NoteTag {
+    let mut label: String = slug.replace(['-', '_'], " ");
+    if let Some(first) = label.chars().next() {
+        let rest: String = label.chars().skip(1).collect();
+        label = format!("{}{rest}", first.to_uppercase());
+    }
+    let at = 30 + set.custom_count().min(40);
+    NoteTag {
+        shape: 36,
+        action_item_type: (at as u16).min(99),
+        label: Some(label),
+        ..NoteTag::default()
+    }
+}
+
+/// The most tags OneNote keeps on one paragraph ([MS-ONE] 2.2.88).
+const MAX_TAGS_ON_PARAGRAPH: usize = 9;
+
 impl Mapper<'_> {
     fn note(&mut self, kind: ReportKind, detail: impl Into<String>) {
         let page = self.page.clone();
         self.report.push(kind, &page, detail);
+    }
+
+    /// The inline `#name` tags of a paragraph become note tags on it (the reverse of the
+    /// import, which writes `#slug ` in front of a tagged paragraph): the tag text is taken out
+    /// of the runs. A tag over the limit of nine per paragraph stays text.
+    fn split_tags(&mut self, runs: &[Run]) -> (Vec<Run>, Vec<NoteTag>) {
+        let mut out: Vec<Run> = Vec::with_capacity(runs.len());
+        let mut tags: Vec<NoteTag> = Vec::new();
+        let mut seen: Vec<String> = Vec::new();
+        let mut removed = false;
+        for (ri, r) in runs.iter().enumerate() {
+            let plain = !r.code
+                && !r.image
+                && r.link.is_none()
+                && r.page_link.is_none()
+                && r.math == Math::None;
+            if !plain || !r.text.contains('#') {
+                out.push(r.clone());
+                continue;
+            }
+            let prev_space = ri == 0
+                || ri
+                    .checked_sub(1)
+                    .and_then(|i| runs.get(i))
+                    .and_then(|p| p.text.chars().last())
+                    .is_none_or(char::is_whitespace);
+            let mut text = String::new();
+            let mut at = 0usize;
+            for t in scan_tags(&r.text, 0) {
+                let (start, end) = (t.span.start, t.span.end);
+                if start == 0 && !prev_space {
+                    continue;
+                }
+                if !seen.contains(&t.name) {
+                    if tags.len() >= MAX_TAGS_ON_PARAGRAPH {
+                        continue;
+                    }
+                    let tag = match self.tags.get(&t.name) {
+                        Some(def) => note_tag_of(def, self.tags),
+                        None => unknown_note_tag(&t.name, self.tags),
+                    };
+                    seen.push(t.name.clone());
+                    tags.push(tag);
+                }
+                text.push_str(r.text.get(at..start).unwrap_or(""));
+                at = end;
+                // One space after the tag goes with it.
+                if r.text.get(at..).is_some_and(|rest| rest.starts_with(' ')) {
+                    at += 1;
+                }
+                removed = true;
+            }
+            text.push_str(r.text.get(at..).unwrap_or(""));
+            let mut run = r.clone();
+            run.text = text;
+            if !run.text.is_empty() {
+                out.push(run);
+            }
+        }
+        if removed {
+            if let Some(last) = out.last_mut() {
+                let keep = last.text.trim_end_matches(' ').len();
+                last.text.truncate(keep);
+            }
+            out.retain(|r| !r.text.is_empty() || r.image);
+        }
+        (out, tags)
     }
 
     /// Runs of a paragraph: text runs and pictures.
@@ -388,10 +543,13 @@ impl Mapper<'_> {
                 ..CharFormat::default()
             })
             .unwrap_or_default();
-        let (tr, images) = self.inline(runs, &base);
+        let (runs, tags) = self.split_tags(runs);
+        let (tr, images) = self.inline(&runs, &base);
         let mut content = Vec::new();
         if !tr.is_empty() || images.is_empty() {
-            content.push(ElementContent::Text(rich(tr, style)));
+            let mut rt = rich(tr, style);
+            rt.tags = tags;
+            content.push(ElementContent::Text(rt));
         }
         content.extend(images.into_iter().map(ElementContent::Image));
         element(content, level)
@@ -416,8 +574,11 @@ impl Mapper<'_> {
                     bold: ri == 0,
                     ..CharFormat::default()
                 };
-                let (tr, images) = self.inline(runs, &base);
-                let mut content = vec![ElementContent::Text(rich(tr, None))];
+                let (runs, tags) = self.split_tags(runs);
+                let (tr, images) = self.inline(&runs, &base);
+                let mut rt = rich(tr, None);
+                rt.tags = tags;
+                let mut content = vec![ElementContent::Text(rt)];
                 content.extend(images.into_iter().map(ElementContent::Image));
                 cells.push(TableCell {
                     shading: None,
@@ -482,16 +643,24 @@ impl Mapper<'_> {
                 e.content.push(ElementContent::Text(rich(Vec::new(), None)));
             }
             if let Some(done) = it.task {
-                if let Some(ElementContent::Text(rt)) = e.content.first_mut() {
-                    rt.tags.push(NoteTag {
+                // The check box is the To Do tag of the gallery.
+                let mut todo = match self.tags.get("todo") {
+                    Some(def) => note_tag_of(def, self.tags),
+                    None => NoteTag {
                         shape: 3,
                         action_item_type: 0,
                         label: Some("To Do".to_owned()),
-                        task: false,
                         checkable: true,
-                        completed: done,
                         ..NoteTag::default()
-                    });
+                    },
+                };
+                todo.completed = done;
+                if let Some(ElementContent::Text(rt)) = e.content.first_mut() {
+                    rt.tags
+                        .retain(|t| t.action_item_type != todo.action_item_type);
+                    if rt.tags.len() < MAX_TAGS_ON_PARAGRAPH {
+                        rt.tags.insert(0, todo);
+                    }
                 }
             }
             out.push(OutlineChild::Element(Box::new(e)));
@@ -636,6 +805,7 @@ fn map_page(
     p: &ExportPage,
     section: &str,
     scope: &str,
+    tags: &TagSet,
     media: &dyn Media,
     report: &mut ExportReport,
 ) -> Page {
@@ -649,6 +819,7 @@ fn map_page(
     }
     let mut m = Mapper {
         media,
+        tags,
         scope: scope.to_owned(),
         report,
         page: format!("{section} / {}", p.title),
@@ -685,15 +856,17 @@ pub fn export_page(
     media: &dyn Media,
     report: &mut ExportReport,
 ) -> Page {
-    map_page(p, section, scope, media, report)
+    map_page(p, section, scope, &TagSet::default(), media, report)
 }
 
 /// Map one section.
 pub fn export_section(s: &ExportSection, media: &dyn Media, report: &mut ExportReport) -> Section {
+    let default_tags = TagSet::default();
+    let tags = s.tags.as_ref().unwrap_or(&default_tags);
     let pages = s
         .pages
         .iter()
-        .map(|p| map_page(p, &s.name, &s.scope, media, report))
+        .map(|p| map_page(p, &s.name, &s.scope, tags, media, report))
         .collect();
     Section {
         display_name: Some(s.name.clone()),
@@ -789,6 +962,7 @@ mod tests {
                     source: src.into(),
                     ink_strokes: 0,
                 }],
+                ..ExportSection::default()
             },
             &NoMedia,
             &mut rep,
@@ -840,6 +1014,7 @@ mod tests {
                     source: "![alt](a.png)\n\n![gone](b.png)\n".into(),
                     ink_strokes: 0,
                 }],
+                ..ExportSection::default()
             },
             &media,
             &mut rep,
@@ -870,6 +1045,7 @@ mod tests {
                     source: "hello\n".into(),
                     ink_strokes: 0,
                 }],
+                ..ExportSection::default()
             }],
             groups: vec![],
         };
@@ -896,6 +1072,7 @@ mod tests {
                         .into(),
                     ink_strokes: 3,
                 }],
+                ..ExportSection::default()
             },
             &NoMedia,
             &mut rep,

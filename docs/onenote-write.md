@@ -1,6 +1,6 @@
 # OneNote write: design for saving and exporting in OneNote's own format (PR 3.18 to 3.20)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-05. Change: section 10.2 updated: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback are built (feat/notebook-properties); earlier: section 11 (new): the OneNote acceptance fix (fix/onenote-writer-accept), section 8 records the first rejection; earlier: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-05. Change: section 12 (new): the second OneNote hand check (batch 2) and the fixes for the two rejected files, the warning marks, and the lost note tags (fix/onenote-writer-batch2); earlier: section 10.2 updated: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback are built (feat/notebook-properties); earlier: section 11 (new): the OneNote acceptance fix (fix/onenote-writer-accept), section 8 records the first rejection; earlier: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
 
 This doc is the design review step of PR 3.18 to 3.20 (build_plan/05-phase-3-polish-parity.md). It answers decision 15 ("NoteCraft writes `.one` sections and `.onepkg` packages (File > Export, Save As), and a notebook can be stored in OneNote format. Markdown stays the default; the user can switch a notebook's format at any time. The maintainer confirms each writer output opens in OneNote."). PR 3.19 built the writer and the reverse mapping (section 9); the engine side (PR 3.20) is not built. Read docs/onenote-import.md sections 0, 9, 9b, 10, and 11 first: this doc uses their names (the reader `notecraft-onenote`, the mapping crate `notecraft-onenote-import`, "observed", the import report) without repeating them.
 
@@ -470,6 +470,11 @@ Empty until the first hand check. Each entry: date, OneNote version, file, resul
 | 2026-12-05 | Microsoft 365 desktop, Windows | First `.onepkg` the writer made | Rejected: "OneNote cannot open the requested package file. The file may be corrupted or may contain no OneNote sections" |
 | 2026-12-05 | Microsoft 365 desktop, Windows | First `.one` files, by double click and File > Open | Rejected with the same kind of "cannot open / corrupted" error (exact text not recorded) |
 
+| 2026-12-05 | Microsoft 365 desktop, Windows | Batch 2: A1, A2, B1, C01, C03, C04, C08, D1-S17 | Open cleanly |
+| 2026-12-05 | Microsoft 365 desktop, Windows | Batch 2: B2, C06, C07 | Open; a red exclamation mark beside the section in the list, no dialog |
+| 2026-12-05 | Microsoft 365 desktop, Windows | Batch 2: C02 (formatting and lists), C05 (attachment and picture on a page) | Error on open |
+| 2026-12-05 | Microsoft 365 desktop, Windows | Batch 2: D1-S16 (tags round trip) | Opens; every note tag icon is replaced by the text of the tag name with a number sign |
+
 OneNote rejected the first files. Section 11 lists the structural differences found against OneNote's own files and fixed; the cause is not yet known, so the bisect files in section 11.4 narrow it down.
 
 ## 9. As built (PR 3.19)
@@ -488,7 +493,7 @@ This section says what landed, where it differs from sections 0 to 7 (which stay
 | Strict check | `write/strict.rs` | `check(bytes)` returns the reader warnings, errors, the length check, and the sentinel CRC check. It replaces the `ReadOptions::strict` idea of section 6.1: the reader was not changed |
 | Reverse mapping | `notecraft-onenote-export` (L4, new) | `export_section`, `export_notebook`, `export_package`, `ExportReport`. Depends on `notecraft-onenote` and `notecraft-markdown` only; no file I/O; builds for wasm32 |
 | Tests | `tests/writer_roundtrip.rs`, `writer_preserve.rs`, `writer_golden.rs`, `fuzz_props.rs`, `fuzz/fuzz_targets/onenote_roundtrip.rs` | Round trip to the canonical form, determinism, golden bytes (`tests/golden/`, `NOTECRAFT_BLESS=1` rewrites them), strict read-back, bounds, the fuzz twin, and the opt-in private files test (`NOTECRAFT_ONENOTE_SAMPLES`) |
-| Maintainer files | `write_out.rs` in `notecraft-onenote-export/tests` (ignored; `NOTECRAFT_WRITER_OUT=<folder>`) | Writes the nine files of section 9.5 |
+| Maintainer files | `onenote_write_out.rs` in `notecraft-engine/tests` (ignored; `NOTECRAFT_WRITER_OUT=<folder>`) | Writes the nine files of section 9.5 |
 
 The input of the writer is the reader's own tree (`tree::Section`, `tree::Toc`). The design's separate `WriteTree` type was not needed. `WriteOptions { seed }` replaces the fixed clock and GUID source of section 2.1: all identifiers come from a SplitMix64 stream, so the same tree and seed give the same bytes. Dates come from the tree.
 
@@ -525,7 +530,7 @@ The input of the writer is the reader's own tree (`tree::Section`, `tree::Toc`).
 
 ### 9.5 The hand check of this PR
 
-The files are made with `NOTECRAFT_WRITER_OUT=<folder> cargo test -p notecraft-onenote-export --test write_out -- --ignored`. Open each in OneNote (Microsoft 365 desktop first) and record the result in section 8.
+The files are made with `NOTECRAFT_WRITER_OUT=<folder> cargo test -p notecraft-engine --test onenote_write_out -- --ignored`. Open each in OneNote (Microsoft 365 desktop first) and record the result in section 8.
 
 | File | Expected in OneNote |
 |---|---|
@@ -629,11 +634,68 @@ Layout (observed):
 
 ### 11.4 Bisect files
 
-Produced by `crates/notecraft-onenote/tests/write_diag.rs` and the export crate's `write_out` test (both opt-in): A1 and A2 are a real notebook's contents repacked by our Cabinet writer (stored, MSZIP); B1 is a real section with the pages copied, so only the store layer is ours; B2 is the same section regenerated; C01 to C08 are the regular files; D1 are two import then export round trips. The first failing row names the layer: A the Cabinet, B1 the store, B2 the page content, C the exporter mapping.
+Produced by `crates/notecraft-onenote/tests/write_diag.rs` and the engine crate's `onenote_write_out` test (both opt-in): A1 and A2 are a real notebook's contents repacked by our Cabinet writer (stored, MSZIP); B1 is a real section with the pages copied, so only the store layer is ours; B2 is the same section regenerated; C01 to C08 are the regular files; D1 are two import then export round trips. The first failing row names the layer: A the Cabinet, B1 the store, B2 the page content, C the exporter mapping.
 
 ### 11.5 Tests
 
 `crates/notecraft-onenote/tests/writer_structure.rs` (synthetic expectations only, no sample bytes): regions and placement, preallocated lists, StpFormat for no-reference nodes, read-only declarations and the hashed list, the misdeclared object caught by the rule check, the write schema revision, continuation fragments for a long root list, a transaction log growing past its minimum, table of contents checks, the compare tool, and the MD5 vector.
+
+## 12. Second hand check (batch 2) and the fix (fix/onenote-writer-batch2)
+
+Batch 2 (section 11.4) showed that the Cabinet container and the store layer are accepted by Microsoft 365 desktop: A1, A2, B1, C01, C03, C04, C08, and D1-S17 opened cleanly. What failed is page content and file identity. Facts from the maintainer's own files are marked "(observed)" and are structure only; nothing from them is committed.
+
+### 12.1 Results and causes
+
+| File | Result | Cause found | Confidence |
+|---|---|---|---|
+| C02 formatting and lists | Error on open | A list item (jcidNumberListNode) was written without a font. [MS-ONE] 2.2.25: ListFont MUST be set for a bulleted item, and exactly one of ListFont and Font is set. Also the note tags (the To Do check boxes of the page) lacked what 2.2.41, 2.2.42, 2.3.87, 2.3.89, and 2.3.90 say MUST be set: the definition had no NoteTagPropertyStatus and no ActionItemSchemaVersion, and the state had no NoteTagCreated and no NoteTagCompleted | Spec violations that are certain; which one OneNote refuses is not known. The one-feature files C02a to C02h isolate it |
+| C05 attachment and picture | Error on open | An embedded file node (jcidEmbeddedFileNode) was written without an icon and without text. [MS-ONE] 2.2.32: PictureContainer MUST be set, RichEditTextUnicode MUST be set, LanguageID MUST be set. Every embedded file of the maintainer's samples has the icon (observed) and a text equal to the file name plus one NUL character (observed) | Certain for the spec rule. The page level picture (C05c) and page level attachment (C05b) are separate files in case there is a second cause |
+| B2, C06, C07 | Red exclamation mark, no dialog | Hypothesis: identifiers shared between files. Every file written with the default seed got the same section file GUID, and the same GUIDs for its object spaces (C01 to C06 shared them). B2 repeated the GUID of B1 (and of the real section), C06 repeated C04's section and page GUIDs, and C07 and C08 were the same notebook (same table of contents and section GUIDs). B1, a byte copy with our store layer, has no mark. Files that differ only by content opened cleanly | Plausible, not proven: C01, C03, C04 also shared a GUID and have no mark, so the mark may need the files to be open together, or another cause. B2a and B2b isolate it |
+| D1-S16 | Tags lost | The export mapping knew only the check box of a task list item. A paragraph the import had written as `#slug text` came back as the literal text `#slug text` with no note tag (the import turns each note tag into `#slug ` in front of the paragraph) | Certain (reproduced with synthetic data and with the sample) |
+
+### 12.2 What changed
+
+Writer (`notecraft-onenote`):
+- List items: ListFont is always written (the item's font, else Arial for a bullet and Calibri for a number).
+- Embedded files: the icon container is always written (a given icon, else a 32 by 32 drawn PNG from `write/icon.rs`, an original drawing), plus RichEditTextUnicode (name and one NUL character, observed), LanguageID (1033), LastModifiedTime, and the layout alignments for a file inside an outline element (observed: both 1). Icon size defaults to a third of an inch (observed value 0.6667 half inches). The property set of an attachment now equals the observed one, plus LanguageID.
+- Pictures: LastModifiedTime and LanguageID (MUST when the picture is complete, 2.2.24).
+- Note tags, written as the specification says. Normal tag: the shared definition has ActionItemSchemaVersion, ActionItemType, NoteTagShape, NoteTagPropertyStatus, and the label; the state has NoteTagDefinitionOid, NoteTagCreated, NoteTagCompleted, and ActionItemStatus. A tag without a check box is complete (status bit 0, completion time equal to creation time); an open check box has completion time zero (both observed). Property status is 15 for the default tags (identities below 30) and only the bits that apply for a custom tag (observed: a custom tag with a label and no icon has status 1). Task tags (100 to 105) carry their identity, shape, status bits, schema version, and due date in the state and have no definition (2.2.41 says a definition MUST NOT be used for a task tag). One identity is written once per paragraph. Times default to the page's modified time.
+- Identifiers: the seed is mixed with a fingerprint of the content (section and page names, levels, first texts; for a notebook, its names and structure), so two different sections or notebooks written with the same seed no longer share file, page, or object space GUIDs. The same input still gives the same bytes. Explicit GUIDs (a section read from a file, then written again) are kept, because that is the same file.
+- Rule check: `observed::structure::object_rules` (and so `write::strict::check`) reports a list item without exactly one font, an embedded file without icon or text, a tag definition without status, schema version, identity, or shape, and a tag state without created, completed, or status, or with both or neither of a definition and a task identity.
+
+Export (`notecraft-onenote-export`):
+- `#name` in the text of a paragraph (the grammar of docs/markdown.md section 4: not in code, links, or words such as `C#`, `#12`) becomes a note tag on the paragraph, and the text is taken out of the runs. The tag comes from the gallery (`ExportSection::tags`, default: the built-in gallery); its shape comes from the icon, and its identity is the place in the default gallery (observed: To Do 0 with shape 3, Important 1 with shape 13, Question 2 with shape 15) or 30 and up for a custom tag. A name the gallery does not know becomes a tag named after the slug, so the import makes a custom tag with the same slug again. At most nine tags per paragraph (2.2.88); more stay text.
+- The check box of a task list item is the gallery's To Do tag, open or done.
+
+### 12.3 Tests
+
+`crates/notecraft-onenote/tests/writer_rules.rs` (synthetic): list font, attachment icon and text, a given icon kept, normal and task tag properties, one identity once, different content gives different identifiers and the same content the same bytes. `crates/notecraft-engine/tests/onenote_tags_roundtrip.rs` (the engine layer sees both the export and the import): markdown to OneNote and back through the import for a gallery tag, the check box, text that only looks like a tag, an unknown tag, a custom gallery with colors, and the limit of nine. The canonical form of the round trip tests ignores the defaults the writer adds (list font, file icon and name text, tag times). The golden file was blessed because identifiers now depend on the content.
+
+### 12.4 Not changed, and what the hand check decides
+
+- Optional page properties are still fewer than OneNote's. A comparison of the regenerated sample section with the sample itself (property ids per object type) shows what OneNote writes on every object and the writer does not: on the page node an entity GUID, both authors, two time stamps and a set of margin and origin values; on outlines an indent distance array and alignments; on outline elements the creation time and both authors; on text objects a modified time and one flag (0x34DD, always true). B1 and C01 show that OneNote accepts files without them, so they are not added blind.
+- One transaction and one revision per object space (section 11.3) are unchanged.
+- The tag gallery of a session is not handed to the export by the engine yet (`ExportSection::tags` is `None` there), so custom tags are written with a plain dot icon and no colors until the engine passes the gallery.
+
+### 12.5 Batch 3 (the hand check of this fix)
+
+Written by `NOTECRAFT_WRITER_OUT=<folder> NOTECRAFT_ONENOTE_SAMPLES=<samples> cargo test -p notecraft-engine --test onenote_write_out -- --ignored`. Open the files one after the other, closing each section before the next, and then open B2a and B2b together (and B1 with them) to see whether the mark depends on a duplicate identity.
+
+| File | Tests | Pass | Fail names |
+|---|---|---|---|
+| B1 | Control (byte copy, our store layer) | Clean | The store layer regressed |
+| B2a | Real section regenerated with new section and page GUIDs | Clean | Page content of a regenerated real section |
+| B2b | The same, with the GUIDs of the source (as batch 2) | Mark here and none on B2a (open with B1 open) confirms the duplicate identity cause | No mark on B2b either: the mark is not about identity; mark on B2a too: page content of a regenerated real section |
+| C01, C03, C04 | Controls | Clean | Regression |
+| C02 | Formatting, lists, tasks, quote, code, link in one page | Clean, all content as listed | See C02a to C02h |
+| C02a to C02h | One feature each: characters, headings, bullets, numbers, nested bullets, check boxes, quote and code, link | Clean | The first failing file names the feature |
+| C05 | Attachment and picture on the page | Clean, attachment opens | See C05a to C05c |
+| C05a, C05b, C05c | Attachment in an outline, attachment on the page, picture on the page | Clean | The failing one names the object and its place |
+| C06 | Hybrid (copied pages and a regenerated page) with its own identifiers | Clean | Hybrid identity or copy |
+| C07, C08 | Two different notebooks (MSZIP, stored) | Clean, unpack, sections in order | Package identity |
+| T01, T02 | Note tags from markdown: one tag; Important, Question, Idea, Highlight, a custom tag, check boxes, a tag inside a line | Real tags with their icons, no number signs in the text | Tag objects |
+| D1-S16, D2-S16 | The real tags section imported and exported again (package, section) | The tags are back as OneNote tags | Import or export mapping |
+| D1-S17 | Styles round trip | Clean (it was clean) | Regression |
 
 ## Revision history
 
@@ -646,3 +708,4 @@ Produced by `crates/notecraft-onenote/tests/write_diag.rs` and the export crate'
 | 2026-12-05 | 3 | Section 10 (new): PR 3.20 as built (feat/onenote-export): commands, the OneNote store, outside edits, the loss question, the drawing block, the conversion, the differences from the design, tests, limits, and the hand check. |
 | 2026-12-05 | 3 | Section 11 (new) and the section 8 record: OneNote rejected the first files; structure diff tool, read-only declarations with MD5 and the hashed chunk list, the write schema revision, observed layout, bisect files (fix/onenote-writer-accept). |
 | 2026-12-05 | 3 | Section 10.6 (new) and 10.2 updated: the Notebook Properties dialog, the conversion journal and crash repair, the Conversion report page, and the backup fallback (feat/notebook-properties). |
+| 2026-12-05 | 3 | Section 12 (new) and the section 8 record: the second hand check (batch 2): causes and fixes for C02, C05, the warning marks, and the lost tags; batch 3 (fix/onenote-writer-batch2). |

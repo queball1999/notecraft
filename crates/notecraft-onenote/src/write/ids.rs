@@ -42,6 +42,45 @@ impl IdSource {
     }
 }
 
+/// FNV-1a over strings and numbers: the content fingerprint that is mixed into the seed, so two
+/// different sections written with the same seed still get different identifiers. OneNote
+/// treats files with the same file or page identifiers as the same notebook entity (a second
+/// copy opened beside the first shows a warning mark), so the identifiers must differ between
+/// files, and still be the same for the same content (a write is reproducible).
+#[derive(Debug, Clone, Copy)]
+pub struct Fingerprint(u64);
+
+impl Default for Fingerprint {
+    fn default() -> Self {
+        Self(0xCBF2_9CE4_8422_2325)
+    }
+}
+
+impl Fingerprint {
+    pub fn bytes(&mut self, b: &[u8]) -> &mut Self {
+        for x in b {
+            self.0 ^= u64::from(*x);
+            self.0 = self.0.wrapping_mul(0x0000_0100_0000_01B3);
+        }
+        // A separator, so ("ab", "c") and ("a", "bc") differ.
+        self.0 ^= 0xFF;
+        self.0 = self.0.wrapping_mul(0x0000_0100_0000_01B3);
+        self
+    }
+
+    pub fn str(&mut self, s: &str) -> &mut Self {
+        self.bytes(s.as_bytes())
+    }
+
+    pub fn num(&mut self, n: i64) -> &mut Self {
+        self.bytes(&n.to_le_bytes())
+    }
+
+    pub fn value(&self) -> u64 {
+        self.0
+    }
+}
+
 /// Hands out object ids inside one object space: up to 255 numbers per GUID, so the global
 /// identification table of a space stays small (CompactID keeps `n` in 8 bits,
 /// [MS-ONESTORE] 2.2.2). Observed: OneNote does the same.
@@ -72,6 +111,14 @@ impl OidAlloc {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fingerprint_depends_on_every_part() {
+        let a = *Fingerprint::default().str("ab").str("c");
+        let b = *Fingerprint::default().str("a").str("bc");
+        assert_ne!(a.value(), b.value());
+        assert_eq!(a.value(), Fingerprint::default().str("ab").str("c").value());
+    }
 
     #[test]
     fn same_seed_same_ids() {

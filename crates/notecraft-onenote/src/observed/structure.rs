@@ -800,6 +800,10 @@ impl<'a> Walk<'a> {
         let mut w = Warnings::default();
         match parse_object_propset(b, r.stp, &RawResolver, &lim, &mut w) {
             Ok(ps) => {
+                if fid != 0x02D {
+                    let jc = u32_at(decl, 4);
+                    self.problems.extend(object_rules(jc, &ps));
+                }
                 let mut summary = String::new();
                 prop_summary(&ps, &mut summary, 0);
                 self.push(
@@ -1144,6 +1148,70 @@ impl Walk<'_> {
             .map(|r| r.1)?;
         sub(bytes, stp, cb)
     }
+}
+
+/// Required properties of the objects the writer makes ([MS-ONE] 2.2.25 jcidNumberListNode,
+/// 2.2.32 jcidEmbeddedFileNode, 2.2.41 and 2.2.42 note tags, 2.3.89 NoteTagCreated). OneNote
+/// refuses a file whose objects miss them (observed: a list without ListFont and an attachment
+/// without an icon were refused; docs/onenote-write.md section 12).
+pub fn object_rules(jc: u32, ps: &PropSet) -> Vec<String> {
+    let has = |id: u32| ps.props.iter().any(|p| p.id == id);
+    let mut out = Vec::new();
+    let need = |out: &mut Vec<String>, what: &str, ids: &[u32]| {
+        for id in ids {
+            if !ps.props.iter().any(|p| p.id == *id) {
+                out.push(format!(
+                    "{what} (JCID {jc:#010x}) has no property {id:#06x}"
+                ));
+            }
+        }
+    };
+    match jc {
+        0x0006_0012 => {
+            need(&mut out, "list node", &[0x1C1A]);
+            // Exactly one of ListFont and Font.
+            if has(0x1C52) == has(0x1C0A) {
+                out.push(format!(
+                    "list node (JCID {jc:#010x}) must have exactly one of ListFont and Font"
+                ));
+            }
+        }
+        0x0006_0035 => need(&mut out, "embedded file", &[0x1C3F, 0x1C22]),
+        0x0012_0043 => need(
+            &mut out,
+            "note tag definition",
+            &[0x3463, 0x3464, 0x3467, 0x3473],
+        ),
+        _ => {}
+    }
+    for p in &ps.props {
+        if p.id != crate::pid::prop::NOTE_TAG_STATES {
+            continue;
+        }
+        if let PropValue::Array(sets) = &p.value {
+            for st in sets {
+                let any = |id: u32| st.props.iter().any(|q| q.id == id);
+                for (id, name) in [
+                    (0x346E_u32, "NoteTagCreated"),
+                    (0x346F, "NoteTagCompleted"),
+                    (0x3470, "ActionItemStatus"),
+                ] {
+                    if !any(id) {
+                        out.push(format!("a note tag state has no {name}"));
+                    }
+                }
+                let normal = any(0x3488);
+                let task = any(0x3463);
+                if normal == task {
+                    out.push(
+                        "a note tag state needs a definition (normal) or an ActionItemType (task), not both"
+                            .into(),
+                    );
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The rule violations found by the structural walk: fragment form, read-only declarations and
