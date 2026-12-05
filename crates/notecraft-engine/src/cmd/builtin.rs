@@ -308,6 +308,11 @@ const SAVE_AS_ARGS: &[ArgSpec] = &[
     ),
     EXPORT_ONENOTE_REPORT_ARG,
 ];
+const NOTEBOOK_ID_ARGS: &[ArgSpec] = &[ArgSpec::optional(
+    "id",
+    ArgKind::String,
+    "The notebook id; the notebook shown when omitted.",
+)];
 const NOTEBOOK_CONVERT_ARGS: &[ArgSpec] = &[
     ArgSpec::required(
         "to",
@@ -322,7 +327,12 @@ const NOTEBOOK_CONVERT_ARGS: &[ArgSpec] = &[
     ArgSpec::optional(
         "backup",
         ArgKind::Bool,
-        "Make a backup first (true by default; the conversion stops when the backup cannot be written).",
+        "Make a backup first (true by default; the zip goes beside the notebook, or into .notecraft/history/convert when that cannot be written; the conversion stops when neither works).",
+    ),
+    ArgSpec::optional(
+        "report_page",
+        ArgKind::Bool,
+        "Add a \"Conversion report\" page to the notebook (true by default).",
     ),
 ];
 const PAGE_ARG_ONLY: &[ArgSpec] = &[ArgSpec::optional(
@@ -1244,8 +1254,10 @@ pub(super) static SPECS: &[CommandSpec] = &[
     CommandSpec::new(
         ids::FILE_NOTEBOOK_PROPERTIES,
         "Notebook Properties",
-        "Rename the notebook, change its color, or show its folder.",
-    ),
+        "Show a notebook's name, color, folder, and storage format. The app opens the Notebook Properties dialog, where the name and color can be changed and the storage format switched.",
+    )
+    .args(NOTEBOOK_ID_ARGS)
+    .ready(),
     CommandSpec::new(
         ids::FILE_CLOSE_NOTEBOOK,
         "Close Notebook",
@@ -3146,6 +3158,7 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (ids::FILE_SYNC_ONENOTE, onenote_format::sync_now),
     (ids::NOTEBOOK_CONVERT, onenote_format::convert),
     (ids::NOTEBOOK_FORMAT, onenote_format::format),
+    (ids::FILE_NOTEBOOK_PROPERTIES, onenote_format::properties),
     (
         ids::NOTEBOOK_ONENOTE_CONFIRM_SAVE,
         onenote_format::confirm_save,

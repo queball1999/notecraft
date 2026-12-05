@@ -15,16 +15,14 @@ use serde_json::json;
 use super::export::{bad_for, bool_arg, string_arg, target_path};
 use super::file::register_notebook;
 use super::{ids, CommandError, CommandId, CommandOutput, Map, Value};
+use crate::convert_files::{self, Swap, SwapError, CONVERT_DIR};
+use crate::convert_report::{report_markdown, unique_title, write_backup, Backup, ReportInput};
+use crate::onenote_export::ExportScope;
 use crate::onenote_import::{map_file_with, write_nodes};
-use crate::onenote_store::{find_toc, HISTORY_DIR, MEDIA_DIR};
+use crate::onenote_store::find_toc;
 use crate::open::open_folder_for_navigation;
 use crate::session::{SaveOutcome, Session};
-use notecraft_storage::{read_storage_kind, write_storage_kind, StorageKind};
-
-/// Where moved-aside files of a conversion go, from the notebook folder.
-const CONVERT_DIR: &str = ".notecraft/history/convert";
-/// The staging folder of a conversion, from the notebook folder.
-const STAGING_DIR: &str = ".notecraft/convert-staging";
+use notecraft_storage::StorageKind;
 
 fn current(session: &Session, id: CommandId) -> Result<(String, PathBuf), CommandError> {
     let nb = session
@@ -106,7 +104,7 @@ fn copy_notebook_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
         let name = entry.file_name().to_string_lossy().into_owned();
         let skip = matches!(
             name.as_str(),
-            "history" | "media" | "recovery" | "convert-staging"
+            "history" | "media" | "recovery" | "convert-staging" | "convert.journal"
         ) || name.starts_with("index.sqlite");
         if skip || !entry.file_type()?.is_file() {
             continue;
@@ -123,7 +121,7 @@ fn onenote_to_markdown(
     id: CommandId,
     root: &Path,
     dir: &Path,
-) -> Result<(String, Vec<String>), CommandError> {
+) -> Result<(String, Vec<String>, Vec<String>), CommandError> {
     let toc = find_toc(root)
         .ok_or_else(|| bad_for(id, "The notebook has no table of contents file to read."))?;
     let imported =
@@ -132,7 +130,7 @@ fn onenote_to_markdown(
     let mut failed: Vec<String> = Vec::new();
     write_nodes(dir, &imported.nodes, &mut failed).map_err(|err| bad_for(id, err.to_string()))?;
     let top = imported.nodes.iter().map(|n| n.dir().to_owned()).collect();
-    Ok((imported.name, top))
+    Ok((imported.name, top, failed))
 }
 
 fn check_new_folder(id: CommandId, dir: &Path) -> Result<(), CommandError> {
@@ -222,7 +220,7 @@ pub(super) fn save_as(
             let dir = Path::new(path.trim());
             check_new_folder(id, dir)?;
             if from_onenote {
-                let (name, top) = onenote_to_markdown(session, id, &root, dir)?;
+                let (name, top, _) = onenote_to_markdown(session, id, &root, dir)?;
                 write_markdown_config(dir, &name, &top)
                     .map_err(|err| io_err(id, "The notebook settings could not be saved", err))?;
             } else {
@@ -343,56 +341,38 @@ pub(super) fn cancel_save(
     })
 }
 
-/// Move every top-level entry of `root` except `.notecraft` into `aside`. Returns what moved,
-/// so a failure can put it back.
-fn move_aside(root: &Path, aside: &Path) -> std::io::Result<Vec<(PathBuf, PathBuf)>> {
-    fs::create_dir_all(aside)?;
-    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
-    for entry in fs::read_dir(root)? {
-        let entry = entry?;
-        if entry.file_name() == ".notecraft" {
-            continue;
-        }
-        let to = aside.join(entry.file_name());
-        if let Err(err) = fs::rename(entry.path(), &to) {
-            put_back(&moved);
-            return Err(err);
-        }
-        moved.push((entry.path(), to));
+/// What a markdown notebook cannot carry that the OneNote files had (section 3.8), plus the
+/// attachments that could not be stored.
+fn markdown_lines(failed: &[String]) -> Vec<String> {
+    let mut lines = vec![
+        "Pages become Markdown files; ink stays as ink on the page canvas.".to_owned(),
+        "OneNote version pages and objects NoteCraft never mapped are not carried; they stay in the kept-aside OneNote files.".to_owned(),
+    ];
+    for name in failed {
+        lines.push(format!("The attachment {name} could not be stored."));
     }
-    Ok(moved)
+    lines
 }
 
-fn put_back(moved: &[(PathBuf, PathBuf)]) {
-    for (from, to) in moved.iter().rev() {
-        if let Err(err) = fs::rename(to, from) {
-            tracing::warn!("cannot put {} back: {err}", from.display());
-        }
-    }
+/// What the staging step of a conversion learned, for the result and the report page.
+#[derive(Default)]
+struct Staged {
+    findings: usize,
+    lines: Vec<String>,
+    sections: usize,
+    pages: usize,
 }
 
-/// Move every entry of `staging` into `root`. Returns what moved.
-fn move_in(staging: &Path, root: &Path) -> std::io::Result<Vec<(PathBuf, PathBuf)>> {
-    let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
-    for entry in fs::read_dir(staging)? {
-        let entry = entry?;
-        if entry.file_name() == ".notecraft" {
-            continue;
-        }
-        let to = root.join(entry.file_name());
-        if let Err(err) = fs::rename(entry.path(), &to) {
-            for (from, placed) in moved.iter().rev() {
-                let _ = fs::rename(placed, from);
-            }
-            return Err(err);
-        }
-        moved.push((entry.path(), to));
-    }
-    Ok(moved)
+/// What the report page needs besides the report lines.
+struct ReportContext<'a> {
+    secs: u64,
+    backup: Option<&'a str>,
+    aside: &'a str,
 }
 
-/// `notebook.convert { to, yes?, backup? }`: switch the notebook shown between the Markdown
-/// folder and OneNote format. Without `yes` the command only returns the report.
+/// `notebook.convert { to, yes?, backup?, report_page? }`: switch the notebook shown between the
+/// Markdown folder and OneNote format. Without `yes` the command only returns the report. The
+/// file moves are journaled (`convert_files`), so a crash is repaired on the next open.
 pub(super) fn convert(
     session: &mut Session,
     args: &Map<String, Value>,
@@ -406,6 +386,7 @@ pub(super) fn convert(
         StorageKind::from_id(&to).ok_or_else(|| bad_for(id, "to must be markdown or onenote"))?;
     let yes = bool_arg(args, id, "yes", false)?;
     let backup = bool_arg(args, id, "backup", true)?;
+    let report_page = bool_arg(args, id, "report_page", true)?;
     let (nb, root) = current(session, id)?;
     let now = if session.is_onenote_notebook(&nb) {
         StorageKind::OneNote
@@ -422,74 +403,77 @@ pub(super) fn convert(
         return preflight(session, id, &nb, &root, target);
     }
     settle(session, id)?;
-    let tag = stamp();
-    let mut backup_path: Option<String> = None;
+    // A journal left by an earlier crash is repaired before a new conversion starts.
+    let _ = convert_files::recover(&root);
+    let secs: u64 = stamp().parse().unwrap_or(0);
+    // Two conversions in one second must not share a kept-aside folder.
+    let mut tag = secs.to_string();
+    let mut n = 1;
+    while root
+        .join(CONVERT_DIR)
+        .join(format!("{}-{tag}", now.id()))
+        .exists()
+        && n < 1000
+    {
+        n += 1;
+        tag = format!("{secs}-{n}");
+    }
+    let mut backup_done: Option<Backup> = None;
     if backup {
         let name = root
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "notebook".to_owned());
-        let dest = root
-            .parent()
-            .unwrap_or(&root)
-            .join(format!("{name}-before-convert-{tag}.zip"));
-        crate::export::zip_notebook(&root, &dest).map_err(|err| {
-            bad_for(
-                id,
-                format!("The backup could not be written, so nothing was changed: {err}"),
+        let file = format!("{name}-before-convert-{tag}.zip");
+        let primary = root.parent().unwrap_or(&root).join(&file);
+        let fallback = root.join(CONVERT_DIR).join(&file);
+        backup_done =
+            Some(write_backup(&root, &primary, &fallback).map_err(|why| bad_for(id, why))?);
+    }
+    let backup_shown = backup_done.as_ref().map(|b| {
+        if b.fallback {
+            b.path
+                .strip_prefix(&root)
+                .unwrap_or(&b.path)
+                .to_string_lossy()
+                .into_owned()
+        } else {
+            b.path.to_string_lossy().into_owned()
+        }
+    });
+    let swap = Swap {
+        root: &root,
+        from: now,
+        to: target,
+        tag: &tag,
+        backup: backup_shown.clone(),
+    };
+    let aside_rel = swap.aside_rel();
+    let mut staged = Staged::default();
+    let session_ref: &Session = session;
+    let swapped = convert_files::run(
+        &swap,
+        |staging| {
+            stage_files(
+                session_ref,
+                &root,
+                staging,
+                now,
+                target,
+                report_page.then_some(ReportContext {
+                    secs,
+                    backup: backup_shown.as_deref(),
+                    aside: &aside_rel,
+                }),
+                &mut staged,
             )
-        })?;
-        backup_path = Some(dest.to_string_lossy().into_owned());
-    }
-    let staging = root.join(STAGING_DIR);
-    if staging.exists() {
-        let _ = fs::remove_dir_all(&staging);
-    }
-    let aside = root.join(CONVERT_DIR).join(format!("{}-{tag}", now.id()));
-    let mut findings = 0usize;
-    let mut report: Vec<String> = Vec::new();
-    match target {
-        StorageKind::OneNote => {
-            let out = crate::onenote_export::folder_export(&root)
-                .map_err(|err| bad_for(id, err.to_string()))?;
-            findings = out.findings();
-            report = out.report_lines();
-            crate::onenote_export::write_folder(&staging, &out.files)
-                .map_err(|err| bad_for(id, err.to_string()))?;
-        }
-        StorageKind::Markdown => {
-            onenote_to_markdown(session, id, &root, &staging)?;
-        }
-    }
-    let moved = move_aside(&root, &aside).map_err(|err| {
-        let _ = fs::remove_dir_all(&staging);
-        io_err(
-            id,
-            "The old files could not be moved aside, nothing was changed",
-            err,
-        )
+        },
+        None,
+    )
+    .map_err(|err| match err {
+        SwapError::Failed(why) => bad_for(id, why),
+        SwapError::Crashed(at) => bad_for(id, format!("The conversion stopped at {at:?}.")),
     })?;
-    if let Err(err) = move_in(&staging, &root) {
-        put_back(&moved);
-        let _ = fs::remove_dir_all(&staging);
-        return Err(io_err(
-            id,
-            "The new files could not be put in place, nothing was changed",
-            err,
-        ));
-    }
-    if let Err(err) = write_storage_kind(&root, target) {
-        tracing::warn!("cannot record the storage format: {err}");
-        return Err(bad_for(
-            id,
-            format!("The files were converted but the format could not be recorded: {err}"),
-        ));
-    }
-    let _ = fs::remove_dir_all(&staging);
-    if target == StorageKind::Markdown {
-        let _ = fs::remove_dir_all(root.join(MEDIA_DIR));
-        let _ = fs::remove_dir_all(root.join(HISTORY_DIR));
-    }
     // Show the notebook again, read in its new format.
     let index = session
         .notebooks()
@@ -507,13 +491,90 @@ pub(super) fn convert(
         value: json!({
             "converted": true,
             "format": target.id(),
-            "backup": backup_path,
-            "kept_aside": aside.to_string_lossy(),
-            "findings": findings,
-            "report": report,
+            "backup": backup_done.as_ref().map(|b| b.path.to_string_lossy().into_owned()),
+            "backup_in_notebook": backup_done.as_ref().is_some_and(|b| b.fallback),
+            "backup_note": backup_done.as_ref().and_then(|b| b.note.clone()),
+            "kept_aside": swapped.aside.to_string_lossy(),
+            "findings": staged.findings,
+            "report": staged.lines,
+            "report_page": report_page,
+            "sections": staged.sections,
+            "pages": staged.pages,
             "warnings": warnings,
         }),
     })
+}
+
+/// Build the new files of a conversion in `staging`, with the "Conversion report" page when
+/// `report` is given.
+fn stage_files(
+    session: &Session,
+    root: &Path,
+    staging: &Path,
+    from: StorageKind,
+    to: StorageKind,
+    report: Option<ReportContext<'_>>,
+    staged: &mut Staged,
+) -> Result<(), String> {
+    let id = ids::NOTEBOOK_CONVERT;
+    let page_text = |staged: &Staged, ctx: &ReportContext<'_>| {
+        report_markdown(&ReportInput {
+            from,
+            to,
+            sections: staged.sections,
+            pages: staged.pages,
+            lines: &staged.lines,
+            backup: ctx.backup,
+            aside: ctx.aside,
+            when: ctx.secs,
+        })
+    };
+    match to {
+        StorageKind::OneNote => {
+            let mut collected = crate::onenote_export::collect(root, &ExportScope::Notebook)
+                .map_err(|e| e.to_string())?;
+            let first = collected
+                .folder_files(&crate::onenote_export::write_options())
+                .map_err(|e| e.to_string())?;
+            staged.findings = first.findings();
+            staged.lines = first.report_lines();
+            staged.sections = first.sections;
+            staged.pages = first.pages;
+            let out = match &report {
+                Some(ctx) => {
+                    // A second pass with the report page in the notebook; the page itself has
+                    // nothing OneNote cannot hold.
+                    collected.add_report_section(page_text(staged, ctx));
+                    collected
+                        .folder_files(&crate::onenote_export::write_options())
+                        .map_err(|e| e.to_string())?
+                }
+                None => first,
+            };
+            crate::onenote_export::write_folder(staging, &out.files).map_err(|e| e.to_string())
+        }
+        StorageKind::Markdown => {
+            let (_, top, failed) =
+                onenote_to_markdown(session, id, root, staging).map_err(|e| e.to_string())?;
+            let book = session
+                .current_notebook()
+                .and_then(|nb| session.onenote_book(&nb.id));
+            staged.sections = book.map_or(0, |b| b.sections.len());
+            staged.pages = book.map_or(0, |b| b.sections.iter().map(|s| s.pages.len()).sum());
+            staged.lines = markdown_lines(&failed);
+            staged.findings = failed.len();
+            if let Some(ctx) = &report {
+                let name = unique_title(top.iter().map(String::as_str));
+                let dir = staging.join(&name);
+                fs::create_dir_all(&dir)
+                    .map_err(|e| format!("The report could not be made: {e}"))?;
+                let text = page_text(staged, ctx);
+                craft_atomic::atomic_write(&dir.join(format!("{name}.md")), text.as_bytes())
+                    .map_err(|e| format!("The report could not be written: {e}"))?;
+            }
+            Ok(())
+        }
+    }
 }
 
 fn preflight(
@@ -533,17 +594,11 @@ fn preflight(
             let book = session.onenote_book(nb);
             let sections = book.map_or(0, |b| b.sections.len());
             let pages = book.map_or(0, |b| b.sections.iter().map(|s| s.pages.len()).sum());
-            (
-                vec![
-                    "Pages become Markdown files; ink stays as ink on the page canvas.".to_owned(),
-                    "The OneNote files are kept in .notecraft/history/convert.".to_owned(),
-                ],
-                sections,
-                pages,
-            )
+            let mut lines = markdown_lines(&[]);
+            lines.push("The OneNote files are kept in .notecraft/history/convert.".to_owned());
+            (lines, sections, pages)
         }
     };
-    let _ = read_storage_kind; // the kind is read when the notebook is opened
     Ok(CommandOutput {
         value: json!({
             "converted": false,
@@ -553,6 +608,46 @@ fn preflight(
             "pages": pages,
             "findings": report.len(),
             "report": report,
+        }),
+    })
+}
+
+/// `file.notebook_properties { id? }`: what the Notebook Properties dialog shows for a
+/// notebook: its name, color, folder, and how it is stored. The app opens the dialog with this;
+/// changes go through `notebook.rename`, `notebook.set_color`, and `notebook.convert`.
+pub(super) fn properties(
+    session: &mut Session,
+    args: &Map<String, Value>,
+) -> Result<CommandOutput, CommandError> {
+    let id = ids::FILE_NOTEBOOK_PROPERTIES;
+    let wanted = string_arg(args, id, "id")?.map(str::to_owned);
+    let nb = wanted
+        .or_else(|| session.selection().notebook.clone())
+        .ok_or_else(|| bad_for(id, "There is no notebook open."))?;
+    let book = session
+        .notebooks()
+        .iter()
+        .find(|n| n.id == nb)
+        .ok_or_else(|| bad_for(id, "That notebook is not open."))?;
+    let sections = book.all_sections();
+    let section_count = sections.len();
+    let page_count: usize = sections.iter().map(|s| s.pages.len()).sum();
+    let root = session.notebook_root(&nb).map(Path::to_path_buf);
+    let storage = match &root {
+        None => "none",
+        Some(_) if session.is_onenote_notebook(&nb) => StorageKind::OneNote.id(),
+        Some(_) => StorageKind::Markdown.id(),
+    };
+    Ok(CommandOutput {
+        value: json!({
+            "notebook": nb,
+            "name": book.name,
+            "color": format!("#{:06X}", book.color),
+            "path": root.as_ref().map(|p| p.to_string_lossy().into_owned()),
+            "folder_exists": root.as_ref().is_some_and(|p| p.is_dir()),
+            "storage": storage,
+            "sections": section_count,
+            "pages": page_count,
         }),
     })
 }

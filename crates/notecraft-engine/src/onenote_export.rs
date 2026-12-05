@@ -327,6 +327,27 @@ fn unreadable_items(report: &mut ExportReport, unreadable: &[String]) {
 }
 
 impl Collected {
+    /// Add a section with the conversion report page `source` (markdown text) to the notebook.
+    /// Its name is "Conversion report", numbered when a section has it already.
+    pub fn add_report_section(&mut self, source: String) {
+        let name = crate::convert_report::unique_title(
+            self.notebook.sections.iter().map(|s| s.name.as_str()),
+        );
+        self.notebook.sections.push(ExportSection {
+            name,
+            scope: String::new(),
+            color: None,
+            pages: vec![ExportPage {
+                title: crate::convert_report::REPORT_TITLE.to_owned(),
+                level: 1,
+                source,
+                ..ExportPage::default()
+            }],
+        });
+        self.sections += 1;
+        self.pages += 1;
+    }
+
     /// The chosen section as `.one` bytes.
     pub fn section_bytes(&self, opts: &WriteOptions) -> Result<Exported, ExportError> {
         let Some(section) = &self.section else {
