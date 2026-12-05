@@ -166,6 +166,48 @@ fn deterministic() {
 }
 
 #[test]
+fn package_roundtrip_both_modes() {
+    use notecraft_onenote::read_package;
+    use notecraft_onenote::write::cabw::Pack;
+    use notecraft_onenote::write::notebook::write_package;
+    let mut s2 = sample_section();
+    s2.display_name = Some("Other".into());
+    let nb = Notebook {
+        name: None,
+        color: None,
+        entries: vec![
+            NotebookEntry::Section(Box::new(sample_section())),
+            NotebookEntry::Section(Box::new(s2.clone())),
+        ],
+        groups: vec![SectionGroup {
+            name: "Group".into(),
+            color: None,
+            entries: vec![NotebookEntry::Section(Box::new(s2))],
+            groups: vec![],
+        }],
+    };
+    for pack in [Pack::None, Pack::Mszip] {
+        let w = write_package(&nb, &WriteOptions::default(), pack).unwrap();
+        let r = read_package(&w.bytes, &ReadOptions::default()).unwrap();
+        // The reader lists the folder entry of the table of contents as a skipped section
+        // (it is not a file); the two sections come back whole.
+        let secs: Vec<_> = r
+            .value
+            .entries
+            .iter()
+            .filter_map(|e| match e {
+                NotebookEntry::Section(s) => Some(s),
+                NotebookEntry::Skipped(_) => None,
+            })
+            .collect();
+        assert_eq!(secs.len(), 2, "{:?}", r.warnings);
+        assert!(secs.iter().all(|s| s.pages.len() == 2));
+        assert_eq!(r.value.groups.len(), 1);
+        assert_eq!(r.value.groups[0].name, "Group");
+    }
+}
+
+#[test]
 fn toc_roundtrip() {
     let t = Toc {
         guid_file: "{11111111-2222-3333-4444-555555555555}".into(),

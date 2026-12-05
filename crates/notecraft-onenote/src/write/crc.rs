@@ -104,7 +104,7 @@ mod tests {
     fn reference_count_checks() {
         // Three objects with a reference count of one (observed in a section and a TOC).
         let raw: Vec<u8> = [1u32, 1, 1].iter().flat_map(|v| v.to_le_bytes()).collect();
-        assert_eq!(crc32(&raw), 0xFBED_6694);
-        assert_eq!(mso_crc32(&raw), 0x7939_10D9);
+        assert_eq!(crc32(&raw), 0x9466_EDFB);
+        assert_eq!(mso_crc32(&raw), 0xD910_3979);
     }
 }

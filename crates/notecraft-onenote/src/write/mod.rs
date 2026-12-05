@@ -14,6 +14,7 @@ pub mod deflate;
 pub mod emit;
 pub mod ids;
 pub mod layout;
+pub mod notebook;
 pub mod strict;
 pub mod toc;
 
