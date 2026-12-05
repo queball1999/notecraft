@@ -21,6 +21,13 @@ const MAX_LINES: usize = 2000;
 enum Dialog {
     /// What an export left out.
     Report { lines: Vec<String> },
+    /// What a finished format switch could not carry over.
+    Converted {
+        lines: Vec<String>,
+        backup: Option<String>,
+        backup_note: Option<String>,
+        page: bool,
+    },
     /// The question before a format switch.
     Convert {
         to: String,
@@ -46,6 +53,22 @@ impl OneNoteDialogs {
         self.open = Some(Dialog::Report { lines });
     }
 
+    /// Show what a format switch left out (always opens, so the backup is named).
+    pub(crate) fn show_conversion_report(
+        &mut self,
+        lines: Vec<String>,
+        backup_note: Option<String>,
+        backup: Option<String>,
+        page: bool,
+    ) {
+        self.open = Some(Dialog::Converted {
+            lines: lines.into_iter().take(MAX_LINES).collect(),
+            backup,
+            backup_note,
+            page,
+        });
+    }
+
     /// Ask whether to switch the notebook to `to` (`markdown` or `onenote`).
     pub(crate) fn ask_convert(&mut self, to: &str, sections: u64, pages: u64, lines: Vec<String>) {
         self.open = Some(Dialog::Convert {
@@ -65,6 +88,7 @@ impl OneNoteDialogs {
         let title = match &dialog {
             Dialog::Report { .. } => tr("onenote-report-title"),
             Dialog::Convert { .. } => tr("onenote-convert-title"),
+            Dialog::Converted { .. } => tr("onenote-converted-title"),
         };
         egui::Window::new(title)
             .id(Id::new("onenote_dialog"))
@@ -78,6 +102,38 @@ impl OneNoteDialogs {
                         ui.label(RichText::new(tr("onenote-report-intro")).color(t.text));
                         ui.add_space(8.0);
                         lines_area(ui, lines, t);
+                        ui.add_space(10.0);
+                        if ui.button(tr("dialog-close")).clicked() {
+                            close = true;
+                        }
+                    }
+                    Dialog::Converted {
+                        lines,
+                        backup,
+                        backup_note,
+                        page,
+                    } => {
+                        let key = if *page {
+                            "onenote-converted-intro"
+                        } else {
+                            "onenote-converted-intro-no-page"
+                        };
+                        ui.label(RichText::new(tr(key)).color(t.text));
+                        ui.add_space(8.0);
+                        lines_area(ui, lines, t);
+                        if let Some(path) = backup {
+                            ui.add_space(8.0);
+                            ui.label(
+                                RichText::new(tr_args(
+                                    "onenote-converted-backup",
+                                    &[("path", path.as_str().into())],
+                                ))
+                                .color(t.text_muted),
+                            );
+                        }
+                        if let Some(note) = backup_note {
+                            ui.label(RichText::new(note).color(t.text));
+                        }
                         ui.add_space(10.0);
                         if ui.button(tr("dialog-close")).clicked() {
                             close = true;

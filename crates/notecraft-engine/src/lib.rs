@@ -10,6 +10,8 @@
 #![forbid(unsafe_code)]
 
 pub mod cmd;
+pub mod convert_files;
+pub mod convert_report;
 pub mod export;
 pub mod find;
 pub mod ink;

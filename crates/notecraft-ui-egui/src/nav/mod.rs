@@ -15,6 +15,7 @@ use notecraft_engine::cmd::{CommandId, Map, Value};
 use crate::ribbon::Clicked;
 use crate::themes::{hex, mix, Preset, ThemeTokens};
 
+pub(crate) use edit::COLOR_CHOICES;
 pub(crate) use notebooks::show as notebook_pane;
 pub(crate) use pages::show as page_list;
 pub(crate) use sections::{show as section_tabs, STRIP_HEIGHT as SECTION_STRIP_HEIGHT};

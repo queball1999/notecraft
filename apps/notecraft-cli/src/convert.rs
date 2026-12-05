@@ -1,4 +1,4 @@
-//! `convert [<folder>] --to markdown|onenote [--yes] [--no-backup]`: switch a notebook between
+//! `convert [<folder>] --to markdown|onenote [--yes] [--no-backup] [--no-report-page]`: switch a notebook between
 //! the Markdown folder and OneNote format (docs/onenote-write.md section 3.5).
 //!
 //! This runs the engine's `notebook.convert` command, so the app and the command line share one
@@ -18,12 +18,13 @@ use notecraft_engine::session::Session;
 /// The exit code of a conversion that needs `--yes`.
 pub const NEEDS_CONFIRMATION: u8 = 3;
 
-/// `convert [<folder>] --to markdown|onenote [--yes] [--no-backup]`.
+/// `convert [<folder>] --to markdown|onenote [--yes] [--no-backup] [--no-report-page]`.
 pub fn convert(globals: &Globals, rest: &[String]) -> ExitCode {
     let mut folder: Option<&str> = None;
     let mut to: Option<String> = None;
     let mut yes = false;
     let mut backup = true;
+    let mut report_page = true;
     let mut args = rest.iter();
     while let Some(arg) = args.next() {
         let step: Result<(), Failure> = (|| {
@@ -38,6 +39,7 @@ pub fn convert(globals: &Globals, rest: &[String]) -> ExitCode {
                 },
                 "--yes" => yes = true,
                 "--no-backup" => backup = false,
+                "--no-report-page" => report_page = false,
                 other if other.starts_with("--") => {
                     return Err(bad(format!("unknown option `{other}` for convert")));
                 }
@@ -81,7 +83,7 @@ pub fn convert(globals: &Globals, rest: &[String]) -> ExitCode {
         run_cmd(
             &mut opened,
             "notebook.convert",
-            json!({ "to": to, "yes": yes, "backup": backup }),
+            json!({ "to": to, "yes": yes, "backup": backup, "report_page": report_page }),
         )
     });
     match result {
@@ -119,6 +121,12 @@ fn print_report(globals: &Globals, value: &Value) {
         ));
         if let Some(backup) = field(value, "backup").as_str() {
             out(&format!("Backup: {backup}"));
+        }
+        if let Some(note) = field(value, "backup_note").as_str() {
+            out(note);
+        }
+        if field(value, "report_page").as_bool().unwrap_or(false) {
+            out("A \"Conversion report\" page was added to the notebook.");
         }
         if let Some(aside) = field(value, "kept_aside").as_str() {
             out(&format!("The old files are kept in {aside}."));

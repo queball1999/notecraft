@@ -38,6 +38,9 @@ mod insert_table;
 mod link_tests;
 mod missing_item;
 pub mod nav;
+mod notebook_props;
+#[cfg(test)]
+mod notebook_props_tests;
 mod onenote_dialog;
 #[cfg(test)]
 mod onenote_export_tests;

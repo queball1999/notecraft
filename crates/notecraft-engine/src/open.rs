@@ -80,6 +80,17 @@ pub struct NavOpened {
 /// index, an empty one, or one that cannot be read, the folder reader is the fallback. The
 /// index is never repaired here, so a large database cannot slow the open.
 pub fn open_folder_for_navigation(path: &Path) -> Result<NavOpened, ScanError> {
+    // A conversion a crash interrupted is repaired before the folder is read; the message goes
+    // first in the warnings.
+    let repaired = crate::convert_files::recover(path).map(|r| r.message());
+    let mut opened = open_folder_for_navigation_repaired(path)?;
+    if let Some(message) = repaired {
+        opened.opened.warnings.insert(0, message);
+    }
+    Ok(opened)
+}
+
+fn open_folder_for_navigation_repaired(path: &Path) -> Result<NavOpened, ScanError> {
     if notecraft_storage::read_storage_kind(path) == notecraft_storage::StorageKind::OneNote {
         let loaded =
             crate::onenote_store::open(path, &Default::default()).map_err(|err| ScanError::Io {

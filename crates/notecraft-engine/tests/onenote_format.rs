@@ -264,3 +264,124 @@ fn unsaved_text_from_a_crash_is_offered_for_a_onenote_page() {
     assert!(session.is_page_dirty(&first));
     assert_eq!(session.save_page(&first), SaveOutcome::Saved);
 }
+
+fn section_names(session: &Session) -> Vec<String> {
+    session
+        .current_notebook()
+        .map(|nb| nb.all_sections().iter().map(|s| s.name.clone()).collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_conversion_adds_a_conversion_report_page_both_ways() {
+    let tmp = tempfile::tempdir().unwrap();
+    let nb = tmp.path().join("nb");
+    markdown_notebook(&nb);
+    let mut session = open(&nb);
+    let done = convert_to_onenote(&mut session);
+    assert_eq!(done["report_page"], json!(true));
+    let names = section_names(&session);
+    assert!(names.contains(&"Conversion report".to_owned()), "{names:?}");
+    // The report page is in the OneNote file and says where the backup is.
+    let report = session
+        .current_notebook()
+        .unwrap()
+        .all_sections()
+        .into_iter()
+        .find(|s| s.name == "Conversion report")
+        .unwrap()
+        .pages[0]
+        .id
+        .clone();
+    session.select_page_by_id(&report);
+    session.load_current_page();
+    let text = session.page_text(&report).unwrap().to_owned();
+    assert!(text.contains("Conversion report"), "{text}");
+    assert!(text.contains("OneNote format"), "{text}");
+
+    // And back: a markdown "Conversion report" section; the first report is a normal section
+    // now, so the new one is numbered.
+    let back = run(
+        &mut session,
+        "notebook.convert",
+        json!({ "to": "markdown", "yes": true }),
+    )
+    .unwrap();
+    assert_eq!(back["converted"], json!(true));
+    assert!(nb.join("Conversion report 2").is_dir());
+    let page = fs::read_to_string(nb.join("Conversion report 2/Conversion report 2.md")).unwrap();
+    assert!(page.contains("a Markdown folder"), "{page}");
+    assert!(
+        page.contains(".notecraft/history/convert/onenote-"),
+        "{page}"
+    );
+
+    // The page can be left out.
+    let mut again = open(&nb);
+    let before = section_names(&again);
+    run(
+        &mut again,
+        "notebook.convert",
+        json!({ "to": "onenote", "yes": true, "report_page": false }),
+    )
+    .unwrap();
+    assert_eq!(section_names(&again).len(), before.len());
+}
+
+#[test]
+fn a_notebook_left_mid_conversion_is_repaired_when_it_is_opened() {
+    use notecraft_engine::convert_files::{recover, run as swap_run, CrashAt, Swap, SwapError};
+    use notecraft_storage::StorageKind;
+    let tmp = tempfile::tempdir().unwrap();
+    let nb = tmp.path().join("nb");
+    markdown_notebook(&nb);
+    let swap = Swap {
+        root: &nb,
+        from: StorageKind::Markdown,
+        to: StorageKind::OneNote,
+        tag: "1",
+        backup: None,
+    };
+    let stage = |dir: &Path| fs::write(dir.join("Work.one"), b"x").map_err(|e| e.to_string());
+    let crashed = swap_run(&swap, stage, Some(CrashAt::MidIn(0)));
+    assert_eq!(crashed, Err(SwapError::Crashed(CrashAt::MidIn(0))));
+    assert!(!nb.join("Work").exists());
+    // Opening the folder repairs it first and says so.
+    let mut session = Session::new();
+    let opened = run(
+        &mut session,
+        "file.open_notebook",
+        json!({ "path": nb.to_string_lossy() }),
+    )
+    .unwrap();
+    let warnings = opened["warnings"].to_string();
+    assert!(warnings.contains("interrupted"), "{opened}");
+    assert!(nb.join("Work/Plan.md").is_file());
+    assert!(!nb.join("Work.one").exists());
+    assert_eq!(recover(&nb), None);
+    assert!(!section_names(&session).is_empty());
+}
+
+#[test]
+fn notebook_properties_reports_name_color_folder_and_format() {
+    let tmp = tempfile::tempdir().unwrap();
+    let nb = tmp.path().join("nb");
+    markdown_notebook(&nb);
+    let mut session = open(&nb);
+    let props = run(&mut session, "file.notebook_properties", json!({})).unwrap();
+    assert_eq!(props["storage"], json!("markdown"));
+    assert_eq!(props["folder_exists"], json!(true));
+    assert_eq!(props["sections"], json!(1));
+    assert_eq!(props["pages"], json!(2));
+    assert!(props["path"].as_str().unwrap().ends_with("nb"));
+    assert!(props["color"].as_str().unwrap().starts_with('#'));
+    assert!(run(
+        &mut session,
+        "file.notebook_properties",
+        json!({ "id": "nope" })
+    )
+    .is_err());
+    convert_to_onenote(&mut session);
+    let props = run(&mut session, "file.notebook_properties", json!({})).unwrap();
+    assert_eq!(props["storage"], json!("onenote"));
+}

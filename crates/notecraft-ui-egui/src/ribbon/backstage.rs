@@ -199,6 +199,13 @@ pub(super) fn show(
                 if let Some(onenote) = look.storage_onenote {
                     storage_row(ui, t, onenote, out);
                 }
+                ui.add_space(24.0);
+                if ui
+                    .add(start::framed(&tr("backstage-notebook-properties"), 14.0, t))
+                    .clicked()
+                {
+                    out.push(Clicked::new(ids::FILE_NOTEBOOK_PROPERTIES, &[]));
+                }
             }
             if spec.is_none_or(|spec| spec.status == Status::ComingSoon) {
                 ui.add_space(8.0);
