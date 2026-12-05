@@ -605,6 +605,14 @@ fn write_page(
         title_outlines.push(w.outline(o)?);
     }
     let mut tps = Ps::new();
+    // The layout properties OneNote writes on every title node (observed: offsets zero, the
+    // alignment 0x0009000C, self alignment and collision priority zero; [MS-ONE] 2.2.29).
+    tps.time(pid::LAST_MODIFIED_TIME, page.modified);
+    tps.u32(pid::OFFSET_FROM_PARENT_HORIZ, 0);
+    tps.u32(pid::OFFSET_FROM_PARENT_VERT, 0);
+    tps.u32(pid::LAYOUT_ALIGNMENT_IN_PARENT, 0x0009_000C);
+    tps.u32(pid::LAYOUT_ALIGNMENT_SELF, 0);
+    tps.u32(pid::LAYOUT_COLLISION_PRIORITY, 0);
     tps.oids(pid::ELEMENT_CHILD_NODES, title_outlines);
     let title = w.sp.add(jcid::TITLE_NODE, tps);
     // Page content.
