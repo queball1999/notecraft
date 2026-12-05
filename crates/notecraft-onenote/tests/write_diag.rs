@@ -32,9 +32,12 @@ fn rewrite_samples_for_comparison() {
     // The real package, unpacked and packed again by our Cabinet writer (stored, MSZIP).
     if let Ok(pkg) = std::fs::read(dir.join("S13-notebook.onepkg")) {
         let mut w = notecraft_onenote::error::Warnings::new(64);
-        let entries =
-            notecraft_onenote::cab::read_cab(&pkg, &notecraft_onenote::error::Limits::default(), &mut w)
-                .unwrap();
+        let entries = notecraft_onenote::cab::read_cab(
+            &pkg,
+            &notecraft_onenote::error::Limits::default(),
+            &mut w,
+        )
+        .unwrap();
         let sub = out.join("s13");
         std::fs::create_dir_all(&sub).unwrap();
         let mut pack: Vec<PackEntry> = Vec::new();

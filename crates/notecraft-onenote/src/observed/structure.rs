@@ -11,10 +11,10 @@
 //!
 //! Clean-room: published layouts plus the maintainer's own files (docs/onenote-import.md 0).
 
+use crate::error::{Limits, Warnings};
 use crate::guid::{ExGuid, Guid};
 use crate::header::{GUID_FILE_FORMAT, GUID_FILE_TYPE_ONE, GUID_FILE_TYPE_ONETOC2};
 use crate::propset::{parse_object_propset, PropSet, PropValue, Resolver, Stream};
-use crate::error::{Limits, Warnings};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 
@@ -31,14 +31,16 @@ const MAX_LINES: usize = 200_000;
 const MAX_DEPTH: usize = 12;
 
 fn u16_at(d: &[u8], o: usize) -> u16 {
-    d.get(o..o + 2)
-        .map(|b| u16::from_le_bytes([b[0], b[1]]))
-        .unwrap_or(0)
+    match d.get(o..o + 2) {
+        Some(&[a, b]) => u16::from_le_bytes([a, b]),
+        _ => 0,
+    }
 }
 fn u32_at(d: &[u8], o: usize) -> u32 {
-    d.get(o..o + 4)
-        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-        .unwrap_or(0)
+    match d.get(o..o + 4) {
+        Some(&[a, b, c, e]) => u32::from_le_bytes([a, b, c, e]),
+        _ => 0,
+    }
 }
 fn u64_at(d: &[u8], o: usize) -> u64 {
     d.get(o..o + 8)
@@ -206,11 +208,18 @@ impl<'a> Walk<'a> {
         let gfs = self.gu(gf);
         self.push(0, "header guidFile (unique)".into(), gfs);
         let gl = guid_at(d, 32);
-        self.push(0, format!("header guidLegacyFileVersion zero={}", gl.is_zero()), String::new());
+        self.push(
+            0,
+            format!("header guidLegacyFileVersion zero={}", gl.is_zero()),
+            String::new(),
+        );
         let fmt = guid_at(d, 48);
         self.push(
             0,
-            format!("header guidFileFormat revision-store={}", fmt == GUID_FILE_FORMAT),
+            format!(
+                "header guidFileFormat revision-store={}",
+                fmt == GUID_FILE_FORMAT
+            ),
             String::new(),
         );
         for (i, n) in [
@@ -222,15 +231,26 @@ impl<'a> Walk<'a> {
         .iter()
         .enumerate()
         {
-            self.push(0, format!("header {n} {:#x}", u32_at(d, 64 + 4 * i)), String::new());
+            self.push(
+                0,
+                format!("header {n} {:#x}", u32_at(d, 64 + 4 * i)),
+                String::new(),
+            );
         }
         let c32 = |o: usize| Cr {
             stp: u64::from(u32_at(d, o)),
             cb: u64::from(u32_at(d, o + 4)),
         };
-        for (n, o) in [("fcrLegacyFreeChunkList", 80usize), ("fcrLegacyTransactionLog", 88)] {
+        for (n, o) in [
+            ("fcrLegacyFreeChunkList", 80usize),
+            ("fcrLegacyTransactionLog", 88),
+        ] {
             let c = c32(o);
-            self.push(0, format!("header {n} {}", c.word()), format!("{:#x},{}", c.stp, c.cb));
+            self.push(
+                0,
+                format!("header {n} {}", c.word()),
+                format!("{:#x},{}", c.stp, c.cb),
+            );
         }
         self.push(
             0,
@@ -244,21 +264,40 @@ impl<'a> Walk<'a> {
         );
         self.push(
             0,
-            format!("header rgbPlaceholder zero={}", d.get(104..112).is_some_and(|b| b.iter().all(|x| *x == 0))),
+            format!(
+                "header rgbPlaceholder zero={}",
+                d.get(104..112).is_some_and(|b| b.iter().all(|x| *x == 0))
+            ),
             String::new(),
         );
         let c = c32(112);
-        self.push(0, format!("header fcrLegacyFileNodeListRoot {}", c.word()), String::new());
+        self.push(
+            0,
+            format!("header fcrLegacyFileNodeListRoot {}", c.word()),
+            String::new(),
+        );
         self.push(
             0,
             format!("header cbLegacyFreeSpaceInFreeChunkList {}", u32_at(d, 120)),
             String::new(),
         );
-        self.push(0, format!("header flags {:#010x}", u32_at(d, 124)), String::new());
+        self.push(
+            0,
+            format!("header flags {:#010x}", u32_at(d, 124)),
+            String::new(),
+        );
         let anc = guid_at(d, 128);
         let ancs = self.gu(anc);
-        self.push(0, format!("header guidAncestor zero={}", anc.is_zero()), ancs);
-        self.push(0, format!("header crcName {:#x}", u32_at(d, 144)), String::new());
+        self.push(
+            0,
+            format!("header guidAncestor zero={}", anc.is_zero()),
+            ancs,
+        );
+        self.push(
+            0,
+            format!("header crcName {:#x}", u32_at(d, 144)),
+            String::new(),
+        );
         let c64 = |o: usize| Cr {
             stp: u64_at(d, o),
             cb: u64::from(u32_at(d, o + 8)),
@@ -282,7 +321,10 @@ impl<'a> Walk<'a> {
         let exp = u64_at(d, 196);
         self.push(
             0,
-            format!("header cbExpectedFileLength matches={}", exp == d.len() as u64),
+            format!(
+                "header cbExpectedFileLength matches={}",
+                exp == d.len() as u64
+            ),
             format!("{exp} actual {}", d.len()),
         );
         self.push(
@@ -309,16 +351,32 @@ impl<'a> Walk<'a> {
             format!("header guidDenyReadFileVersion zero={}", gd.is_zero()),
             gds,
         );
-        self.push(0, format!("header grfDebugLogFlags {:#x}", u32_at(d, 252)), String::new());
-        for (n, o) in [("fcrDebugLogA", 256usize), ("fcrAllocVerificationFreeChunkList", 268)] {
+        self.push(
+            0,
+            format!("header grfDebugLogFlags {:#x}", u32_at(d, 252)),
+            String::new(),
+        );
+        for (n, o) in [
+            ("fcrDebugLogA", 256usize),
+            ("fcrAllocVerificationFreeChunkList", 268),
+        ] {
             let c = c64(o);
             self.push(0, format!("header {n} {}", c.word()), String::new());
         }
-        for (i, n) in ["bnCreated", "bnLastWroteToThisFile", "bnOldestWritten", "bnNewestWritten"]
-            .iter()
-            .enumerate()
+        for (i, n) in [
+            "bnCreated",
+            "bnLastWroteToThisFile",
+            "bnOldestWritten",
+            "bnNewestWritten",
+        ]
+        .iter()
+        .enumerate()
         {
-            self.push(0, format!("header {n} {}", u32_at(d, 280 + 4 * i)), String::new());
+            self.push(
+                0,
+                format!("header {n} {}", u32_at(d, 280 + 4 * i)),
+                String::new(),
+            );
         }
         self.push(
             0,
@@ -357,14 +415,14 @@ impl<'a> Walk<'a> {
                 txn += 1;
                 let _ = write!(line, "{cur}| ");
                 cur.clear();
-                self.push(
-                    1,
-                    format!("txn {txn} sentinel"),
-                    format!("crc {v:#010x}"),
-                );
+                self.push(1, format!("txn {txn} sentinel"), format!("crc {v:#010x}"));
             } else {
                 let _ = write!(cur, "[{id:#x}:{v}]");
-                self.push(1, format!("txn {} entry list {id:#x} count {v}", txn + 1), String::new());
+                self.push(
+                    1,
+                    format!("txn {} entry list {id:#x} count {v}", txn + 1),
+                    String::new(),
+                );
             }
         }
         let next = Cr {
@@ -406,7 +464,11 @@ impl<'a> Walk<'a> {
                 let b = exguid_at(r, 20);
                 let role = u32_at(r, 40);
                 let ctx = u16_at(r, 44);
-                let _ = write!(key, " dependent-null={} role={role} odcsDefault={ctx:#x}", b.is_null());
+                let _ = write!(
+                    key,
+                    " dependent-null={} role={role} odcsDefault={ctx:#x}",
+                    b.is_null()
+                );
                 info = format!("rid {} dep {}", self.ex(a), self.ex(b));
                 if id == 0x01F {
                     let g = exguid_at(r, 46);
@@ -555,7 +617,11 @@ impl<'a> Walk<'a> {
                 return;
             };
             if b.len() < 36 {
-                self.push(depth, format!("{label} fragment too small cb={}", frag.cb), String::new());
+                self.push(
+                    depth,
+                    format!("{label} fragment too small cb={}", frag.cb),
+                    String::new(),
+                );
                 return;
             }
             self.region(frag.stp, frag.cb, format!("list-fragment {label}"));
@@ -590,7 +656,7 @@ impl<'a> Walk<'a> {
                     pad = tail - p;
                     break;
                 }
-                let body = &b[p + 4..p + size];
+                let body = b.get(p + 4..p + size).unwrap_or(&[]);
                 let mut off = 0usize;
                 let mut rf: Option<Cr> = None;
                 if (bt == 1 || bt == 2) && fid != 0xFF {
@@ -656,8 +722,10 @@ impl<'a> Walk<'a> {
                 self.push(depth + 1, k, i);
             }
             if !magic_ok || !foot_ok || sq != seq {
-                self.problems
-                    .push(format!("{label}: fragment at {:#x} has a bad magic, footer, or sequence", frag.stp));
+                self.problems.push(format!(
+                    "{label}: fragment at {:#x} has a bad magic, footer, or sequence",
+                    frag.stp
+                ));
             }
             let continues = !(next.nil() || next.zero());
             if continues && !ended_terminator {
@@ -666,9 +734,11 @@ impl<'a> Walk<'a> {
                     frag.stp
                 ));
             }
-            if frag.cb % 8 != 0 || frag.stp % 8 != 0 {
-                self.problems
-                    .push(format!("{label}: fragment at {:#x} is not 8 byte aligned", frag.stp));
+            if !frag.cb.is_multiple_of(8) || !frag.stp.is_multiple_of(8) {
+                self.problems.push(format!(
+                    "{label}: fragment at {:#x} is not 8 byte aligned",
+                    frag.stp
+                ));
             }
             seq += 1;
             if next.nil() || next.zero() {
@@ -695,7 +765,11 @@ impl<'a> Walk<'a> {
     fn object_chunk(&mut self, fid: u16, r: Cr, decl: &[u8], depth: usize) {
         let d = self.d;
         let Some(b) = sub(d, r.stp, r.cb) else {
-            self.push(depth, format!("object chunk outside the file cb={}", r.cb), String::new());
+            self.push(
+                depth,
+                format!("object chunk outside the file cb={}", r.cb),
+                String::new(),
+            );
             return;
         };
         self.region(r.stp, r.cb, "object-propset");
@@ -771,7 +845,9 @@ impl<'a> Walk<'a> {
         let mut frag = list;
         let mut refs: Vec<(Cr, Guid)> = Vec::new();
         for _ in 0..64 {
-            let Some(b) = sub(d, frag.stp, frag.cb) else { break };
+            let Some(b) = sub(d, frag.stp, frag.cb) else {
+                break;
+            };
             if b.len() < 36 || !seen.insert(frag.stp) {
                 break;
             }
@@ -789,7 +865,7 @@ impl<'a> Walk<'a> {
                 }
                 let sf = (h >> 23) & 3;
                 let cf = (h >> 25) & 3;
-                let body = &b[p + 4..p + size];
+                let body = b.get(p + 4..p + size).unwrap_or(&[]);
                 if fid == 0x094 {
                     let (stp, so) = match sf {
                         0 => (u64_at(body, 0), 8usize),
@@ -854,7 +930,10 @@ impl<'a> Walk<'a> {
             if *off > pos {
                 let zero = sub(self.d, pos, off - pos).is_some_and(|b| b.iter().all(|x| *x == 0));
                 lines.push((
-                    format!("layout gap zero={zero} align8={}", (off - pos) % 8 == 0),
+                    format!(
+                        "layout gap zero={zero} align8={}",
+                        (off - pos).is_multiple_of(8)
+                    ),
                     format!("{} bytes @{pos:#x}", off - pos),
                 ));
             } else if *off < pos {
@@ -881,7 +960,7 @@ impl<'a> Walk<'a> {
 
 fn align_of(off: u64) -> u64 {
     let mut a = 1u64;
-    while a < 4096 && off % (a * 2) == 0 {
+    while a < 4096 && off.is_multiple_of(a * 2) {
         a *= 2;
     }
     a
@@ -956,7 +1035,11 @@ pub fn structure(bytes: &[u8]) -> Vec<Line> {
         ro_blobs: Vec::new(),
         hashed_descs: Vec::new(),
     };
-    w.push(0, format!("file length%8={}", bytes.len() % 8), format!("{} bytes", bytes.len()));
+    w.push(
+        0,
+        format!("file length%8={}", bytes.len() % 8),
+        format!("{} bytes", bytes.len()),
+    );
     if bytes.len() < 1024 {
         w.push(0, "file shorter than the header".into(), String::new());
         return w.out;
@@ -987,7 +1070,7 @@ pub fn structure(bytes: &[u8]) -> Vec<Line> {
                 if fid == 0x090 {
                     let sf = (h >> 23) & 3;
                     let cf = (h >> 25) & 3;
-                    let body = &b[p + 4..p + size];
+                    let body = b.get(p + 4..p + size).unwrap_or(&[]);
                     let (stp, so) = match sf {
                         0 => (u64_at(body, 0), 8usize),
                         1 => (u64::from(u32_at(body, 0)), 4),
@@ -1029,12 +1112,14 @@ impl Walk<'_> {
             let blob = self.chunk_at(bytes, *stp, &ro);
             if let Some(b) = blob {
                 if md5(b) != *h {
-                    self.problems
-                        .push(format!("hashed chunk list entry for {stp:#x} is not the MD5 of the chunk"));
+                    self.problems.push(format!(
+                        "hashed chunk list entry for {stp:#x} is not the MD5 of the chunk"
+                    ));
                 }
             } else {
-                self.problems
-                    .push(format!("hashed chunk list entry {stp:#x} is not a read-only object chunk"));
+                self.problems.push(format!(
+                    "hashed chunk list entry {stp:#x} is not a read-only object chunk"
+                ));
             }
         }
         if !ro.is_empty() && !has_hashed_list {
@@ -1043,8 +1128,9 @@ impl Walk<'_> {
         }
         for (stp, _) in &ro {
             if has_hashed_list && !hashed.iter().any(|(s, _)| s == stp) {
-                self.problems
-                    .push(format!("read-only chunk at {stp:#x} is missing in the hashed chunk list"));
+                self.problems.push(format!(
+                    "read-only chunk at {stp:#x} is missing in the hashed chunk list"
+                ));
             }
         }
     }
@@ -1119,28 +1205,41 @@ pub fn compare(a: &[u8], b: &[u8]) -> String {
     }
     // dp[i][j] = LCS length of la[i..] and lb[j..]
     let w = m + 1;
+    let same = |i: usize, j: usize| match (la.get(i), lb.get(j)) {
+        (Some(x), Some(y)) => x.key == y.key,
+        _ => false,
+    };
     let mut dp = vec![0u32; (n + 1) * w];
     for i in (0..n).rev() {
         for j in (0..m).rev() {
-            dp[i * w + j] = if la[i].key == lb[j].key {
-                dp[(i + 1) * w + j + 1] + 1
+            let at = |k: usize| dp.get(k).copied().unwrap_or(0);
+            let v = if same(i, j) {
+                at((i + 1) * w + j + 1) + 1
             } else {
-                dp[(i + 1) * w + j].max(dp[i * w + j + 1])
+                at((i + 1) * w + j).max(at(i * w + j + 1))
             };
+            if let Some(c) = dp.get_mut(i * w + j) {
+                *c = v;
+            }
         }
     }
     let (mut i, mut j) = (0usize, 0usize);
     let mut diffs = 0usize;
     while i < n || j < m {
-        if i < n && j < m && la[i].key == lb[j].key {
+        let at = |k: usize| dp.get(k).copied().unwrap_or(0);
+        if i < n && j < m && same(i, j) {
             i += 1;
             j += 1;
-        } else if j >= m || (i < n && dp[(i + 1) * w + j] >= dp[i * w + j + 1]) {
-            let _ = writeln!(out, "A only: {}\t# {}", la[i].key, la[i].info);
+        } else if j >= m || (i < n && at((i + 1) * w + j) >= at(i * w + j + 1)) {
+            if let Some(l) = la.get(i) {
+                let _ = writeln!(out, "A only: {}\t# {}", l.key, l.info);
+            }
             diffs += 1;
             i += 1;
         } else {
-            let _ = writeln!(out, "B only: {}\t# {}", lb[j].key, lb[j].info);
+            if let Some(l) = lb.get(j) {
+                let _ = writeln!(out, "B only: {}\t# {}", l.key, l.info);
+            }
             diffs += 1;
             j += 1;
         }

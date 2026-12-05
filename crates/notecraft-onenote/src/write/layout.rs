@@ -7,8 +7,8 @@
 //! docs/onenote-write.md section 1.
 
 use super::crc::CrcKind;
-use super::md5::md5;
 use super::ids::IdSource;
+use super::md5::md5;
 use super::{WriteError, WriteResult};
 use crate::guid::{ExGuid, Guid};
 use crate::header::{
@@ -379,7 +379,9 @@ impl Builder {
             }
             let body_end = size - 20;
             if f.0.len() > body_end {
-                return Err(WriteError::Invalid("file node list fragment overflow".into()));
+                return Err(WriteError::Invalid(
+                    "file node list fragment overflow".into(),
+                ));
             }
             f.zeros(body_end - f.0.len());
             if last {
@@ -620,17 +622,19 @@ pub fn build(file: &FileOut, ids: &mut IdSource) -> WriteResult<Vec<u8>> {
     // The lists of the file: the root list, three per object space, the file data store list
     // and the hashed chunk list. The transaction log is reserved at its observed place with
     // the observed size (more when the lists need more entries).
-    let has_file_data = file
-        .spaces
-        .iter()
-        .any(|s| s.objects.iter().any(|o| matches!(o.body, ObjBody::File { .. })));
+    let has_file_data = file.spaces.iter().any(|s| {
+        s.objects
+            .iter()
+            .any(|o| matches!(o.body, ObjBody::File { .. }))
+    });
     let has_read_only = file.kind == Kind::Section
         && file.spaces.iter().any(|s| {
             s.objects
                 .iter()
                 .any(|o| matches!(o.body, ObjBody::Props(_)) && o.jcid & JCID_READ_ONLY != 0)
         });
-    let n_lists = 1 + 3 * file.spaces.len() + usize::from(has_file_data) + usize::from(has_read_only);
+    let n_lists =
+        1 + 3 * file.spaces.len() + usize::from(has_file_data) + usize::from(has_read_only);
     let txlog_size = (8 * (n_lists + 1) + 12).max(TXLOG_MIN).div_ceil(8) * 8;
     let reserved = TXLOG_AT as usize + txlog_size;
     let mut b = Builder {
@@ -653,7 +657,9 @@ pub fn build(file: &FileOut, ids: &mut IdSource) -> WriteResult<Vec<u8>> {
     if !hashed.is_empty() {
         let nodes: Vec<Node> = hashed
             .iter()
-            .map(|(stp, cb, h)| Node::data_ref(fid::HASHED_CHUNK_DESCRIPTOR2, *stp, *cb, h.to_vec()))
+            .map(|(stp, cb, h)| {
+                Node::data_ref(fid::HASHED_CHUNK_DESCRIPTOR2, *stp, *cb, h.to_vec())
+            })
             .collect();
         let id = b.new_list_id();
         hashed_ref = Some(b.list_with(id, &nodes, HASHED_LIST_SIZE, None)?);
@@ -757,7 +763,7 @@ pub fn build(file: &FileOut, ids: &mut IdSource) -> WriteResult<Vec<u8>> {
     h.u32(0); // flags
     h.zeros(16); // guidAncestor
     h.u32(0); // crcName
-    // fcrHashedChunkList: the list, or fcrNil when there is none (observed in a table of contents).
+              // fcrHashedChunkList: the list, or fcrNil when there is none (observed in a table of contents).
     match hashed_ref {
         Some((stp, cb)) => {
             h.u64(stp);

@@ -23,7 +23,10 @@ mod sample;
 use sample::sample_section;
 
 fn lines(bytes: &[u8]) -> Vec<String> {
-    render(&structure(bytes)).lines().map(str::to_owned).collect()
+    render(&structure(bytes))
+        .lines()
+        .map(str::to_owned)
+        .collect()
 }
 
 fn has(l: &[String], needle: &str) -> bool {
@@ -52,7 +55,10 @@ fn header_and_regions_sit_where_onenote_puts_them() {
     let l = lines(&w.bytes);
     // Observed in every OneNote file: root list at 1024 (1024 bytes), transaction log at 2048
     // (2408 bytes), a hashed chunk list, no free chunk list, a legacy header as specified.
-    assert!(has(&l, "header fcrFileNodeListRoot set cb=1024\t# stp=0x400"), "{l:#?}");
+    assert!(
+        has(&l, "header fcrFileNodeListRoot set cb=1024\t# stp=0x400"),
+        "{l:#?}"
+    );
     assert!(has(&l, "header fcrTransactionLog set cb=2408\t# stp=0x800"));
     assert!(has(&l, "header fcrHashedChunkList set"));
     assert!(has(&l, "header fcrFreeChunkList nil"));
@@ -82,9 +88,15 @@ fn manifest_lists_have_the_preallocated_size() {
 fn nodes_without_a_reference_carry_stp_format_one() {
     let w = write_section(&sample_section(), &WriteOptions::default()).unwrap();
     let l = lines(&w.bytes);
-    assert!(has(&l, "ObjectSpaceManifestRoot size=24 bits=(sf1,cf0,bt0,res1)"));
+    assert!(has(
+        &l,
+        "ObjectSpaceManifestRoot size=24 bits=(sf1,cf0,bt0,res1)"
+    ));
     assert!(has(&l, "GlobalIdTableEnd size=4 bits=(sf1,cf0,bt0,res1)"));
-    assert!(has(&l, "RevisionManifestEnd size=4 bits=(sf1,cf0,bt0,res1)"));
+    assert!(has(
+        &l,
+        "RevisionManifestEnd size=4 bits=(sf1,cf0,bt0,res1)"
+    ));
 }
 
 #[test]
@@ -93,17 +105,37 @@ fn read_only_objects_use_the_read_only_declarations_and_the_hashed_list() {
     // The structural walk finds no rule violation: every JCID.IsReadOnly object is declared
     // with 0x0C4 or 0x0C5, every read-only chunk is in the hashed chunk list, and every hashed
     // list entry is the MD5 of its chunk.
-    assert!(rule_problems(&w.bytes).is_empty(), "{:?}", rule_problems(&w.bytes));
+    assert!(
+        rule_problems(&w.bytes).is_empty(),
+        "{:?}",
+        rule_problems(&w.bytes)
+    );
     let l = lines(&w.bytes);
     let decls: Vec<String> = l
         .iter()
         .filter(|x| x.contains("ReadOnlyObjectDeclaration2RefCount size="))
-        .map(|x| x.split("# md5 ").nth(1).unwrap().split(' ').next().unwrap().to_owned())
+        .map(|x| {
+            x.split("# md5 ")
+                .nth(1)
+                .unwrap()
+                .split(' ')
+                .next()
+                .unwrap()
+                .to_owned()
+        })
         .collect();
     let hashed: Vec<String> = l
         .iter()
         .filter(|x| x.contains("HashedChunkDescriptor2 "))
-        .map(|x| x.split("# hash ").nth(1).unwrap().split(' ').next().unwrap().to_owned())
+        .map(|x| {
+            x.split("# hash ")
+                .nth(1)
+                .unwrap()
+                .split(' ')
+                .next()
+                .unwrap()
+                .to_owned()
+        })
         .collect();
     assert!(!decls.is_empty());
     // The same MD5 values, in the same order, in the declarations and in the hashed list (a
@@ -165,7 +197,11 @@ fn a_long_root_list_continues_in_a_second_fragment() {
     // 60 pages: 60 object space references do not fit the 1024 bytes of the first fragment.
     let s = pages(60);
     let w = write_section(&s, &WriteOptions::default()).unwrap();
-    assert!(strict::check(&w.bytes).is_empty(), "{:?}", strict::check(&w.bytes));
+    assert!(
+        strict::check(&w.bytes).is_empty(),
+        "{:?}",
+        strict::check(&w.bytes)
+    );
     let l = lines(&w.bytes);
     assert!(has(&l, "Root fragment seq=0 size=1024"));
     assert!(has(&l, "terminator=true"));
@@ -180,10 +216,15 @@ fn a_big_transaction_log_grows_past_the_observed_size() {
     // 200 pages need 3 * 201 + 1 list entries: more than the 299 of the observed 2408 bytes.
     let s = pages(200);
     let w = write_section(&s, &WriteOptions::default()).unwrap();
-    assert!(strict::check(&w.bytes).is_empty(), "{:?}", strict::check(&w.bytes));
+    assert!(
+        strict::check(&w.bytes).is_empty(),
+        "{:?}",
+        strict::check(&w.bytes)
+    );
     let l = lines(&w.bytes);
-    assert!(l.iter().any(|x| x.starts_with("header fcrTransactionLog set cb=")
-        && !x.contains("cb=2408")));
+    assert!(l
+        .iter()
+        .any(|x| x.starts_with("header fcrTransactionLog set cb=") && !x.contains("cb=2408")));
     assert!(has(&l, "header fcrTransactionLog set"));
     let r = read_section(&w.bytes, &NoFiles, &ReadOptions::default()).unwrap();
     assert_eq!(r.value.pages.len(), 200);
@@ -206,8 +247,14 @@ fn table_of_contents_has_no_hashed_list_and_a_creation_time() {
     assert!(has(&l, "header guidFileType onetoc2"));
     assert!(has(&l, "header fcrHashedChunkList nil"));
     assert!(has(&l, "header ffvLastCodeThatWroteToThisFile 0x1b"));
-    assert!(has(&l, "RevisionManifestStart4 size=58 bits=(sf1,cf0,bt0,res1) dependent-null=true time=true"));
-    assert!(has(&l, "header fcrFileNodeListRoot set cb=1024\t# stp=0x400"));
+    assert!(has(
+        &l,
+        "RevisionManifestStart4 size=58 bits=(sf1,cf0,bt0,res1) dependent-null=true time=true"
+    ));
+    assert!(has(
+        &l,
+        "header fcrFileNodeListRoot set cb=1024\t# stp=0x400"
+    ));
     assert!(has(&l, "header fcrTransactionLog set cb=2408\t# stp=0x800"));
 }
 

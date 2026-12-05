@@ -33,7 +33,10 @@ fn main() {
     if let Some((a, b)) = compare {
         match (std::fs::read(&a), std::fs::read(&b)) {
             (Ok(x), Ok(y)) => {
-                print!("{}", notecraft_onenote::observed::structure::compare(&x, &y));
+                print!(
+                    "{}",
+                    notecraft_onenote::observed::structure::compare(&x, &y)
+                );
                 return;
             }
             _ => {
