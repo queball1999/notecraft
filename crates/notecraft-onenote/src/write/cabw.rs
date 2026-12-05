@@ -141,7 +141,10 @@ mod tests {
             let mut w = Warnings::new(10);
             let got = crate::cab::read_cab(&cab, &Limits::default(), &mut w).unwrap_or_default();
             assert_eq!(got.len(), 3);
-            assert_eq!(got.first().map(|e| e.data.clone()), entries.first().map(|e| e.data.clone()));
+            assert_eq!(
+                got.first().map(|e| e.data.clone()),
+                entries.first().map(|e| e.data.clone())
+            );
             assert_eq!(got.get(1).map(|e| e.path.as_str()), Some("dir/b.onetoc2"));
             assert!(w.is_empty());
         }

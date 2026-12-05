@@ -462,7 +462,10 @@ fn count_refs(objects: &[ObjOut], roots: &[(u32, ExGuid)]) -> HashMap<ExGuid, u3
 fn has_refs(ps: &PropSet) -> (bool, bool) {
     let mut s = Streams::default();
     collect(ps, &mut s);
-    (!s.oids.is_empty(), !s.osids.is_empty() || !s.ctxs.is_empty())
+    (
+        !s.oids.is_empty(),
+        !s.osids.is_empty() || !s.ctxs.is_empty(),
+    )
 }
 
 fn storage_string(w: &mut Bw, s: &str) {
@@ -712,12 +715,7 @@ fn write_space_one(
     rn.push(Node::plain(fid::REVISION_MANIFEST_START6, d.0));
     let mut d = Bw::default();
     d.exguid(group_id);
-    rn.push(Node::list_ref(
-        fid::OBJECT_GROUP_LIST_REF,
-        gstp,
-        gcb,
-        d.0,
-    ));
+    rn.push(Node::list_ref(fid::OBJECT_GROUP_LIST_REF, gstp, gcb, d.0));
     let mut d = Bw::default();
     d.u32(0); // c8BitOverrides
     d.u32(0); // c32BitOverrides
@@ -802,7 +800,12 @@ fn write_space_toc(
         d.u8(u8::from(ho));
         d.zeros(3);
         d.u8(cref as u8);
-        decls.push(Node::data_ref(fid::OBJECT_DECL_WITH_REF_COUNT, stp, cb, d.0));
+        decls.push(Node::data_ref(
+            fid::OBJECT_DECL_WITH_REF_COUNT,
+            stp,
+            cb,
+            d.0,
+        ));
         crc_data.u32(cref);
     }
     let mut rn: Vec<Node> = Vec::new();

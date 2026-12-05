@@ -1,4 +1,9 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 //! Preservation: copying untouched pages and re-attaching foreign objects, and the opt-in test
 //! on private samples (NOTECRAFT_ONENOTE_SAMPLES names a folder of `.one` files; the test
 //! prints counts only, never content).

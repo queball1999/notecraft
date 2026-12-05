@@ -1,4 +1,9 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 //! Round trip: canonical(read(write(tree))) == canonical(tree), determinism, strict read-back
 //! (docs/onenote-write.md section 6).
 
@@ -10,10 +15,10 @@ use notecraft_onenote::write::toc::write_toc;
 use notecraft_onenote::write::WriteOptions;
 use notecraft_onenote::{read_section, read_toc, NoFiles};
 
-#[path = "common/sample.rs"]
-mod sample;
 #[path = "common/canon.rs"]
 mod canon;
+#[path = "common/sample.rs"]
+mod sample;
 use canon::canonical;
 use sample::sample_section;
 

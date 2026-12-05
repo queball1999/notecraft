@@ -24,9 +24,9 @@ use notecraft_markdown::{
 };
 use notecraft_onenote::model::sniff_image;
 use notecraft_onenote::tree::{
-    CharFormat, ElementContent, Image, ListItem, Notebook, NotebookEntry, NoteTag,
-    Outline, OutlineChild, OutlineElement, Page, PageContent, Rgb, RichText, Section,
-    SectionGroup, Table, TableCell, TextRun, UnixTime,
+    CharFormat, ElementContent, Image, ListItem, NoteTag, Notebook, NotebookEntry, Outline,
+    OutlineChild, OutlineElement, Page, PageContent, Rgb, RichText, Section, SectionGroup, Table,
+    TableCell, TextRun, UnixTime,
 };
 use notecraft_onenote::write::cabw::Pack;
 use notecraft_onenote::write::notebook::write_package;
@@ -196,7 +196,11 @@ fn kind_text(k: ReportKind) -> &'static str {
 }
 
 fn rgb(c: u32) -> Rgb {
-    Rgb(((c >> 16) & 0xFF) as u8, ((c >> 8) & 0xFF) as u8, (c & 0xFF) as u8)
+    Rgb(
+        ((c >> 16) & 0xFF) as u8,
+        ((c >> 8) & 0xFF) as u8,
+        (c & 0xFF) as u8,
+    )
 }
 
 struct Mapper<'a> {
@@ -333,7 +337,12 @@ impl Mapper<'_> {
         (out, images)
     }
 
-    fn paragraph(&mut self, runs: &[Run], style: Option<(&str, CharFormat)>, level: usize) -> OutlineElement {
+    fn paragraph(
+        &mut self,
+        runs: &[Run],
+        style: Option<(&str, CharFormat)>,
+        level: usize,
+    ) -> OutlineElement {
         let base = style
             .as_ref()
             .map(|(_, f)| CharFormat {
@@ -354,7 +363,10 @@ impl Mapper<'_> {
     }
 
     fn table(&mut self, t: &notecraft_markdown::Table) -> Table {
-        let columns = t.header.len().max(t.rows.iter().map(Vec::len).max().unwrap_or(0));
+        let columns = t
+            .header
+            .len()
+            .max(t.rows.iter().map(Vec::len).max().unwrap_or(0));
         if t.align.iter().any(|a| *a != Align::None) {
             self.note(ReportKind::TableAlignmentNotWritten, "");
         }
@@ -424,7 +436,8 @@ impl Mapper<'_> {
                         e.content = p.content;
                     }
                     _ => {
-                        let kids = self.blocks(std::slice::from_ref(b), level + 1, depth + 1, false);
+                        let kids =
+                            self.blocks(std::slice::from_ref(b), level + 1, depth + 1, false);
                         e.children.extend(kids);
                     }
                 }
@@ -505,7 +518,10 @@ impl Mapper<'_> {
                             },
                         };
                         let e = element(
-                            vec![ElementContent::Text(rich(vec![run], Some(("code", f.clone()))))],
+                            vec![ElementContent::Text(rich(
+                                vec![run],
+                                Some(("code", f.clone())),
+                            ))],
                             level,
                         );
                         out.push(OutlineChild::Element(Box::new(e)));
@@ -599,11 +615,7 @@ fn map_page(p: &ExportPage, section: &str, media: &dyn Media, report: &mut Expor
 }
 
 /// Map one section.
-pub fn export_section(
-    s: &ExportSection,
-    media: &dyn Media,
-    report: &mut ExportReport,
-) -> Section {
+pub fn export_section(s: &ExportSection, media: &dyn Media, report: &mut ExportReport) -> Section {
     let pages = s
         .pages
         .iter()
@@ -626,7 +638,11 @@ fn map_group(g: &ExportGroup, media: &dyn Media, report: &mut ExportReport) -> S
             .iter()
             .map(|s| NotebookEntry::Section(Box::new(export_section(s, media, report))))
             .collect(),
-        groups: g.groups.iter().map(|x| map_group(x, media, report)).collect(),
+        groups: g
+            .groups
+            .iter()
+            .map(|x| map_group(x, media, report))
+            .collect(),
     }
 }
 
@@ -644,7 +660,11 @@ pub fn export_notebook(
             .iter()
             .map(|s| NotebookEntry::Section(Box::new(export_section(s, media, report))))
             .collect(),
-        groups: nb.groups.iter().map(|g| map_group(g, media, report)).collect(),
+        groups: nb
+            .groups
+            .iter()
+            .map(|g| map_group(g, media, report))
+            .collect(),
     }
 }
 
@@ -702,7 +722,8 @@ mod tests {
 
     #[test]
     fn rich_page_writes_strictly_and_reads_back() {
-        let src = "# Head\n\nSome **bold** and *italic* text with a [link](https://example.org).\n\n\
+        let src =
+            "# Head\n\nSome **bold** and *italic* text with a [link](https://example.org).\n\n\
                    - one\n- two\n  - nested\n\n1. a\n2. b\n\n- [ ] todo\n- [x] done\n\n\
                    | a | b |\n|:--|--|\n| 1 | 2 |\n\n```\ncode\n```\n\n> quoted\n\n---\n";
         let (sec, rep) = export(src);
@@ -769,7 +790,8 @@ mod tests {
             }],
             groups: vec![],
         };
-        let (w, _rep) = export_package(&nb, &NoMedia, &WriteOptions::default(), Pack::Mszip).unwrap();
+        let (w, _rep) =
+            export_package(&nb, &NoMedia, &WriteOptions::default(), Pack::Mszip).unwrap();
         let r = notecraft_onenote::read_package(&w.bytes, &ReadOptions::default()).unwrap();
         assert_eq!(r.value.entries.len(), 1);
     }

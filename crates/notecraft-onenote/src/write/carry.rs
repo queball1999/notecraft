@@ -199,7 +199,11 @@ pub fn reattach_foreign(old: &SpaceOut, new: &mut SpaceOut) -> usize {
         ..
     }) = new.objects.get_mut(new_pn)
     {
-        match ps.props.iter_mut().find(|p| p.id == prop::ELEMENT_CHILD_NODES) {
+        match ps
+            .props
+            .iter_mut()
+            .find(|p| p.id == prop::ELEMENT_CHILD_NODES)
+        {
             Some(Prop {
                 value: PropValue::Oids(v),
                 ..

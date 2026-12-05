@@ -1,4 +1,9 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing
+)]
 //! Writes the files the maintainer opens in OneNote (docs/onenote-write.md section 6.6). Run
 //! with `NOTECRAFT_WRITER_OUT=<folder> cargo test -p notecraft-onenote-export --test write_out
 //! -- --ignored`. Also checks that every file reads back strictly.
@@ -94,7 +99,10 @@ fn write_files_for_the_maintainer() {
     // 1. One page of plain text.
     let mut rep = ExportReport::default();
     let s = export_section(
-        &section("Plain", vec![page("Hello", 1, "This is one line of plain text.\n")]),
+        &section(
+            "Plain",
+            vec![page("Hello", 1, "This is one line of plain text.\n")],
+        ),
         &NoMedia,
         &mut rep,
     );
@@ -106,14 +114,22 @@ fn write_files_for_the_maintainer() {
     let rich = "# Heading one\n\n## Heading two\n\nPlain, **bold**, *italic*, <u>underline</u>, ~~strike~~ \
 and `code` in one paragraph.\n\n- bullet one\n- bullet two\n  - nested bullet\n\n1. first\n2. second\n\n\
 - [ ] open task\n- [x] done task\n\n> A quoted line.\n\n```\nfn main() {}\n```\n\nA [web link](https://example.org).\n";
-    let s = export_section(&section("Formatting", vec![page("Formatting", 1, rich)]), &NoMedia, &mut rep);
+    let s = export_section(
+        &section("Formatting", vec![page("Formatting", 1, rich)]),
+        &NoMedia,
+        &mut rep,
+    );
     let w = write_section(&s, &opts).unwrap();
     check("formatting", &w.bytes);
     put("02-formatting-lists.one", &w.bytes);
 
     // 3. Table and picture.
     let tp = "A table:\n\n| Name | Count |\n|---|---|\n| apples | 3 |\n| pears | 5 |\n\nA picture:\n\n![gradient](picture.png)\n";
-    let s = export_section(&section("Table and picture", vec![page("Table and picture", 1, tp)]), &media, &mut rep);
+    let s = export_section(
+        &section("Table and picture", vec![page("Table and picture", 1, tp)]),
+        &media,
+        &mut rep,
+    );
     let w = write_section(&s, &opts).unwrap();
     check("table", &w.bytes);
     put("03-table-picture.one", &w.bytes);
@@ -137,7 +153,11 @@ and `code` in one paragraph.\n\n- bullet one\n- bullet two\n  - nested bullet\n\
     put("04-subpages.one", &w.bytes);
 
     // 5. An attachment and a picture placed on the page itself, written from the tree.
-    let mut tree = export_section(&section("Attachment", vec![page("Attachment", 1, "Text above.\n")]), &NoMedia, &mut rep);
+    let mut tree = export_section(
+        &section("Attachment", vec![page("Attachment", 1, "Text above.\n")]),
+        &NoMedia,
+        &mut rep,
+    );
     if let Some(p) = tree.pages.first_mut() {
         p.content.push(PageContent::File(EmbeddedFile {
             name: Some("note.txt".into()),
@@ -170,7 +190,9 @@ and `code` in one paragraph.\n\n- bullet one\n- bullet two\n  - nested bullet\n\
 
     // 6. The hybrid: page 1 copied from file 04, page 2 written again.
     let src = std::fs::read(dir.join("04-subpages.one")).unwrap();
-    let read = read_section(&src, &NoFiles, &ReadOptions::default()).unwrap().value;
+    let read = read_section(&src, &NoFiles, &ReadOptions::default())
+        .unwrap()
+        .value;
     let mut changed = read.clone();
     if let Some(p) = changed.pages.get_mut(1) {
         p.title = "Subpage (rewritten)".into();
@@ -179,7 +201,13 @@ and `code` in one paragraph.\n\n- bullet one\n- bullet two\n  - nested bullet\n\
     let sources: Vec<PageSource> = spaces
         .into_iter()
         .enumerate()
-        .map(|(i, s)| if i == 1 { PageSource::Regenerate(s) } else { PageSource::Copy(s) })
+        .map(|(i, s)| {
+            if i == 1 {
+                PageSource::Regenerate(s)
+            } else {
+                PageSource::Copy(s)
+            }
+        })
         .collect();
     let w = write_section_with(&changed, &sources, &opts).unwrap();
     check("hybrid", &w.bytes);
@@ -190,13 +218,19 @@ and `code` in one paragraph.\n\n- bullet one\n- bullet two\n  - nested bullet\n\
         name: "Notebook".into(),
         color: Some((0x7A, 0x5C, 0xC2)),
         sections: vec![
-            section("First section", vec![page("One", 1, "First.\n"), page("Two", 1, "Second.\n")]),
+            section(
+                "First section",
+                vec![page("One", 1, "First.\n"), page("Two", 1, "Second.\n")],
+            ),
             section("Second section", vec![page("Three", 1, tp)]),
         ],
         groups: vec![ExportGroup {
             name: "A group".into(),
             color: None,
-            sections: vec![section("Grouped section", vec![page("Four", 1, "In a group.\n")])],
+            sections: vec![section(
+                "Grouped section",
+                vec![page("Four", 1, "In a group.\n")],
+            )],
             groups: vec![],
         }],
     };

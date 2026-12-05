@@ -160,7 +160,9 @@ impl<'a> Space<'a> {
 }
 
 fn parse_guid(s: &Option<String>, ids: &mut IdSource) -> Guid {
-    s.as_deref().and_then(Guid::parse).unwrap_or_else(|| ids.guid())
+    s.as_deref()
+        .and_then(Guid::parse)
+        .unwrap_or_else(|| ids.guid())
 }
 
 fn image_ext(f: ImageFormat) -> &'static str {
@@ -295,7 +297,10 @@ impl PageWriter<'_, '_> {
         let runs: Vec<(&str, &CharFormat)> = if rt.runs.is_empty() {
             Vec::new()
         } else {
-            rt.runs.iter().map(|r| (r.text.as_str(), &r.format)).collect()
+            rt.runs
+                .iter()
+                .map(|r| (r.text.as_str(), &r.format))
+                .collect()
         };
         let text: String = if runs.is_empty() {
             rt.text.clone()
@@ -307,7 +312,10 @@ impl PageWriter<'_, '_> {
             ps.u16(pid::RICH_EDIT_TEXT_LANG_ID, l);
         }
         if text.is_ascii() {
-            ps.put(pid::TEXT_EXTENDED_ASCII, PropValue::Bytes(text.clone().into_bytes()));
+            ps.put(
+                pid::TEXT_EXTENDED_ASCII,
+                PropValue::Bytes(text.clone().into_bytes()),
+            );
         } else {
             let b: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
             ps.put(pid::RICH_EDIT_TEXT_UNICODE, PropValue::Bytes(b));
@@ -378,10 +386,15 @@ impl PageWriter<'_, '_> {
         let mut ps = Ps::new();
         match &img.data {
             Some(d) => {
-                let c = self.sp.file(jcid::PICTURE_CONTAINER14, image_ext(img.format), d);
+                let c = self
+                    .sp
+                    .file(jcid::PICTURE_CONTAINER14, image_ext(img.format), d);
                 ps.oid(pid::PICTURE_CONTAINER, c);
             }
-            None => self.note(NoteKind::MissingData, "a picture without bytes was written empty"),
+            None => self.note(
+                NoteKind::MissingData,
+                "a picture without bytes was written empty",
+            ),
         }
         ps.opt_wz(pid::IMAGE_ALT_TEXT, &img.alt_text);
         ps.opt_wz(pid::IMAGE_FILENAME, &img.file_name);
@@ -405,7 +418,10 @@ impl PageWriter<'_, '_> {
                 let c = self.sp.file(jcid::EMBEDDED_FILE_CONTAINER, &ext, d);
                 ps.oid(pid::EMBEDDED_FILE_CONTAINER, c);
             }
-            None => self.note(NoteKind::MissingData, "an attachment without bytes was written empty"),
+            None => self.note(
+                NoteKind::MissingData,
+                "an attachment without bytes was written empty",
+            ),
         }
         if let Some(icon) = &f.icon {
             let c = self.sp.file(jcid::PICTURE_CONTAINER14, ".png", icon);
@@ -623,14 +639,20 @@ fn write_page(
 /// The properties of jcidPageMetaData ([MS-ONE] 2.2.30).
 fn meta_props(ps: &mut Ps, page: &Page, guid: Guid) {
     ps.wz(pid::CACHED_TITLE_STRING, &page.title);
-    ps.put(pid::NOTEBOOK_MANAGEMENT_ENTITY_GUID, PropValue::Bytes(guid.0.to_vec()));
+    ps.put(
+        pid::NOTEBOOK_MANAGEMENT_ENTITY_GUID,
+        PropValue::Bytes(guid.0.to_vec()),
+    );
     ps.u32(pid::PAGE_LEVEL, u32::from(page.level.max(1)));
     ps.u32(pid::SCHEMA_REVISION_IN_ORDER_TO_READ, SCHEMA_REVISION);
     if let Some(c) = page.created {
         ps.u64(pid::TOPOLOGY_CREATION_TIME_STAMP, filetime(c));
     }
     if page.deleted {
-        ps.put(pid::IS_DELETED_GRAPH_SPACE_CONTENT, PropValue::Bytes(vec![1]));
+        ps.put(
+            pid::IS_DELETED_GRAPH_SPACE_CONTENT,
+            PropValue::Bytes(vec![1]),
+        );
     }
 }
 
@@ -706,7 +728,10 @@ pub fn write_section_with(
         for p in group {
             let mut ps = Ps::new();
             ps.wz(pid::CACHED_TITLE_STRING, &p.meta_title);
-            ps.put(pid::NOTEBOOK_MANAGEMENT_ENTITY_GUID, PropValue::Bytes(p.guid.0.to_vec()));
+            ps.put(
+                pid::NOTEBOOK_MANAGEMENT_ENTITY_GUID,
+                PropValue::Bytes(p.guid.0.to_vec()),
+            );
             ps.u32(pid::PAGE_LEVEL, p.level);
             ps.u32(pid::SCHEMA_REVISION_IN_ORDER_TO_READ, SCHEMA_REVISION);
             if let Some(c) = p.created {
@@ -721,7 +746,10 @@ pub fn write_section_with(
             pid::CHILD_GRAPH_SPACE_ELEMENT_NODES,
             PropValue::Osids(group.iter().map(|p| p.gosid).collect()),
         );
-        ps.put(pid::NOTEBOOK_MANAGEMENT_ENTITY_GUID, PropValue::Bytes(sg.0.to_vec()));
+        ps.put(
+            pid::NOTEBOOK_MANAGEMENT_ENTITY_GUID,
+            PropValue::Bytes(sg.0.to_vec()),
+        );
         ps.oids(pid::META_DATA_OBJECTS_ABOVE_GRAPH_SPACE, metas);
         series_ids.push(sp.add(jcid::PAGE_SERIES_NODE, ps));
         i = j;

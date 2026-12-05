@@ -134,4 +134,3 @@ pub fn sample_section() -> Section {
         ..Section::default()
     }
 }
-
