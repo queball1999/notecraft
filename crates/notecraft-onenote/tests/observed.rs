@@ -146,3 +146,171 @@ fn text_links_come_from_the_field_code() {
         Some("https://example.org/a")
     );
 }
+
+/// A page with one outline element whose single content child `make` builds.
+fn one_content_page(
+    make: &dyn Fn(&mut u32, &mut Vec<Obj>, u8) -> notecraft_onenote::guid::ExGuid,
+) -> SpaceSpec {
+    page_space(
+        0x30,
+        "Content",
+        1,
+        false,
+        &|ids, objs| {
+            let sp = 0x30u8;
+            let child = make(ids, objs, sp);
+            *ids += 1;
+            let oe = eg(sp, 100 + *ids);
+            objs.push(Obj::prop(
+                oe,
+                notecraft_onenote::pid::jcid::OUTLINE_ELEMENT_NODE,
+                vec![(
+                    notecraft_onenote::pid::prop::CONTENT_CHILD_NODES,
+                    V::Oids(vec![child]),
+                )],
+            ));
+            vec![oe]
+        },
+        Vec::new(),
+    )
+}
+
+fn first_element(page: &Page) -> &OutlineElement {
+    for c in &page.content {
+        if let PageContent::Outline(o) = c {
+            if let Some(OutlineChild::Element(e)) = o.children.first() {
+                return e;
+            }
+        }
+    }
+    panic!("no element");
+}
+
+#[test]
+fn table_cell_merges_are_read_beside_the_table() {
+    use notecraft_onenote::observed::ids::prop as oprop;
+    use notecraft_onenote::pid::{jcid, prop};
+    let page = one_content_page(&|ids, objs, sp| {
+        let mut cells = Vec::new();
+        for c in 0..2u32 {
+            *ids += 1;
+            let cell = eg(sp, 100 + *ids);
+            let mut props = Vec::new();
+            if c == 0 {
+                props.push((oprop::CELL_MERGE_ACROSS, V::U32(2)));
+            }
+            if c == 1 {
+                props.push((oprop::CELL_MERGE_ACROSS, V::U32(0)));
+                props.push((oprop::CELL_MERGE_DOWN, V::U32(3)));
+            }
+            objs.push(Obj::prop(cell, jcid::TABLE_CELL_NODE, props));
+            cells.push(cell);
+        }
+        *ids += 1;
+        let row = eg(sp, 100 + *ids);
+        objs.push(Obj::prop(
+            row,
+            jcid::TABLE_ROW_NODE,
+            vec![(prop::ELEMENT_CHILD_NODES, V::Oids(cells))],
+        ));
+        *ids += 1;
+        let table = eg(sp, 100 + *ids);
+        objs.push(Obj::prop(
+            table,
+            jcid::TABLE_NODE,
+            vec![
+                (prop::ROW_COUNT, V::U32(1)),
+                (prop::COLUMN_COUNT, V::U32(2)),
+                (prop::ELEMENT_CHILD_NODES, V::Oids(vec![row])),
+            ],
+        ));
+        table
+    });
+    let s = read(vec![page]);
+    let e = first_element(&s.pages[0]);
+    assert!(matches!(e.content[0], ElementContent::Table(_)));
+    let m = &e.table_merges;
+    assert_eq!(m.len(), 1);
+    assert_eq!(m[0].content_index, 0);
+    assert_eq!(m[0].cells.len(), 2);
+    let (a, b) = (&m[0].cells[0], &m[0].cells[1]);
+    assert_eq!((a.row, a.column, a.across, a.down), (0, 0, Some(2), None));
+    assert_eq!(
+        (b.row, b.column, b.across, b.down),
+        (0, 1, Some(0), Some(3))
+    );
+}
+
+#[test]
+fn a_math_array_is_read_per_run() {
+    use notecraft_onenote::observed::ids::prop as oprop;
+    use notecraft_onenote::pid::{jcid, prop};
+    let page = one_content_page(&|ids, objs, sp| {
+        *ids += 1;
+        let rt = eg(sp, 100 + *ids);
+        let f = eg(sp, 6);
+        let text: Vec<u16> = "a\u{FDD0}b".encode_utf16().collect();
+        let bytes: Vec<u8> = text.iter().flat_map(|u| u.to_le_bytes()).collect();
+        objs.push(Obj::prop(
+            rt,
+            jcid::RICH_TEXT_OE_NODE,
+            vec![
+                (prop::TEXT_RUN_FORMATTING, V::Oids(vec![f, f])),
+                (prop::TEXT_RUN_INDEX, V::Bytes(vec![1, 0, 0, 0])),
+                (prop::RICH_EDIT_TEXT_UNICODE, V::Bytes(bytes)),
+                (
+                    oprop::MATH_NODES,
+                    V::Array(vec![
+                        vec![(oprop::MATH_KIND, V::U32(0x9000_0000))],
+                        vec![
+                            (oprop::MATH_KIND, V::U32(0x1F)),
+                            (oprop::MATH_ARGS, V::U32(2)),
+                            (oprop::MATH_CHAR, V::U16(0x5E)),
+                        ],
+                    ]),
+                ),
+            ],
+        ));
+        rt
+    });
+    let s = read(vec![page]);
+    let e = first_element(&s.pages[0]);
+    let ElementContent::Text(t) = &e.content[0] else {
+        panic!("not text")
+    };
+    assert_eq!(t.runs.len(), t.math.len());
+    assert_eq!(t.math[0].kind, 0x9000_0000);
+    assert_eq!(
+        (t.math[1].kind, t.math[1].args, t.math[1].ch),
+        (0x1F, Some(2), Some(0x5E))
+    );
+}
+
+#[test]
+fn a_printout_group_on_a_file_is_read_as_hex() {
+    use notecraft_onenote::observed::ids::prop as oprop;
+    use notecraft_onenote::pid::{jcid, prop};
+    let page = one_content_page(&|ids, objs, sp| {
+        *ids += 1;
+        let file = eg(sp, 100 + *ids);
+        let group: Vec<u8> = (0u8..16).collect();
+        objs.push(Obj::prop(
+            file,
+            jcid::EMBEDDED_FILE_NODE,
+            vec![
+                (prop::EMBEDDED_FILE_NAME, V::Wz("p.pdf".into())),
+                (oprop::PRINTOUT_GROUP, V::Bytes(group)),
+            ],
+        ));
+        file
+    });
+    let s = read(vec![page]);
+    let e = first_element(&s.pages[0]);
+    let ElementContent::File(f) = &e.content[0] else {
+        panic!("not a file")
+    };
+    assert_eq!(
+        f.printout_group.as_deref(),
+        Some("000102030405060708090a0b0c0d0e0f")
+    );
+}

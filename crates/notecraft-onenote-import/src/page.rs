@@ -128,6 +128,99 @@ fn rule_color(r: &PageRules) -> Option<String> {
     })
 }
 
+/// The files of the page that have printout pages, by printout group: the file name without
+/// its extension.
+fn printout_files(page: &Page) -> BTreeMap<String, String> {
+    fn walk(children: &[OutlineChild], depth: usize, found: &mut Vec<(String, String)>) {
+        if depth > 48 {
+            return;
+        }
+        for c in children {
+            match c {
+                OutlineChild::Element(e) => {
+                    for content in &e.content {
+                        if let ElementContent::File(f) = content {
+                            if let (Some(group), Some(stem)) = (&f.printout_group, file_stem(f)) {
+                                found.push((group.clone(), stem));
+                            }
+                        }
+                    }
+                    walk(&e.children, depth + 1, found);
+                }
+                OutlineChild::Group(g) => walk(g, depth + 1, found),
+            }
+        }
+    }
+    let mut found = Vec::new();
+    for c in &page.content {
+        match c {
+            PageContent::Outline(o) => walk(&o.children, 0, &mut found),
+            PageContent::File(f) => {
+                if let (Some(group), Some(stem)) = (&f.printout_group, file_stem(f)) {
+                    found.push((group.clone(), stem));
+                }
+            }
+            _ => {}
+        }
+    }
+    // Only a group that has page pictures on this page is a printout.
+    found
+        .into_iter()
+        .filter(|(g, _)| page.printout_pages.iter().any(|p| &p.group == g))
+        .collect()
+}
+
+fn file_stem(f: &notecraft_onenote::tree::EmbeddedFile) -> Option<String> {
+    let name = f
+        .name
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .or_else(|| {
+            f.source_path
+                .as_deref()
+                .and_then(|p| p.rsplit(['/', '\\']).next())
+                .filter(|n| !n.trim().is_empty())
+        })?;
+    let name = crate::util::clean_name(name)?;
+    let stem = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && ext.len() <= 5 => stem.to_owned(),
+        _ => name,
+    };
+    Some(stem)
+}
+
+/// The indexes of `page.content` in the order the page is written: file order, except that
+/// the page pictures of a printout come together, by page number, where the first of them was.
+fn content_order(page: &Page, printouts: &BTreeMap<String, String>) -> Vec<usize> {
+    let group_of = |index: usize| {
+        page.printout_pages
+            .iter()
+            .find(|p| p.content_index == index && printouts.contains_key(&p.group))
+    };
+    let mut order = Vec::new();
+    let mut done: Vec<&str> = Vec::new();
+    for index in 0..page.content.len() {
+        match group_of(index) {
+            None => order.push(index),
+            Some(first) => {
+                if done.contains(&first.group.as_str()) {
+                    continue;
+                }
+                done.push(first.group.as_str());
+                let mut pages: Vec<_> = page
+                    .printout_pages
+                    .iter()
+                    .filter(|p| p.group == first.group)
+                    .collect();
+                pages.sort_by_key(|p| (p.page, p.content_index));
+                order.extend(pages.iter().map(|p| p.content_index));
+            }
+        }
+    }
+    order
+}
+
 fn is_markup_free(blocks: &[Block]) -> bool {
     blocks
         .iter()
@@ -174,9 +267,32 @@ pub(crate) fn map_page(shared: &mut Shared, input: Planned<'_>) -> ImportPage {
     let mut objects: Vec<CanvasObject> = Vec::new();
     let mut tail: Vec<Block> = Vec::new();
     let mut backgrounds: Vec<String> = Vec::new();
-    for c in &page.content {
+    let printouts = printout_files(page);
+    ctx.shared.summary.printouts += printouts.len();
+    for index in content_order(page, &printouts) {
+        let Some(c) = page.content.get(index) else {
+            continue;
+        };
         match c {
             PageContent::Image(img) => {
+                // A page of a file printout is named like the NoteCraft printout names its
+                // pages: "<file> page N" (docs/onenote-import.md section 13.10).
+                let named;
+                let img = match page
+                    .printout_pages
+                    .iter()
+                    .find(|p| p.content_index == index)
+                    .and_then(|p| printouts.get(&p.group).map(|stem| (p.page, stem)))
+                {
+                    Some((n, stem)) => {
+                        let mut renamed = img.clone();
+                        renamed.file_name = Some(format!("{stem} page {n}.png"));
+                        renamed.alt_text = Some(format!("{stem} page {n}"));
+                        named = renamed;
+                        &named
+                    }
+                    None => img,
+                };
                 let Some(w) = ctx.image_run(img) else {
                     continue;
                 };

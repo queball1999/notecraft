@@ -896,7 +896,7 @@ fn unknown_properties_alone_make_no_report_lines() {
     assert!(!imp.has_findings);
     let r = report(&imp);
     assert!(!r.contains("page color, rule lines, or other page settings"));
-    assert!(r.contains("Picture crop and rotation, merged table cells"));
+    assert!(r.contains("Table header rows"));
 }
 
 fn ink_stroke(points: &[(i32, i32, Option<i32>)]) -> InkStroke {
@@ -988,4 +988,265 @@ fn link_targets_become_markdown_links() {
     )]);
     let t = &first(&imp).text;
     assert!(t.contains("[shown](https://example.org/a)"), "{t}");
+}
+
+// ---- PR 3.18 follow-up (docs/onenote-import.md sections 13.8 to 13.11): structures observed in
+// the maintainer's samples, built here with invented values.
+
+// Row "Styles": the style ids OneNote for Windows writes for its built-in styles.
+#[test]
+fn built_in_style_ids_become_headings_quotes_and_code() {
+    let styled = |text: &str, style: &str, look: bool| {
+        let mut rt = rich(text);
+        rt.style = Some(style.into());
+        if look {
+            // The gray italic look of the style itself is not copied onto the quote runs.
+            rt.style_format = Some(CharFormat {
+                italic: true,
+                color: Some(Rgb(0x59, 0x59, 0x59)),
+                ..CharFormat::default()
+            });
+        }
+        element(vec![ElementContent::Text(rt)])
+    };
+    let imp = import(vec![page(
+        "P",
+        1,
+        vec![outline(vec![
+            styled("one", "h1", false),
+            styled("six", "h6", false),
+            styled("said", "blockquote", true),
+            styled("source", "cite", true),
+            styled("fn main", "code", false),
+            styled("plain", "p", false),
+        ])],
+    )]);
+    let t = &first(&imp).text;
+    assert!(t.contains("# one"), "{t}");
+    assert!(t.contains("###### six"), "{t}");
+    assert!(t.contains("> said"), "{t}");
+    assert!(t.contains("> source"), "{t}");
+    assert!(!t.contains("*said*"), "{t}");
+    assert!(!t.contains("color:#595959"), "{t}");
+    assert!(t.contains("```\nfn main\n```"), "{t}");
+    assert!(t.contains("\nplain\n"), "{t}");
+}
+
+fn merge(row: usize, column: usize, across: Option<u32>, down: Option<u32>) -> CellMerge {
+    CellMerge {
+        row,
+        column,
+        across,
+        down,
+    }
+}
+
+// Row "Tables": merged cells stay single cells and are counted and reported.
+#[test]
+fn merged_table_cells_are_split_counted_and_reported() {
+    let cell = |t: &str| TableCell {
+        shading: None,
+        content: vec![para(t)],
+    };
+    let table = Table {
+        rows: 2,
+        columns: 2,
+        column_widths: vec![],
+        borders_visible: true,
+        cells: vec![vec![cell("wide"), cell("")], vec![cell("a"), cell("b")]],
+        tags: vec![],
+    };
+    let holder = OutlineChild::Element(Box::new(OutlineElement {
+        content: vec![ElementContent::Table(table)],
+        table_merges: vec![TableMerges {
+            content_index: 0,
+            cells: vec![
+                merge(0, 0, Some(2), None),
+                merge(0, 1, Some(0), None),
+                merge(1, 1, None, Some(2)),
+            ],
+        }],
+        ..OutlineElement::default()
+    }));
+    let imp = import(vec![page("P", 1, vec![outline(vec![holder])])]);
+    let t = &first(&imp).text;
+    assert!(t.contains("| wide |  |"), "{t}");
+    assert!(t.contains("| a | b |"), "{t}");
+    // Two cells start a merge; the covered cell (0 columns) does not count.
+    assert_eq!(imp.summary.tables_merged, 2);
+    let r = report(&imp);
+    assert!(
+        r.contains("Merged table cells (split into single cells)"),
+        "{r}"
+    );
+    assert!(r.contains("2 merged cells"), "{r}");
+    assert!(r.contains("| Merged table cells | 2 |"), "{r}");
+}
+
+// Row "Equations": the structure of a built-up equation (section 13.9).
+fn mark(kind: u32, args: Option<u32>, ch: Option<u16>, ch2: Option<u16>) -> MathMark {
+    MathMark {
+        kind,
+        args,
+        ch,
+        ch2,
+    }
+}
+
+fn math_run(text: &str) -> TextRun {
+    run_of(
+        text,
+        CharFormat {
+            math: true,
+            ..CharFormat::default()
+        },
+    )
+}
+
+fn equation(runs: Vec<(&str, MathMark)>, before: Option<&str>) -> RichText {
+    let mut all: Vec<TextRun> = Vec::new();
+    let mut marks: Vec<MathMark> = Vec::new();
+    if let Some(text) = before {
+        all.push(run_of(text, CharFormat::default()));
+        marks.push(MathMark::default());
+    }
+    for (text, m) in runs {
+        all.push(math_run(text));
+        marks.push(m);
+    }
+    RichText {
+        text: all.iter().map(|r| r.text.as_str()).collect(),
+        runs: all,
+        math: marks,
+        ..RichText::default()
+    }
+}
+
+fn sup_runs() -> Vec<(&'static str, MathMark)> {
+    vec![
+        ("\u{1D434}=", mark(0x9000_0000, None, None, None)),
+        ("\u{FDD0}", mark(0x1F, Some(2), Some(0x5E), None)),
+        ("\u{1D45F}\u{FDEE}", mark(0x1F, None, None, None)),
+        ("2\u{FDEF}", mark(0x1F, Some(1), None, None)),
+    ]
+}
+
+#[test]
+fn a_whole_paragraph_equation_is_display_latex() {
+    let rt = equation(sup_runs(), None);
+    let imp = import(vec![page(
+        "P",
+        1,
+        vec![outline(vec![element(vec![ElementContent::Text(rt)])])],
+    )]);
+    let t = &first(&imp).text;
+    assert!(t.contains("$$A={r}^{2}$$"), "{t}");
+    assert_eq!(imp.summary.equations, 1);
+    assert!(!imp.has_findings);
+}
+
+#[test]
+fn an_equation_inside_text_is_inline_latex() {
+    let rt = equation(sup_runs(), Some("where "));
+    let imp = import(vec![page(
+        "P",
+        1,
+        vec![outline(vec![element(vec![ElementContent::Text(rt)])])],
+    )]);
+    let t = &first(&imp).text;
+    assert!(t.contains("where $A={r}^{2}$"), "{t}");
+    assert!(!t.contains("$$"), "{t}");
+}
+
+#[test]
+fn an_equation_with_an_unknown_kind_stays_readable_text_and_is_reported() {
+    let runs = vec![
+        ("\u{FDD0}", mark(0x07, Some(2), Some(0x221A), None)),
+        ("\u{1D44E}\u{FDEE}", mark(0x07, None, None, None)),
+        ("\u{1D44F}\u{FDEF}", mark(0x07, Some(1), None, None)),
+    ];
+    let rt = equation(runs, None);
+    let imp = import(vec![page(
+        "P",
+        1,
+        vec![outline(vec![element(vec![ElementContent::Text(rt)])])],
+    )]);
+    let t = &first(&imp).text;
+    assert!(t.contains("(a, b)"), "{t}");
+    assert!(!t.contains('\u{FDD0}') && !t.contains('\u{1D44E}'), "{t}");
+    assert_eq!(imp.summary.equations, 0);
+    assert!(report(&imp).contains("Equations that NoteCraft cannot typeset"));
+}
+
+// Row "File printouts": the pictures are the pages of the embedded file (section 13.10).
+#[test]
+fn printout_pages_are_named_ordered_and_counted() {
+    let png = |n: u8| vec![0x89, b'P', b'N', b'G', n, 2, 3];
+    let page_image = |n: u8, y: f32| {
+        let mut i = plain_image(Some(png(n)), ImageFormat::Png, Some("scan_1.pdf"));
+        i.x = Some(1.0);
+        i.y = Some(y);
+        i.width = Some(17.0);
+        i
+    };
+    let group = "ab".repeat(16);
+    let file = EmbeddedFile {
+        name: Some("Handout.pdf".into()),
+        data: Some(Arc::new(b"%PDF-1.4 x".to_vec())),
+        printout_group: Some(group.clone()),
+        ..EmbeddedFile::default()
+    };
+    let mut p = page(
+        "P",
+        1,
+        vec![
+            // OneNote lists page 2 before page 1 among the page children.
+            PageContent::Image(page_image(2, 30.0)),
+            PageContent::Image(page_image(1, 4.0)),
+            outline(vec![element(vec![ElementContent::File(file)])]),
+        ],
+    );
+    p.printout_pages = vec![
+        PrintoutPage {
+            content_index: 0,
+            group: group.clone(),
+            page: 2,
+        },
+        PrintoutPage {
+            content_index: 1,
+            group,
+            page: 1,
+        },
+    ];
+    let imp = import(vec![p]);
+    let page = first(&imp);
+    let t = &page.text;
+    let at = |s: &str| t.find(s).unwrap_or_else(|| panic!("{s} not in {t}"));
+    assert!(at("[Handout.pdf]") < at("![Handout page 1]"), "{t}");
+    assert!(at("![Handout page 1]") < at("![Handout page 2]"), "{t}");
+    let names: Vec<&str> = page.attachments.iter().map(|a| a.name.as_str()).collect();
+    assert!(names.contains(&"Handout page 1.png"), "{names:?}");
+    assert!(names.contains(&"Handout page 2.png"), "{names:?}");
+    assert_eq!(imp.summary.printouts, 1);
+    assert!(report(&imp).contains("| File printouts | 1 |"));
+}
+
+#[test]
+fn pictures_with_an_unknown_printout_group_stay_plain_pictures() {
+    let mut img = plain_image(
+        Some(vec![0x89, b'P', b'N', b'G', 1]),
+        ImageFormat::Png,
+        Some("pic.png"),
+    );
+    img.x = Some(1.0);
+    img.y = Some(1.0);
+    let mut p = page("P", 1, vec![PageContent::Image(img)]);
+    p.printout_pages = vec![PrintoutPage {
+        content_index: 0,
+        group: "cd".repeat(16),
+        page: 1,
+    }];
+    let imp = import(vec![p]);
+    assert_eq!(imp.summary.printouts, 0);
+    assert_eq!(first(&imp).attachments[0].name, "pic.png");
 }

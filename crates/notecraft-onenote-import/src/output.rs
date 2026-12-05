@@ -127,6 +127,12 @@ pub struct Summary {
     /// Sections that could not be read (including password protected ones).
     pub skipped_sections: usize,
     pub tables: usize,
+    /// Merged table cells (each stays one cell; observed, section 13.8).
+    pub tables_merged: usize,
+    /// Equations written as LaTeX that NoteCraft sets.
+    pub equations: usize,
+    /// File printouts: the file and its page pictures (observed, section 13.10).
+    pub printouts: usize,
     pub pictures: usize,
     pub files: usize,
     /// Pictures and files the file refers to but holds no data for (not imported).

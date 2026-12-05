@@ -49,8 +49,40 @@ pub mod prop {
     /// Table of contents entry: the position of the section in the notebook.
     pub const TOC_ORDER: u32 = 0x1CB9;
 
+    /// Table cell: the number of columns the cell spans when it is the first of a horizontal
+    /// merge (2 for two merged cells); 0 on the cell that the merge covers (section 13.8).
+    pub const CELL_MERGE_ACROSS: u32 = 0x35DD;
+    /// Table cell: the same for a vertical merge (rows).
+    pub const CELL_MERGE_DOWN: u32 = 0x35DE;
+
+    /// Rich text of an equation: an array with one property set per text run (section 13.9).
+    pub const MATH_NODES: u32 = 0x3499;
+    /// Math run set: the kind code of the math object that starts at this run.
+    pub const MATH_KIND: u32 = 0x344F;
+    /// Math run set: the number of arguments of an object, or the argument number of a run.
+    pub const MATH_ARGS: u32 = 0x3450;
+    /// Math run set: the operator character of an object (for example `^`).
+    pub const MATH_CHAR: u32 = 0x3453;
+    /// Math run set: the closing character of a delimiter object.
+    pub const MATH_CHAR2: u32 = 0x3454;
+
+    /// Embedded file and picture of a file printout: the GUID that ties the pages to the file
+    /// (section 13.10).
+    pub const PRINTOUT_GROUP: u32 = 0x1D84;
+    /// Picture of a file printout: its page number, counted from 1 (0 on every other picture).
+    pub const PRINTOUT_PAGE: u32 = 0x1DF9;
+
     /// Every property id of this module (the reader does not report them as unknown).
     pub const ALL: &[u32] = &[
+        CELL_MERGE_ACROSS,
+        CELL_MERGE_DOWN,
+        MATH_NODES,
+        MATH_KIND,
+        MATH_ARGS,
+        MATH_CHAR,
+        MATH_CHAR2,
+        PRINTOUT_GROUP,
+        PRINTOUT_PAGE,
         INK_GROUP,
         INK_STROKES,
         INK_POINTS,
