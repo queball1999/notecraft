@@ -25,6 +25,9 @@ pub(crate) enum StyleKind {
     Quote,
 }
 
+/// The style id of a paragraph style. The English menu names are accepted (decision 8), and so
+/// are the ids that OneNote for Windows writes for its built-in styles: `h1` to `h6`,
+/// `blockquote`, `cite`, `code`, and `p` (observed, docs/onenote-import.md section 13.11).
 pub(crate) fn style_kind(name: Option<&str>) -> StyleKind {
     let name = name.map(|n| n.trim().to_lowercase()).unwrap_or_default();
     let digit = |rest: &str| {
@@ -41,7 +44,7 @@ pub(crate) fn style_kind(name: Option<&str>) -> StyleKind {
     }
     match name.as_str() {
         "code" => StyleKind::Code,
-        "quote" | "citation" => StyleKind::Quote,
+        "quote" | "citation" | "blockquote" | "cite" => StyleKind::Quote,
         _ => StyleKind::Normal,
     }
 }
@@ -157,7 +160,26 @@ impl PageCtx<'_> {
         } else {
             &rt.runs
         };
-        for tr in runs {
+        let marks_ok = !rt.runs.is_empty() && rt.math.len() == runs.len();
+        let mut at = 0usize;
+        while let Some(tr) = runs.get(at) {
+            if tr.format.math && !heading {
+                // The runs of one equation are set as one formula (observed, section 13.9).
+                let mut end = at;
+                while runs.get(end).is_some_and(|r| r.format.math) {
+                    end += 1;
+                }
+                let marks = if marks_ok {
+                    rt.math.get(at..end).unwrap_or(&[])
+                } else {
+                    &[]
+                };
+                let whole = at == 0 && end == runs.len();
+                self.math_segment(runs.get(at..end).unwrap_or(&[]), marks, whole, &mut out);
+                at = end;
+                continue;
+            }
+            at += 1;
             let fmt = merge(&tr.format, style);
             let mut text = tr.text.clone();
             if text.contains(OBJECT_PLACEHOLDER) {
@@ -315,6 +337,58 @@ impl PageCtx<'_> {
         }
     }
 
+    /// One equation made of consecutive math runs: LaTeX when the structure decodes and
+    /// NoteCraft can set it, else plain text and a report line. An equation that is the whole
+    /// paragraph is set on a line of its own.
+    fn math_segment(
+        &mut self,
+        runs: &[notecraft_onenote::tree::TextRun],
+        marks: &[notecraft_onenote::tree::MathMark],
+        whole: bool,
+        out: &mut Vec<Run>,
+    ) {
+        let text: String = runs.iter().map(|r| r.text.as_str()).collect();
+        let text = text.replace(OBJECT_PLACEHOLDER, "");
+        if text.trim().is_empty() {
+            push_merged(out, Run::plain(text));
+            return;
+        }
+        let math = if whole { Math::Display } else { Math::Inline };
+        let src = if crate::math::has_markers(&text) {
+            let pairs: Vec<(&str, Option<notecraft_onenote::tree::MathMark>)> = runs
+                .iter()
+                .enumerate()
+                .map(|(i, r)| (r.text.as_str(), marks.get(i).copied()))
+                .collect();
+            crate::math::to_latex(&pairs)
+        } else {
+            let plain = crate::math::plain_text(&text);
+            let plain = plain.trim();
+            (!plain.is_empty()).then(|| plain.to_owned())
+        };
+        let fits = src
+            .as_ref()
+            .is_some_and(|s| s.len() <= MAX_MATH_BYTES && !s.contains('$'));
+        if let (true, Some(src)) = (fits && self.math_checks < MAX_MATH_CHECKS, &src) {
+            self.math_checks += 1;
+            if notecraft_markdown::math::typeset(src, math == Math::Display, 16.0, 0).is_ok() {
+                self.shared.summary.equations += 1;
+                push_merged(
+                    out,
+                    Run {
+                        text: src.clone(),
+                        math,
+                        ..Run::default()
+                    },
+                );
+                return;
+            }
+        }
+        let shown = crate::math::plain_text(&text);
+        self.note(Kind::EquationText, clip(shown.trim(), 80));
+        push_merged(out, Run::plain(shown));
+    }
+
     /// An equation run: LaTeX text NoteCraft can set, else plain text and a report line.
     fn math_run(&mut self, text: &str) -> Run {
         let src = text.trim();
@@ -418,6 +492,17 @@ impl PageCtx<'_> {
         }
         // A heading style inside a list keeps its bold, because the item has no heading mark.
         let breaks = if heading { Breaks::Space } else { Breaks::Hard };
+        let quoted;
+        let rt = if kind == StyleKind::Quote && !in_list && rt.style_format.is_some() {
+            // The block is the quote; its gray italic look is not copied onto the runs.
+            quoted = RichText {
+                style_format: None,
+                ..rt.clone()
+            };
+            &quoted
+        } else {
+            rt
+        };
         let mut runs = self.text_runs(rt, heading, breaks);
         if let (StyleKind::Heading(_), true) = (kind, in_list) {
             if rt.style_format.as_ref().is_some_and(|f| f.bold) {
@@ -471,6 +556,11 @@ mod tests {
         assert_eq!(style_kind(Some("Code")), StyleKind::Code);
         assert_eq!(style_kind(Some("Quote")), StyleKind::Quote);
         assert_eq!(style_kind(Some("Citation")), StyleKind::Quote);
+        assert_eq!(style_kind(Some("blockquote")), StyleKind::Quote);
+        assert_eq!(style_kind(Some("cite")), StyleKind::Quote);
+        assert_eq!(style_kind(Some("code")), StyleKind::Code);
+        assert_eq!(style_kind(Some("p")), StyleKind::Normal);
+        assert_eq!(style_kind(Some("PageTitle")), StyleKind::Normal);
         assert_eq!(style_kind(Some("Normal")), StyleKind::Normal);
         assert_eq!(style_kind(Some("\u{dc}berschrift 1")), StyleKind::Normal);
         assert_eq!(style_kind(None), StyleKind::Normal);

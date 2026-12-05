@@ -5,7 +5,7 @@
 use notecraft_markdown::markup::align_comment;
 use notecraft_markdown::{Align, Block, BlockKind, Cell, ListItem, ListKind, Run, Span, Table};
 use notecraft_onenote::tree::{
-    EmbeddedFile, Image, ImageFormat, OutlineChild, OutlineElement, Table as OneTable,
+    CellMerge, EmbeddedFile, Image, ImageFormat, OutlineChild, OutlineElement, Table as OneTable,
 };
 
 use crate::ctx::PageCtx;
@@ -91,7 +91,7 @@ impl PageCtx<'_> {
         let mut blocks: Vec<Block> = Vec::new();
         let mut align = None;
         let mut todo: Option<bool> = None;
-        for content in &e.content {
+        for (index, content) in e.content.iter().enumerate() {
             use notecraft_onenote::tree::ElementContent as C;
             match content {
                 C::Text(rt) => {
@@ -106,7 +106,14 @@ impl PageCtx<'_> {
                         blocks.push(p.block);
                     }
                 }
-                C::Table(t) => blocks.extend(self.table(t)),
+                C::Table(t) => {
+                    let merges = e
+                        .table_merges
+                        .iter()
+                        .find(|m| m.content_index == index)
+                        .map_or(&[][..], |m| m.cells.as_slice());
+                    blocks.extend(self.table(t, merges));
+                }
                 C::Image(img) => blocks.extend(self.image_blocks(img)),
                 C::File(f) => blocks.extend(self.file_block(f)),
             }
@@ -215,7 +222,7 @@ impl PageCtx<'_> {
 
     // ----- tables -----
 
-    fn table(&mut self, t: &OneTable) -> Option<Block> {
+    fn table(&mut self, t: &OneTable, merges: &[CellMerge]) -> Option<Block> {
         let cols = t.cells.iter().map(Vec::len).max().unwrap_or(0);
         if cols == 0 {
             return None;
@@ -229,6 +236,17 @@ impl PageCtx<'_> {
             || t.cells.iter().flatten().any(|c| c.shading.is_some())
         {
             self.note(Kind::TableFormat, "");
+        }
+        // A cell that starts a merge spans 2 or more columns or rows (observed, section 13.8).
+        // A markdown table has no merged cells: each stays one cell and its text stays in the
+        // first one.
+        let merged = merges
+            .iter()
+            .filter(|m| m.across.is_some_and(|n| n >= 2) || m.down.is_some_and(|n| n >= 2))
+            .count();
+        if merged > 0 {
+            self.shared.summary.tables_merged += merged;
+            self.note(Kind::TableMerged, format!("{merged} merged cells"));
         }
         let mut rows = Vec::new();
         for row in &t.cells {

@@ -24,6 +24,7 @@
 mod body;
 mod ctx;
 mod links;
+mod math;
 mod notebook;
 mod output;
 mod page;

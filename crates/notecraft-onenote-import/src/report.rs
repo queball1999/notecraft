@@ -29,6 +29,7 @@ pub enum Kind {
     EquationText,
     TableText,
     TableFormat,
+    TableMerged,
     TagOnObject,
     TagLimit,
     TagIcon,
@@ -61,6 +62,7 @@ impl Kind {
             Self::EquationText => "Equations that NoteCraft cannot typeset (kept as plain text)",
             Self::TableText => "Table cells with more than one paragraph (joined on one line)",
             Self::TableFormat => "Table column widths, shading, and borders (not kept)",
+            Self::TableMerged => "Merged table cells (split into single cells)",
             Self::TagOnObject => "Note tags on pictures, tables, and files (not kept)",
             Self::TagLimit => "Custom note tags over the limit (not kept)",
             Self::TagIcon => "Custom note tags (icon approximated)",
@@ -92,6 +94,7 @@ impl Kind {
             Self::EquationText => "The text of the equation is not LaTeX that NoteCraft can set.",
             Self::TableText => "A markdown table cell is one line.",
             Self::TableFormat => "NoteCraft tables are plain markdown tables.",
+            Self::TableMerged => "A markdown table has no merged cells. The text of a merged cell stays in its first cell.",
             Self::TagOnObject => "A note tag belongs to a paragraph.",
             Self::TagLimit => "NoteCraft keeps at most 50 custom tags.",
             Self::TagIcon => "The file lists an icon number NoteCraft does not know; a plain dot is used. Change it in Customize Tags.",
@@ -172,6 +175,9 @@ impl Report {
             ("Section groups", summary.groups),
             ("Pages", summary.pages),
             ("Tables", summary.tables),
+            ("Merged table cells", summary.tables_merged),
+            ("Equations", summary.equations),
+            ("File printouts", summary.printouts),
             ("Pictures", summary.pictures),
             ("Attached files", summary.files),
             ("Pictures and files with no data", summary.missing_data),
@@ -229,7 +235,7 @@ impl Report {
         out.push_str("## Never imported\n\n");
         out.push_str("- Ink pen color, width, tip, and highlighter: the file bytes seen so far do not show where they are kept, so strokes come in with a default pen. Shapes are not read yet. Pages that had any are listed above.\n");
         out.push_str("- Section and notebook colors: not carried over.\n");
-        out.push_str("- Picture crop and rotation, merged table cells, and printout layout: not readable from the file. OneNote writes settings of this kind on every page and picture, so pages are not flagged one by one.\n");
+        out.push_str("- Table header rows: the files seen so far do not mark them. Picture crop and rotation are already part of the picture data. Merged cells, column widths, shading, and hidden borders are read but a markdown table cannot show them (tables that had them are listed above).\n");
         out.push_str("- Page authors, page version history, and the recycle bin: NoteCraft keeps its own history.\n");
         out.push_str("- Password protected sections and pages: unlock them in OneNote first.\n");
         out

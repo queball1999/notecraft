@@ -71,3 +71,56 @@ fn link_sample_has_markdown_or_page_links() {
         .iter()
         .any(|x| x.text.contains("](http") || x.text.contains("[[")));
 }
+
+#[test]
+fn equation_sample_writes_display_math() {
+    let Some(p) = pages("S14-equations.one") else {
+        return;
+    };
+    assert!(p.iter().any(|x| x.text.contains("$$")));
+}
+
+#[test]
+fn printout_sample_has_the_file_and_ordered_page_pictures() {
+    let Some(p) = pages("S8-printout.one") else {
+        return;
+    };
+    let page = p.iter().find(|x| x.text.contains(" page 1")).unwrap();
+    let one = page.text.find(" page 1").unwrap();
+    let two = page.text.find(" page 2").unwrap();
+    assert!(one < two);
+    // The attached PDF is the source file, byte for byte.
+    let Some(dir) = std::env::var_os("NOTECRAFT_ONENOTE_SAMPLES") else {
+        return;
+    };
+    let Ok(src) = std::fs::read(PathBuf::from(dir).join("S8-printout-source.pdf")) else {
+        return;
+    };
+    assert!(page.attachments.iter().any(|a| a.data.as_slice() == src));
+}
+
+#[test]
+fn large_attachments_keep_their_bytes_whole() {
+    let Some(p) = pages("S19-files.one") else {
+        return;
+    };
+    for a in p.iter().flat_map(|x| x.attachments.iter()) {
+        if a.data.starts_with(b"%PDF") {
+            let tail = &a.data[a.data.len().saturating_sub(1024)..];
+            assert!(tail.windows(5).any(|w| w == b"%%EOF"), "{}", a.name);
+        }
+        if a.name.ends_with(".png") {
+            assert!(a.data.starts_with(&[0x89, b'P', b'N', b'G']));
+        }
+    }
+}
+
+#[test]
+fn table_and_style_samples_import() {
+    if let Some(p) = pages("S11-tables.one") {
+        assert!(p.iter().any(|x| x.text.contains('|')));
+    }
+    if let Some(p) = pages("S17-styles.one") {
+        assert!(p.iter().any(|x| x.text.contains("\n> ")));
+    }
+}
