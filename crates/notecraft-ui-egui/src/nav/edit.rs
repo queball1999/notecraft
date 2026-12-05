@@ -166,6 +166,10 @@ pub(crate) fn notebook_menu(
         id,
         out,
     );
+    if ui.button(tr("nav-notebook-properties")).clicked() {
+        out.push(command(ids::FILE_NOTEBOOK_PROPERTIES, &[("id", id.into())]));
+        ui.close();
+    }
     if ui.button(tr("nav-close-notebook")).clicked() {
         out.push(command(ids::FILE_CLOSE_NOTEBOOK, &[("id", id.into())]));
         ui.close();

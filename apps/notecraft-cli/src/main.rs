@@ -70,6 +70,7 @@ COMMANDS:
   notecraft-cli export-onenote [<folder>] [--format onenote-package] [--out <path>]
                                             the same as export, OneNote package by default
   notecraft-cli convert [<folder>] --to markdown|onenote [--yes] [--no-backup]
+                                            [--no-report-page]
                                             switch a notebook between the Markdown folder and
                                             OneNote format; without --yes it prints what would be
                                             left out and exits 3

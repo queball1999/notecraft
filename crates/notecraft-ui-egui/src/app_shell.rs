@@ -266,6 +266,7 @@ pub struct AppShell {
     whats_new: crate::whats_new::WhatsNew,
     /// The export report and the format switch question (PR 3.20).
     onenote_dialogs: crate::onenote_dialog::OneNoteDialogs,
+    notebook_props: crate::notebook_props::NotebookProps,
     customize_tags: crate::customize_tags::CustomizeTags,
     /// The dialog for a recent notebook or page that no longer exists.
     missing_item: crate::missing_item::MissingItem,
@@ -339,6 +340,7 @@ impl AppShell {
             about: AppInfo::default(),
             whats_new: crate::whats_new::WhatsNew::new(),
             onenote_dialogs: crate::onenote_dialog::OneNoteDialogs::default(),
+            notebook_props: crate::notebook_props::NotebookProps::default(),
             customize_tags: crate::customize_tags::CustomizeTags::new(),
             missing_item: crate::missing_item::MissingItem::default(),
             insert_table: crate::insert_table::InsertTable::default(),
@@ -873,7 +875,14 @@ impl AppShell {
                                 .into(),
                         )],
                     ));
-                    self.onenote_dialogs.show_report(report_lines(v));
+                    self.onenote_dialogs.show_conversion_report(
+                        report_lines(v),
+                        v.get("backup_note")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned),
+                        v.get("backup").and_then(Value::as_str).map(str::to_owned),
+                        v.get("report_page").and_then(Value::as_bool) == Some(true),
+                    );
                 } else {
                     let n = |k: &str| v.get(k).and_then(Value::as_u64).unwrap_or(0);
                     self.onenote_dialogs.ask_convert(
@@ -882,6 +891,14 @@ impl AppShell {
                         n("pages"),
                         report_lines(v),
                     );
+                }
+            } else if id == ids::FILE_NOTEBOOK_PROPERTIES.as_str() {
+                self.ribbon.close_backstage();
+                self.notebook_props.open_from(&output.value);
+            } else if id == ids::FILE_NOTEBOOK_OPEN_FOLDER.as_str() {
+                let path = output.value.get("path").and_then(Value::as_str);
+                if !path.is_some_and(|p| self.picker.open_in_default_app(p)) {
+                    self.toasts.push(tr("toast-file-not-opened"));
                 }
             } else if id == ids::FILE_ABOUT.as_str() {
                 self.ribbon.open_backstage_on(ids::FILE_ABOUT);
@@ -1316,6 +1333,10 @@ impl AppShell {
         self.onenote_dialogs
             .show(ui.ctx(), &tokens, &mut onenote_clicks);
         self.dispatch_all(onenote_clicks);
+        let mut props_clicks = Vec::new();
+        self.notebook_props
+            .show(ui.ctx(), &tokens, &mut props_clicks);
+        self.dispatch_all(props_clicks);
         let tag_clicks = self
             .customize_tags
             .show(ui.ctx(), &tokens, self.session.tags());

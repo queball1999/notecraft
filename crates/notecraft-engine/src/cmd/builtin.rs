@@ -1259,6 +1259,13 @@ pub(super) static SPECS: &[CommandSpec] = &[
     .args(NOTEBOOK_ID_ARGS)
     .ready(),
     CommandSpec::new(
+        ids::FILE_NOTEBOOK_OPEN_FOLDER,
+        "Open Notebook Folder",
+        "Show the notebook's folder in the file manager. The app opens the folder; the command reports its path.",
+    )
+    .args(NOTEBOOK_ID_ARGS)
+    .ready(),
+    CommandSpec::new(
         ids::FILE_CLOSE_NOTEBOOK,
         "Close Notebook",
         "Close the current notebook. Its folder and files stay where they are.",
@@ -3159,6 +3166,7 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (ids::NOTEBOOK_CONVERT, onenote_format::convert),
     (ids::NOTEBOOK_FORMAT, onenote_format::format),
     (ids::FILE_NOTEBOOK_PROPERTIES, onenote_format::properties),
+    (ids::FILE_NOTEBOOK_OPEN_FOLDER, onenote_format::open_folder),
     (
         ids::NOTEBOOK_ONENOTE_CONFIRM_SAVE,
         onenote_format::confirm_save,

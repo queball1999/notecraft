@@ -32,6 +32,8 @@ command_ids! {
     FILE_INFO = "file.info";
     /// Rename the notebook, change its color, or show its folder.
     FILE_NOTEBOOK_PROPERTIES = "file.notebook_properties";
+    /// Show the folder of a notebook in the file manager.
+    FILE_NOTEBOOK_OPEN_FOLDER = "file.notebook_open_folder";
     /// Close the current notebook.
     FILE_CLOSE_NOTEBOOK = "file.close_notebook";
     /// Print the current page.

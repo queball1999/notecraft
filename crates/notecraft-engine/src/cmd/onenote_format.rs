@@ -651,3 +651,26 @@ pub(super) fn properties(
         }),
     })
 }
+
+/// `file.notebook_open_folder { id? }`: the folder of a notebook, for the app to show in the
+/// file manager. An error for a sample notebook or a folder that is gone.
+pub(super) fn open_folder(
+    session: &mut Session,
+    args: &Map<String, Value>,
+) -> Result<CommandOutput, CommandError> {
+    let id = ids::FILE_NOTEBOOK_OPEN_FOLDER;
+    let nb = string_arg(args, id, "id")?
+        .map(str::to_owned)
+        .or_else(|| session.selection().notebook.clone())
+        .ok_or_else(|| bad_for(id, "There is no notebook open."))?;
+    let root = session
+        .notebook_root(&nb)
+        .map(Path::to_path_buf)
+        .ok_or_else(|| bad_for(id, "This notebook has no folder on disk."))?;
+    if !root.is_dir() {
+        return Err(bad_for(id, "The notebook folder was not found."));
+    }
+    Ok(CommandOutput {
+        value: json!({ "notebook": nb, "path": root.to_string_lossy() }),
+    })
+}
