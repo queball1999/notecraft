@@ -40,6 +40,7 @@ pub mod read;
 pub mod store;
 pub mod tree;
 pub mod txlog;
+pub mod write;
 
 pub use error::{
     Limit, Limits, Read, ReadError, ReadErrorKind, ReadOptions, ReadWarning, WarnKind,

@@ -1,0 +1,729 @@
+//! Section writer: the OneNote tree ([`crate::tree`]) to a `.one` file.
+//!
+//! This inverts `model.rs`: each tree type becomes the objects and properties of [MS-ONE]
+//! (2.2.x property sets, 2.1.x structure) that the reader reads it from. PropertyID types come
+//! from the table of [MS-ONE] 2.1.12. docs/onenote-write.md section 1.3.
+
+use super::ids::{IdSource, OidAlloc};
+use super::layout::{build, prop, FileOut, Kind, ObjBody, ObjOut, SpaceOut};
+use super::{NoteKind, WriteError, WriteNote, WriteOptions, WriteResult, Written};
+use crate::guid::{ExGuid, Guid};
+use crate::pid::{jcid, prop as pid};
+use crate::propset::{PropSet, PropValue};
+use crate::tree::{
+    CharFormat, ElementContent, EmbeddedFile, Image, ImageFormat, ListItem, MediaKind, NoteTag,
+    Outline, OutlineChild, OutlineElement, Page, PageContent, Rgb, RichText, Section, Table,
+    UnixTime,
+};
+use std::collections::HashMap;
+use std::sync::Arc;
+
+/// Deepest nesting of outline children the writer accepts (the reader stops at its own limit).
+const MAX_DEPTH: usize = 40;
+const TIME32_EPOCH_UNIX: i64 = 315_532_800;
+const FILETIME_UNIX_EPOCH_SECS: i64 = 11_644_473_600;
+/// SchemaRevisionInOrderToRead of OneNote 2016 and later (observed: 0x28 in every sample).
+const SCHEMA_REVISION: u32 = 0x28;
+
+// ----- value helpers -----
+
+pub(crate) fn wz(s: &str) -> Vec<u8> {
+    let mut v: Vec<u8> = s.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    v.extend_from_slice(&[0, 0]);
+    v
+}
+
+pub(crate) fn colorref(c: Rgb) -> u32 {
+    u32::from(c.0) | (u32::from(c.1) << 8) | (u32::from(c.2) << 16)
+}
+
+pub(crate) fn time32(t: UnixTime) -> u32 {
+    (t - TIME32_EPOCH_UNIX).clamp(0, i64::from(u32::MAX)) as u32
+}
+
+pub(crate) fn filetime(t: UnixTime) -> u64 {
+    ((t + FILETIME_UNIX_EPOCH_SECS).max(0) as u64).saturating_mul(10_000_000)
+}
+
+/// A property set under construction.
+#[derive(Default)]
+pub(crate) struct Ps(pub Vec<crate::propset::Prop>);
+
+impl Ps {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    pub fn put(&mut self, id: u32, v: PropValue) {
+        self.0.push(prop(id, v));
+    }
+    pub fn bool(&mut self, id: u32, v: bool) {
+        self.put(id, PropValue::Bool(v));
+    }
+    /// Only when true.
+    pub fn flag(&mut self, id: u32, v: bool) {
+        if v {
+            self.bool(id, true);
+        }
+    }
+    pub fn u8(&mut self, id: u32, v: u8) {
+        self.put(id, PropValue::U8(v));
+    }
+    pub fn u16(&mut self, id: u32, v: u16) {
+        self.put(id, PropValue::U16(v));
+    }
+    pub fn u32(&mut self, id: u32, v: u32) {
+        self.put(id, PropValue::U32(v));
+    }
+    pub fn u64(&mut self, id: u32, v: u64) {
+        self.put(id, PropValue::U64(v));
+    }
+    pub fn f32(&mut self, id: u32, v: f32) {
+        self.u32(id, v.to_bits());
+    }
+    pub fn opt_f32(&mut self, id: u32, v: Option<f32>) {
+        if let Some(v) = v {
+            self.f32(id, v);
+        }
+    }
+    pub fn wz(&mut self, id: u32, v: &str) {
+        self.put(id, PropValue::Bytes(wz(v)));
+    }
+    pub fn opt_wz(&mut self, id: u32, v: &Option<String>) {
+        if let Some(v) = v {
+            self.wz(id, v);
+        }
+    }
+    pub fn color(&mut self, id: u32, v: Option<Rgb>) {
+        if let Some(c) = v {
+            self.u32(id, colorref(c));
+        }
+    }
+    pub fn time(&mut self, id: u32, v: Option<UnixTime>) {
+        if let Some(t) = v {
+            self.u32(id, time32(t));
+        }
+    }
+    pub fn oid(&mut self, id: u32, o: ExGuid) {
+        self.put(id, PropValue::Oid(o));
+    }
+    pub fn oids(&mut self, id: u32, v: Vec<ExGuid>) {
+        if !v.is_empty() {
+            self.put(id, PropValue::Oids(v));
+        }
+    }
+    pub fn set(self) -> PropSet {
+        PropSet { props: self.0 }
+    }
+}
+
+/// One object space under construction.
+pub(crate) struct Space<'a> {
+    pub objs: Vec<ObjOut>,
+    al: OidAlloc,
+    pub ids: &'a mut IdSource,
+}
+
+impl<'a> Space<'a> {
+    pub fn new(ids: &'a mut IdSource) -> Self {
+        let al = OidAlloc::new(ids);
+        Self {
+            objs: Vec::new(),
+            al,
+            ids,
+        }
+    }
+
+    pub fn add(&mut self, jc: u32, ps: Ps) -> ExGuid {
+        let oid = self.al.next(self.ids);
+        self.objs.push(ObjOut {
+            oid,
+            jcid: jc,
+            body: ObjBody::Props(ps.set()),
+        });
+        oid
+    }
+
+    pub fn file(&mut self, jc: u32, ext: &str, data: &Arc<Vec<u8>>) -> ExGuid {
+        let oid = self.al.next(self.ids);
+        let guid = self.ids.guid();
+        self.objs.push(ObjOut {
+            oid,
+            jcid: jc,
+            body: ObjBody::File {
+                guid,
+                extension: ext.to_owned(),
+                data: data.clone(),
+            },
+        });
+        oid
+    }
+}
+
+fn parse_guid(s: &Option<String>, ids: &mut IdSource) -> Guid {
+    s.as_deref().and_then(Guid::parse).unwrap_or_else(|| ids.guid())
+}
+
+fn image_ext(f: ImageFormat) -> &'static str {
+    match f {
+        ImageFormat::Png => ".png",
+        ImageFormat::Jpeg => ".jpg",
+        ImageFormat::Gif => ".gif",
+        ImageFormat::Bmp => ".bmp",
+        ImageFormat::Tiff => ".tif",
+        ImageFormat::Emf => ".emf",
+        ImageFormat::Wmf => ".wmf",
+        ImageFormat::Unknown => ".bin",
+    }
+}
+
+// ----- the page emitter -----
+
+struct PageWriter<'a, 'n> {
+    sp: Space<'a>,
+    notes: &'n mut Vec<WriteNote>,
+    where_: String,
+    formats: HashMap<String, ExGuid>,
+    styles: HashMap<String, ExGuid>,
+    tag_defs: HashMap<String, ExGuid>,
+}
+
+impl PageWriter<'_, '_> {
+    fn note(&mut self, kind: NoteKind, detail: impl Into<String>) {
+        self.notes.push(WriteNote {
+            kind,
+            where_: self.where_.clone(),
+            detail: detail.into(),
+        });
+    }
+
+    /// jcidParagraphStyleObjectForText and jcidParagraphStyleObject character properties
+    /// ([MS-ONE] 2.2.43, 2.2.44).
+    fn char_props(f: &CharFormat, ps: &mut Ps) {
+        ps.bool(pid::BOLD, f.bold);
+        ps.bool(pid::ITALIC, f.italic);
+        ps.bool(pid::UNDERLINE, f.underline);
+        ps.bool(pid::STRIKETHROUGH, f.strikethrough);
+        ps.bool(pid::SUPERSCRIPT, f.superscript);
+        ps.bool(pid::SUBSCRIPT, f.subscript);
+        ps.opt_wz(pid::FONT, &f.font);
+        if let Some(s) = f.size {
+            ps.u16(pid::FONT_SIZE, s);
+        }
+        ps.color(pid::FONT_COLOR, f.color);
+        ps.color(pid::HIGHLIGHT, f.highlight);
+        ps.flag(pid::HIDDEN, f.hidden);
+        ps.flag(pid::HYPERLINK, f.hyperlink);
+        ps.flag(pid::HYPERLINK_PROTECTED, f.hyperlink_display);
+        ps.flag(pid::MATH_FORMATTING, f.math);
+        ps.flag(pid::TEXT_RUN_IS_EMBEDDED_OBJECT, f.embedded_object);
+        if let Some(l) = f.language {
+            ps.u32(pid::LANGUAGE_ID, l);
+        }
+        if let Some(c) = f.charset {
+            ps.u8(pid::CHARSET, c);
+        }
+    }
+
+    fn format_oid(&mut self, f: &CharFormat) -> ExGuid {
+        let key = format!("{f:?}");
+        if let Some(o) = self.formats.get(&key) {
+            return *o;
+        }
+        let mut ps = Ps::new();
+        Self::char_props(f, &mut ps);
+        let o = self.sp.add(jcid::PARAGRAPH_STYLE_OBJECT, ps);
+        self.formats.insert(key, o);
+        o
+    }
+
+    fn style_oid(&mut self, name: &Option<String>, f: &Option<CharFormat>) -> Option<ExGuid> {
+        if name.is_none() && f.is_none() {
+            return None;
+        }
+        let key = format!("{name:?}|{f:?}");
+        if let Some(o) = self.styles.get(&key) {
+            return Some(*o);
+        }
+        let mut ps = Ps::new();
+        ps.opt_wz(pid::PARAGRAPH_STYLE_ID, name);
+        if let Some(f) = f {
+            Self::char_props(f, &mut ps);
+        }
+        let o = self.sp.add(jcid::PARAGRAPH_STYLE_OBJECT, ps);
+        self.styles.insert(key, o);
+        Some(o)
+    }
+
+    /// NoteTagStates ([MS-ONE] 2.2.88): one NoteTagState per tag, each pointing at a shared
+    /// definition (2.2.41).
+    fn tags(&mut self, tags: &[NoteTag], ps: &mut Ps) {
+        if tags.is_empty() {
+            return;
+        }
+        let mut sets: Vec<PropSet> = Vec::new();
+        for t in tags.iter().take(9) {
+            let key = format!(
+                "{}|{}|{:?}|{:?}|{:?}",
+                t.shape, t.action_item_type, t.label, t.highlight, t.text_color
+            );
+            let def = match self.tag_defs.get(&key) {
+                Some(o) => *o,
+                None => {
+                    let mut d = Ps::new();
+                    d.u16(pid::ACTION_ITEM_TYPE, t.action_item_type);
+                    d.u16(pid::NOTE_TAG_SHAPE, t.shape);
+                    d.opt_wz(pid::NOTE_TAG_LABEL, &t.label);
+                    d.color(pid::NOTE_TAG_HIGHLIGHT_COLOR, t.highlight);
+                    d.color(pid::NOTE_TAG_TEXT_COLOR, t.text_color);
+                    let o = self.sp.add(jcid::NOTE_TAG_SHARED_DEFINITION, d);
+                    self.tag_defs.insert(key, o);
+                    o
+                }
+            };
+            let mut st = Ps::new();
+            st.oid(pid::NOTE_TAG_DEFINITION_OID, def);
+            st.time(pid::NOTE_TAG_CREATED, t.created);
+            st.time(pid::NOTE_TAG_COMPLETED, t.completed_at);
+            st.u16(pid::ACTION_ITEM_STATUS, u16::from(t.completed));
+            st.time(pid::TASK_TAG_DUE_DATE, t.due);
+            sets.push(st.set());
+        }
+        ps.put(pid::NOTE_TAG_STATES, PropValue::Array(sets));
+    }
+
+    fn rich_text(&mut self, rt: &RichText) -> ExGuid {
+        let runs: Vec<(&str, &CharFormat)> = if rt.runs.is_empty() {
+            Vec::new()
+        } else {
+            rt.runs.iter().map(|r| (r.text.as_str(), &r.format)).collect()
+        };
+        let text: String = if runs.is_empty() {
+            rt.text.clone()
+        } else {
+            runs.iter().map(|(t, _)| *t).collect()
+        };
+        let mut ps = Ps::new();
+        if let Some(l) = rt.language {
+            ps.u16(pid::RICH_EDIT_TEXT_LANG_ID, l);
+        }
+        if text.is_ascii() {
+            ps.put(pid::TEXT_EXTENDED_ASCII, PropValue::Bytes(text.clone().into_bytes()));
+        } else {
+            let b: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            ps.put(pid::RICH_EDIT_TEXT_UNICODE, PropValue::Bytes(b));
+        }
+        // Text runs (2.2.76, 2.2.77): the CP where each run but the last ends, and one
+        // formatting object per run.
+        let fmts: Vec<ExGuid> = if runs.is_empty() {
+            vec![self.format_oid(&CharFormat::default())]
+        } else {
+            let list: Vec<CharFormat> = runs.iter().map(|(_, f)| (*f).clone()).collect();
+            list.iter().map(|f| self.format_oid(f)).collect()
+        };
+        if runs.len() > 1 {
+            let mut idx: Vec<u8> = Vec::new();
+            let mut cp = 0u32;
+            for (t, _) in runs.iter().take(runs.len() - 1) {
+                cp += t.encode_utf16().count() as u32;
+                idx.extend_from_slice(&cp.to_le_bytes());
+            }
+            ps.put(pid::TEXT_RUN_INDEX, PropValue::Bytes(idx));
+        }
+        ps.put(pid::TEXT_RUN_FORMATTING, PropValue::Oids(fmts));
+        if runs.iter().any(|(_, f)| f.hyperlink) {
+            self.note(
+                NoteKind::LinkTarget,
+                "a hyperlink in text: the specifications do not say where OneNote stores the target",
+            );
+        }
+        if let Some(s) = self.style_oid(&rt.style, &rt.style_format) {
+            ps.oid(pid::PARAGRAPH_STYLE, s);
+        }
+        if let Some(a) = rt.alignment {
+            ps.u8(pid::PARAGRAPH_ALIGNMENT, a);
+        }
+        ps.opt_f32(pid::PARAGRAPH_SPACE_BEFORE, rt.space_before);
+        ps.opt_f32(pid::PARAGRAPH_SPACE_AFTER, rt.space_after);
+        ps.opt_f32(pid::PARAGRAPH_LINE_SPACING_EXACT, rt.line_spacing);
+        ps.flag(pid::IS_TITLE_TEXT, rt.is_title_text);
+        ps.flag(pid::IS_TITLE_DATE, rt.is_title_date);
+        ps.flag(pid::IS_TITLE_TIME, rt.is_title_time);
+        self.tags(&rt.tags, &mut ps);
+        self.sp.add(jcid::RICH_TEXT_OE_NODE, ps)
+    }
+
+    fn list_item(&mut self, l: &ListItem) -> ExGuid {
+        let mut ps = Ps::new();
+        let units: Vec<u16> = l.format.encode_utf16().collect();
+        let mut b: Vec<u8> = Vec::with_capacity(units.len() * 2 + 2);
+        b.extend_from_slice(&(units.len().min(0xFFFF) as u16).to_le_bytes());
+        for u in units.iter().take(0xFFFF) {
+            b.extend_from_slice(&u.to_le_bytes());
+        }
+        ps.put(pid::NUMBER_LIST_FORMAT, PropValue::Bytes(b));
+        if let Some(r) = l.restart {
+            ps.u32(pid::LIST_RESTART, r);
+        }
+        ps.opt_wz(pid::LIST_FONT, &l.font);
+        if let Some(s) = l.font_size {
+            ps.u16(pid::FONT_SIZE, s);
+        }
+        ps.color(pid::FONT_COLOR, l.color);
+        ps.flag(pid::BOLD, l.bold);
+        ps.flag(pid::ITALIC, l.italic);
+        self.sp.add(jcid::NUMBER_LIST_NODE, ps)
+    }
+
+    fn image(&mut self, img: &Image) -> ExGuid {
+        let mut ps = Ps::new();
+        match &img.data {
+            Some(d) => {
+                let c = self.sp.file(jcid::PICTURE_CONTAINER14, image_ext(img.format), d);
+                ps.oid(pid::PICTURE_CONTAINER, c);
+            }
+            None => self.note(NoteKind::MissingData, "a picture without bytes was written empty"),
+        }
+        ps.opt_wz(pid::IMAGE_ALT_TEXT, &img.alt_text);
+        ps.opt_wz(pid::IMAGE_FILENAME, &img.file_name);
+        ps.opt_wz(pid::WZ_HYPERLINK_URL, &img.hyperlink);
+        ps.opt_f32(pid::PICTURE_WIDTH, img.width);
+        ps.opt_f32(pid::PICTURE_HEIGHT, img.height);
+        ps.opt_f32(pid::LAYOUT_MAX_WIDTH, img.max_width);
+        ps.opt_f32(pid::LAYOUT_MAX_HEIGHT, img.max_height);
+        ps.opt_f32(pid::OFFSET_FROM_PARENT_HORIZ, img.x);
+        ps.opt_f32(pid::OFFSET_FROM_PARENT_VERT, img.y);
+        ps.flag(pid::IS_BACKGROUND, img.is_background);
+        self.tags(&img.tags, &mut ps);
+        self.sp.add(jcid::IMAGE_NODE, ps)
+    }
+
+    fn embedded_file(&mut self, f: &EmbeddedFile) -> ExGuid {
+        let mut ps = Ps::new();
+        match &f.data {
+            Some(d) => {
+                let ext = f.extension.clone().unwrap_or_default();
+                let c = self.sp.file(jcid::EMBEDDED_FILE_CONTAINER, &ext, d);
+                ps.oid(pid::EMBEDDED_FILE_CONTAINER, c);
+            }
+            None => self.note(NoteKind::MissingData, "an attachment without bytes was written empty"),
+        }
+        if let Some(icon) = &f.icon {
+            let c = self.sp.file(jcid::PICTURE_CONTAINER14, ".png", icon);
+            ps.oid(pid::PICTURE_CONTAINER, c);
+        }
+        ps.opt_wz(pid::EMBEDDED_FILE_NAME, &f.name);
+        ps.opt_wz(pid::SOURCE_FILEPATH, &f.source_path);
+        match f.media {
+            Some(MediaKind::Audio) => ps.u32(pid::I_RECORD_MEDIA, 1),
+            Some(MediaKind::Video) => ps.u32(pid::I_RECORD_MEDIA, 2),
+            None => {}
+        }
+        ps.opt_f32(pid::PICTURE_WIDTH, f.width);
+        ps.opt_f32(pid::PICTURE_HEIGHT, f.height);
+        ps.opt_f32(pid::OFFSET_FROM_PARENT_HORIZ, f.x);
+        ps.opt_f32(pid::OFFSET_FROM_PARENT_VERT, f.y);
+        self.tags(&f.tags, &mut ps);
+        self.sp.add(jcid::EMBEDDED_FILE_NODE, ps)
+    }
+
+    fn table(&mut self, t: &Table, depth: usize) -> WriteResult<ExGuid> {
+        let mut rows: Vec<ExGuid> = Vec::new();
+        for row in &t.cells {
+            let mut cells: Vec<ExGuid> = Vec::new();
+            for cell in row {
+                let kids = self.children(&cell.content, depth + 1)?;
+                let mut cps = Ps::new();
+                cps.color(pid::CELL_SHADING_COLOR, cell.shading);
+                cps.oids(pid::ELEMENT_CHILD_NODES, kids);
+                cells.push(self.sp.add(jcid::TABLE_CELL_NODE, cps));
+            }
+            let mut rps = Ps::new();
+            rps.oids(pid::ELEMENT_CHILD_NODES, cells);
+            rows.push(self.sp.add(jcid::TABLE_ROW_NODE, rps));
+        }
+        let mut ps = Ps::new();
+        ps.u32(pid::ROW_COUNT, t.rows);
+        ps.u32(pid::COLUMN_COUNT, t.columns);
+        ps.bool(pid::TABLE_BORDERS_VISIBLE, t.borders_visible);
+        if !t.column_widths.is_empty() {
+            let n = t.column_widths.len().min(255);
+            let mut b = vec![n as u8];
+            for w in t.column_widths.iter().take(n) {
+                b.extend_from_slice(&w.to_bits().to_le_bytes());
+            }
+            ps.put(pid::TABLE_COLUMN_WIDTHS, PropValue::Bytes(b));
+        }
+        ps.oids(pid::ELEMENT_CHILD_NODES, rows);
+        self.tags(&t.tags, &mut ps);
+        Ok(self.sp.add(jcid::TABLE_NODE, ps))
+    }
+
+    fn author(&mut self, name: &str) -> ExGuid {
+        let mut ps = Ps::new();
+        ps.wz(pid::AUTHOR, name);
+        self.sp.add(jcid::AUTHOR, ps)
+    }
+
+    fn outline_element(&mut self, e: &OutlineElement, depth: usize) -> WriteResult<ExGuid> {
+        let mut content = Vec::new();
+        for c in &e.content {
+            content.push(match c {
+                ElementContent::Text(t) => self.rich_text(t),
+                ElementContent::Table(t) => self.table(t, depth + 1)?,
+                ElementContent::Image(i) => self.image(i),
+                ElementContent::File(f) => self.embedded_file(f),
+            });
+        }
+        let lists: Vec<ExGuid> = e.lists.iter().map(|l| self.list_item(l)).collect();
+        let kids = self.children(&e.children, depth + 1)?;
+        let mut ps = Ps::new();
+        if let Some(l) = e.child_level {
+            ps.u8(pid::OUTLINE_ELEMENT_CHILD_LEVEL, l);
+        }
+        ps.time(pid::CREATION_TIME_STAMP, e.created);
+        ps.time(pid::LAST_MODIFIED_TIME, e.modified);
+        if let Some(a) = &e.author {
+            let o = self.author(a);
+            ps.oid(pid::AUTHOR_ORIGINAL, o);
+        }
+        ps.flag(pid::IS_TITLE_TEXT, e.is_title_text);
+        ps.oids(pid::CONTENT_CHILD_NODES, content);
+        ps.oids(pid::LIST_NODES, lists);
+        ps.oids(pid::ELEMENT_CHILD_NODES, kids);
+        Ok(self.sp.add(jcid::OUTLINE_ELEMENT_NODE, ps))
+    }
+
+    fn children(&mut self, kids: &[OutlineChild], depth: usize) -> WriteResult<Vec<ExGuid>> {
+        if depth > MAX_DEPTH {
+            return Err(WriteError::TooLarge("outline nesting"));
+        }
+        let mut out = Vec::new();
+        for k in kids {
+            out.push(match k {
+                OutlineChild::Element(e) => self.outline_element(e, depth)?,
+                OutlineChild::Group(g) => {
+                    let inner = self.children(g, depth + 1)?;
+                    let mut ps = Ps::new();
+                    ps.oids(pid::ELEMENT_CHILD_NODES, inner);
+                    self.sp.add(jcid::OUTLINE_GROUP, ps)
+                }
+            });
+        }
+        Ok(out)
+    }
+
+    fn outline(&mut self, o: &Outline) -> WriteResult<ExGuid> {
+        let kids = self.children(&o.children, 0)?;
+        let mut ps = Ps::new();
+        ps.opt_f32(pid::OFFSET_FROM_PARENT_HORIZ, o.x);
+        ps.opt_f32(pid::OFFSET_FROM_PARENT_VERT, o.y);
+        ps.opt_f32(pid::LAYOUT_MAX_WIDTH, o.width);
+        ps.opt_f32(pid::LAYOUT_MAX_HEIGHT, o.height);
+        ps.opt_f32(pid::LAYOUT_MINIMUM_OUTLINE_WIDTH, o.min_width);
+        ps.flag(pid::IS_TITLE_TEXT, o.is_title_text);
+        ps.flag(pid::IS_TITLE_DATE, o.is_title_date);
+        ps.oids(pid::ELEMENT_CHILD_NODES, kids);
+        Ok(self.sp.add(jcid::OUTLINE_NODE, ps))
+    }
+}
+
+/// Everything the section file needs to know about one page.
+struct PageSpace {
+    gosid: ExGuid,
+    meta_title: String,
+    level: u32,
+    created: Option<UnixTime>,
+    guid: Guid,
+    deleted: bool,
+    space: SpaceOut,
+}
+
+fn write_page(
+    page: &Page,
+    ids: &mut IdSource,
+    notes: &mut Vec<WriteNote>,
+) -> WriteResult<PageSpace> {
+    let gosid = ExGuid::new(ids.guid(), 1);
+    let rid = ExGuid::new(ids.guid(), 1);
+    let guid = parse_guid(&page.guid, ids);
+    let mut w = PageWriter {
+        sp: Space::new(ids),
+        notes,
+        where_: page.title.clone(),
+        formats: HashMap::new(),
+        styles: HashMap::new(),
+        tag_defs: HashMap::new(),
+    };
+    // Title block (2.1.16).
+    let mut title_outlines = Vec::new();
+    for o in &page.title_outlines {
+        title_outlines.push(w.outline(o)?);
+    }
+    let mut tps = Ps::new();
+    tps.oids(pid::ELEMENT_CHILD_NODES, title_outlines);
+    let title = w.sp.add(jcid::TITLE_NODE, tps);
+    // Page content.
+    let mut content = Vec::new();
+    for c in &page.content {
+        content.push(match c {
+            PageContent::Outline(o) => w.outline(o)?,
+            PageContent::Image(i) => w.image(i),
+            PageContent::File(f) => w.embedded_file(f),
+        });
+    }
+    let mut pn = Ps::new();
+    pn.time(pid::LAST_MODIFIED_TIME, page.modified);
+    pn.opt_wz(pid::AUTHOR, &page.author);
+    pn.opt_f32(pid::PAGE_WIDTH, page.width);
+    pn.opt_f32(pid::PAGE_HEIGHT, page.height);
+    if let Some([t, b, l, r]) = page.margins {
+        pn.f32(pid::PAGE_MARGIN_TOP, t);
+        pn.f32(pid::PAGE_MARGIN_BOTTOM, b);
+        pn.f32(pid::PAGE_MARGIN_LEFT, l);
+        pn.f32(pid::PAGE_MARGIN_RIGHT, r);
+    }
+    pn.bool(pid::PORTRAIT_PAGE, !page.landscape);
+    pn.flag(pid::IS_CONFLICT_PAGE, page.conflict);
+    pn.bool(pid::LAYOUT_RESOLVE_CHILD_COLLISIONS, true);
+    pn.wz(pid::CACHED_TITLE_STRING_FROM_PAGE, &page.title);
+    pn.oids(pid::STRUCTURE_ELEMENT_CHILD_NODES, vec![title]);
+    pn.oids(pid::ELEMENT_CHILD_NODES, content);
+    let page_node = w.sp.add(jcid::PAGE_NODE, pn);
+    let mut mp = Ps::new();
+    mp.oids(pid::CONTENT_CHILD_NODES, vec![page_node]);
+    let manifest = w.sp.add(jcid::PAGE_MANIFEST_NODE, mp);
+    let meta = {
+        let mut ps = Ps::new();
+        meta_props(&mut ps, page, guid);
+        w.sp.add(jcid::PAGE_META_DATA, ps)
+    };
+    let author = w.author(page.author.as_deref().unwrap_or(""));
+    let mut rm = Ps::new();
+    rm.oid(pid::AUTHOR_MOST_RECENT, author);
+    if let Some(m) = page.modified {
+        rm.u64(pid::LAST_MODIFIED_TIME_STAMP, filetime(m));
+    }
+    let revmeta = w.sp.add(jcid::REVISION_META_DATA, rm);
+    Ok(PageSpace {
+        gosid,
+        meta_title: page.title.clone(),
+        level: u32::from(page.level.max(1)),
+        created: page.created,
+        guid,
+        deleted: page.deleted,
+        space: SpaceOut {
+            gosid,
+            rid,
+            roots: vec![(1, manifest), (2, meta), (4, revmeta)],
+            objects: w.sp.objs,
+        },
+    })
+}
+
+/// The properties of jcidPageMetaData ([MS-ONE] 2.2.30).
+fn meta_props(ps: &mut Ps, page: &Page, guid: Guid) {
+    ps.wz(pid::CACHED_TITLE_STRING, &page.title);
+    ps.put(pid::NOTEBOOK_MANAGEMENT_ENTITY_GUID, PropValue::Bytes(guid.0.to_vec()));
+    ps.u32(pid::PAGE_LEVEL, u32::from(page.level.max(1)));
+    ps.u32(pid::SCHEMA_REVISION_IN_ORDER_TO_READ, SCHEMA_REVISION);
+    if let Some(c) = page.created {
+        ps.u64(pid::TOPOLOGY_CREATION_TIME_STAMP, filetime(c));
+    }
+    if page.deleted {
+        ps.put(pid::IS_DELETED_GRAPH_SPACE_CONTENT, PropValue::Bytes(vec![1]));
+    }
+}
+
+/// Write a section as a `.one` file.
+pub fn write_section(section: &Section, opts: &WriteOptions) -> WriteResult<Written> {
+    let mut ids = IdSource::new(opts.seed);
+    let mut notes: Vec<WriteNote> = Vec::new();
+    let guid_file = parse_guid(&Some(section.guid.clone()), &mut ids);
+    let mut pages: Vec<PageSpace> = Vec::new();
+    for p in &section.pages {
+        if p.unreadable.is_some() || p.encrypted {
+            notes.push(WriteNote {
+                kind: NoteKind::Dropped,
+                where_: p.title.clone(),
+                detail: "a page that could not be read was not written".into(),
+            });
+            continue;
+        }
+        pages.push(write_page(p, &mut ids, &mut notes)?);
+    }
+    // The root object space: the section node, its page series, and the section metadata.
+    let root_gosid = ExGuid::new(ids.guid(), 1);
+    let root_rid = ExGuid::new(ids.guid(), 1);
+    let mut sp = Space::new(&mut ids);
+    let mut series_ids: Vec<ExGuid> = Vec::new();
+    let mut i = 0usize;
+    while i < pages.len() {
+        let mut j = i + 1;
+        while j < pages.len() && pages.get(j).is_some_and(|p| p.level > 1) {
+            j += 1;
+        }
+        let group = pages.get(i..j).unwrap_or(&[]);
+        let mut metas = Vec::new();
+        for p in group {
+            let mut ps = Ps::new();
+            ps.wz(pid::CACHED_TITLE_STRING, &p.meta_title);
+            ps.put(pid::NOTEBOOK_MANAGEMENT_ENTITY_GUID, PropValue::Bytes(p.guid.0.to_vec()));
+            ps.u32(pid::PAGE_LEVEL, p.level);
+            ps.u32(pid::SCHEMA_REVISION_IN_ORDER_TO_READ, SCHEMA_REVISION);
+            if let Some(c) = p.created {
+                ps.u64(pid::TOPOLOGY_CREATION_TIME_STAMP, filetime(c));
+            }
+            let _ = p.deleted;
+            metas.push(sp.add(jcid::PAGE_META_DATA, ps));
+        }
+        let sg = sp.ids.guid();
+        let mut ps = Ps::new();
+        ps.put(
+            pid::CHILD_GRAPH_SPACE_ELEMENT_NODES,
+            PropValue::Osids(group.iter().map(|p| p.gosid).collect()),
+        );
+        ps.put(pid::NOTEBOOK_MANAGEMENT_ENTITY_GUID, PropValue::Bytes(sg.0.to_vec()));
+        ps.oids(pid::META_DATA_OBJECTS_ABOVE_GRAPH_SPACE, metas);
+        series_ids.push(sp.add(jcid::PAGE_SERIES_NODE, ps));
+        i = j;
+    }
+    let mut sn = Ps::new();
+    sn.put(
+        pid::NOTEBOOK_MANAGEMENT_ENTITY_GUID,
+        PropValue::Bytes(guid_file.0.to_vec()),
+    );
+    if let Some(c) = section.created {
+        sn.u64(pid::TOPOLOGY_CREATION_TIME_STAMP, filetime(c));
+    }
+    sn.oids(pid::ELEMENT_CHILD_NODES, series_ids);
+    let section_node = sp.add(jcid::SECTION_NODE, sn);
+    let mut mp = Ps::new();
+    mp.u32(pid::SCHEMA_REVISION_IN_ORDER_TO_READ, SCHEMA_REVISION);
+    mp.opt_wz(pid::SECTION_DISPLAY_NAME, &section.display_name);
+    let meta = sp.add(jcid::SECTION_META_DATA, mp);
+    let root_objs = sp.objs;
+    if section.color.is_some() {
+        notes.push(WriteNote {
+            kind: NoteKind::Dropped,
+            where_: String::new(),
+            detail: "the section color is stored in the table of contents".into(),
+        });
+    }
+    let mut spaces = vec![SpaceOut {
+        gosid: root_gosid,
+        rid: root_rid,
+        roots: vec![(1, section_node), (2, meta)],
+        objects: root_objs,
+    }];
+    spaces.extend(pages.into_iter().map(|p| p.space));
+    let bytes = build(
+        &FileOut {
+            kind: Kind::Section,
+            guid_file,
+            root_space: root_gosid,
+            spaces,
+        },
+        &mut ids,
+    )?;
+    Ok(Written { bytes, notes })
+}
