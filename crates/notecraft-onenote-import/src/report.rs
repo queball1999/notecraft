@@ -37,6 +37,8 @@ pub enum Kind {
     NoData,
     Groups,
     Reader,
+    /// Ink imported with a default pen (observed: the pen settings are not in the stroke bytes).
+    InkPen,
 }
 
 impl Kind {
@@ -67,6 +69,7 @@ impl Kind {
             Self::NoData => "Pictures and files with no data in the file (not imported)",
             Self::Groups => "Section groups",
             Self::Reader => "Other notes from reading the file",
+            Self::InkPen => "Ink (imported with a default pen)",
         }
     }
 
@@ -96,6 +99,7 @@ impl Kind {
             Self::PictureFormat => "NoteCraft shows PNG and JPEG pictures; other formats are kept as files.",
             Self::NoData => "The file refers to data it does not hold.",
             Self::Groups => "The specifications do not say how a group is placed among sections, so groups are ordered by name, after the sections, with the default color.",
+            Self::InkPen => "Stroke shapes and pressure are kept; the pen color, width, tip, and highlighter are not stored where the reader can see them, so every stroke is a black pen.",
             Self::Reader => "Things the reader repaired or skipped; the page text may be incomplete.",
         }
     }
@@ -223,9 +227,9 @@ impl Report {
             ));
         }
         out.push_str("## Never imported\n\n");
-        out.push_str("- Ink and shapes: OneNote's file format specifications do not describe them, so NoteCraft cannot read them. Pages that had any are listed above.\n");
-        out.push_str("- Section and notebook colors, page color, and rule lines: not readable from the file (same reason).\n");
-        out.push_str("- Picture crop and rotation, merged table cells, and printout layout: not readable from the file (same reason). OneNote writes settings of this kind on every page and picture, so pages are not flagged one by one.\n");
+        out.push_str("- Ink pen color, width, tip, and highlighter: the file bytes seen so far do not show where they are kept, so strokes come in with a default pen. Shapes are not read yet. Pages that had any are listed above.\n");
+        out.push_str("- Section and notebook colors: not carried over.\n");
+        out.push_str("- Picture crop and rotation, merged table cells, and printout layout: not readable from the file. OneNote writes settings of this kind on every page and picture, so pages are not flagged one by one.\n");
         out.push_str("- Page authors, page version history, and the recycle bin: NoteCraft keeps its own history.\n");
         out.push_str("- Password protected sections and pages: unlock them in OneNote first.\n");
         out

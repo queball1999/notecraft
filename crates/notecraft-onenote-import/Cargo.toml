@@ -14,6 +14,7 @@ workspace = true
 # No file I/O and no new dependencies: the crate maps the reader's tree to page text in memory and
 # the engine writes the folder (docs/onenote-import.md section 11).
 [dependencies]
+notecraft-core.workspace = true
 notecraft-onenote.workspace = true
 notecraft-markdown.workspace = true
 notecraft-storage.workspace = true

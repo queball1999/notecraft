@@ -3,10 +3,11 @@
 
 use std::collections::BTreeMap;
 
+use notecraft_core::{simplify, InkColor, InkPoint, InkTexture, InkTool, Stroke};
 use notecraft_markdown::{
     blocks_to_markdown, marker_line, page_to_markdown, Block, BlockKind, LineEnding, Run, Value,
 };
-use notecraft_onenote::tree::{ElementContent, OutlineChild, Page, PageContent};
+use notecraft_onenote::tree::{ElementContent, OutlineChild, Page, PageContent, PageRules};
 use notecraft_onenote::WarnKind;
 use notecraft_storage::{write_canvas_ordered, CanvasContainer, CanvasObject};
 
@@ -104,6 +105,29 @@ fn base_look(page: &Page) -> (Option<String>, Option<u16>) {
     (pick(&fonts), pick(&sizes))
 }
 
+/// Hundredths of a millimeter to page units (1/96 inch).
+const INK_UNIT: f32 = 96.0 / 2540.0;
+const MAX_PRESSURE: i32 = 32_767;
+
+/// The file keys for a rule line preset (observed ids: 1 lines, 2 college, 7 large grid).
+fn rule_keys(r: &PageRules) -> Option<(&'static str, Option<&'static str>)> {
+    match r.preset {
+        1 => Some(("lined", Some("narrow"))),
+        2 => Some(("lined", None)),
+        7 => Some(("grid", Some("large"))),
+        _ => None,
+    }
+}
+
+fn rule_color(r: &PageRules) -> Option<String> {
+    let [r, g, b, a] = r.sets.first()?.color?;
+    Some(if a == 255 {
+        format!("#{r:02X}{g:02X}{b:02X}")
+    } else {
+        format!("#{r:02X}{g:02X}{b:02X}{a:02X}")
+    })
+}
+
 fn is_markup_free(blocks: &[Block]) -> bool {
     blocks
         .iter()
@@ -196,7 +220,7 @@ pub(crate) fn map_page(shared: &mut Shared, input: Planned<'_>) -> ImportPage {
                     }],
                 }));
             }
-            PageContent::Outline(_) => {}
+            PageContent::Outline(_) | PageContent::Ink(_) => {}
         }
     }
     if !tail.is_empty() {
@@ -214,6 +238,55 @@ pub(crate) fn map_page(shared: &mut Shared, input: Planned<'_>) -> ImportPage {
         }
     }
 
+    // Ink (observed): strokes in hundredths of a millimeter become page units (1/96 inch).
+    let mut strokes: Vec<Stroke> = Vec::new();
+    let mut ink_skipped = 0usize;
+    for c in &page.content {
+        let PageContent::Ink(g) = c else {
+            continue;
+        };
+        ink_skipped += g.skipped;
+        let (ox, oy) = (px(g.x).unwrap_or(0.0), px(g.y).unwrap_or(0.0));
+        for s in &g.strokes {
+            let points: Vec<InkPoint> = s
+                .points
+                .iter()
+                .map(|p| {
+                    InkPoint::new(
+                        p.x as f32 * INK_UNIT + ox,
+                        p.y as f32 * INK_UNIT + oy,
+                        p.pressure
+                            .map(|v| v as f32 / MAX_PRESSURE as f32)
+                            .unwrap_or(1.0),
+                    )
+                })
+                .collect();
+            if points.is_empty() {
+                continue;
+            }
+            strokes.push(
+                Stroke {
+                    id: format!("s{}", strokes.len() + 1),
+                    tool: InkTool::Pen,
+                    color: InkColor::BLACK,
+                    width: 2.0,
+                    texture: InkTexture::Plain,
+                    points: simplify(&points, 2_000),
+                }
+                .bounded(),
+            );
+        }
+    }
+    if ink_skipped > 0 {
+        ctx.note(
+            Kind::NotRead,
+            format!("{ink_skipped} ink strokes whose points could not be decoded"),
+        );
+    }
+    if !strokes.is_empty() {
+        ctx.note(Kind::InkPen, format!("{} ink strokes", strokes.len()));
+    }
+
     // Frontmatter.
     let mut entries: Vec<(String, Value)> = Vec::new();
     if input.stem != input.title {
@@ -225,22 +298,46 @@ pub(crate) fn map_page(shared: &mut Shared, input: Planned<'_>) -> ImportPage {
     if let Some(t) = page.modified.and_then(rfc3339) {
         entries.push(("modified".to_owned(), Value::Scalar(t)));
     }
+    let mut style: Vec<(String, String)> = Vec::new();
+    if let Some((paper, spacing)) = page.rules.as_ref().and_then(rule_keys) {
+        style.push(("paper".to_owned(), paper.to_owned()));
+        if let Some(sp) = spacing {
+            style.push(("paper_spacing".to_owned(), sp.to_owned()));
+        }
+        if let Some(c) = page.rules.as_ref().and_then(rule_color) {
+            style.push(("rule_color".to_owned(), c));
+        }
+    } else if let Some(r) = &page.rules {
+        ctx.note(
+            Kind::Reader,
+            format!(
+                "rule lines preset {} is not decoded; the page has no rule lines",
+                r.preset
+            ),
+        );
+    }
+    if let Some(c) = page.color {
+        style.push((
+            "color".to_owned(),
+            format!("#{:02X}{:02X}{:02X}", c.0, c.1, c.2),
+        ));
+    }
     if let Some(size) = page
         .width
         .zip(page.height)
         .and_then(|(w, h)| paper_size(w, h).or_else(|| paper_size(h, w)))
     {
-        entries.push((
-            "notecraft".to_owned(),
-            Value::Map(vec![("paper_size".to_owned(), size.to_owned())]),
-        ));
+        style.push(("paper_size".to_owned(), size.to_owned()));
+    }
+    if !style.is_empty() {
+        entries.push(("notecraft".to_owned(), Value::Map(style)));
     }
     let mut text = page_to_markdown(&entries, &[], LineEnding::Lf);
     if !text.is_empty() && !parts.is_empty() {
         text.push('\n');
     }
     text.push_str(&parts.join("\n"));
-    let canvas = !containers.is_empty() || !objects.is_empty();
+    let canvas = !containers.is_empty() || !objects.is_empty() || !strokes.is_empty();
     if canvas {
         let z: Vec<String> = if backgrounds.is_empty() {
             Vec::new()
@@ -259,7 +356,7 @@ pub(crate) fn map_page(shared: &mut Shared, input: Planned<'_>) -> ImportPage {
             );
             z
         };
-        if let Ok(out) = write_canvas_ordered(&text, &[], &containers, &objects, &[], &z) {
+        if let Ok(out) = write_canvas_ordered(&text, &strokes, &containers, &objects, &[], &z) {
             text = out;
         }
     }
