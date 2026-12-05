@@ -7,6 +7,7 @@
 //! docs/onenote-write.md section 1.
 
 use super::crc::CrcKind;
+use super::md5::md5;
 use super::ids::IdSource;
 use super::{WriteError, WriteResult};
 use crate::guid::{ExGuid, Guid};
@@ -27,6 +28,17 @@ const MAX_PROPSET: usize = 1 << 28;
 /// The build number OneNote stores in `bnCreated` and the three other build number fields
 /// (observed: the same value in every sample).
 const BUILD_NUMBER: u32 = 0x3AB9_0916;
+/// Where OneNote puts the root file node list and the transaction log, and how much room it
+/// reserves for them and for the other lists (observed in every sample).
+const ROOT_AT: u64 = 1024;
+const ROOT_SIZE: usize = 1024;
+const TXLOG_AT: u64 = 2048;
+const TXLOG_MIN: usize = 2408;
+const CONT_FRAGMENT: usize = 1024;
+const MANIFEST_LIST_SIZE: usize = 288;
+const HASHED_LIST_SIZE: usize = 1024;
+/// JCID.IsReadOnly ([MS-ONESTORE] 2.6.14): such objects use the 0x0C4 and 0x0C5 declarations.
+const JCID_READ_ONLY: u32 = 0x0010_0000;
 
 /// Which file layout is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -159,7 +171,9 @@ impl Node {
     fn encode(&self) -> WriteResult<Vec<u8>> {
         let mut refb = Bw::default();
         let (sf, cf) = match self.r {
-            Ref::None => (0u32, 0u32),
+            // Observed: OneNote writes StpFormat 1 in nodes without a reference (the spec says
+            // the field is ignored there), and 0 in the chunk terminator.
+            Ref::None => (u32::from(self.id != fid::CHUNK_TERMINATOR), 0u32),
             Ref::Nil => {
                 refb.u64(u64::MAX);
                 refb.u8(0);
@@ -251,27 +265,146 @@ impl Builder {
         id
     }
 
-    /// One file node list in one fragment ([MS-ONESTORE] 2.4.1, 2.4.2). The body is padded with
-    /// zeros so the fragment is a multiple of 8 bytes.
-    fn list(&mut self, id: u32, nodes: &[Node]) -> WriteResult<(u64, u64)> {
-        let mut body = Bw::default();
-        for n in nodes {
-            body.bytes(&n.encode()?);
+    /// One file node list ([MS-ONESTORE] 2.4.1, 2.4.2).
+    ///
+    /// `min_first` is the size OneNote reserves for the first fragment (observed: 1024 for the
+    /// root list and the hashed chunk list, 288 for object space and revision manifest lists);
+    /// zero means "exactly as big as the nodes need". When the nodes do not fit, the fragment
+    /// ends with a chunk terminator and a reference to the next fragment (observed: 1024 bytes
+    /// each). `at` places the first fragment at a reserved offset. The body of every fragment
+    /// is padded with zeros to its size.
+    fn list_with(
+        &mut self,
+        id: u32,
+        nodes: &[Node],
+        min_first: usize,
+        at: Option<u64>,
+    ) -> WriteResult<(u64, u64)> {
+        let enc: Vec<Vec<u8>> = nodes
+            .iter()
+            .map(Node::encode)
+            .collect::<WriteResult<Vec<_>>>()?;
+        let round8 = |n: usize| n.div_ceil(8) * 8;
+        let total: usize = enc.iter().map(Vec::len).sum();
+        let largest = enc.iter().map(Vec::len).max().unwrap_or(0);
+        let exact = round8(36 + total);
+        // Plan the fragments: (size, node range).
+        let mut plan: Vec<(usize, usize, usize)> = Vec::new();
+        let mut i = 0usize;
+        loop {
+            let first = plan.is_empty();
+            let mut size = if first {
+                if min_first == 0 {
+                    exact
+                } else {
+                    min_first
+                }
+            } else {
+                CONT_FRAGMENT
+            };
+            let rest: usize = enc.get(i..).unwrap_or(&[]).iter().map(Vec::len).sum();
+            if rest + 36 <= size {
+                plan.push((size, i, enc.len()));
+                break;
+            }
+            if min_first == 0 && first {
+                size = exact;
+                plan.push((size, i, enc.len()));
+                break;
+            }
+            // Room for the nodes plus a chunk terminator (4 bytes).
+            size = size.max(round8(36 + 4 + largest));
+            let cap = size - 36 - 4;
+            let mut used = 0usize;
+            let mut j = i;
+            while let Some(n) = enc.get(j) {
+                if used + n.len() > cap {
+                    break;
+                }
+                used += n.len();
+                j += 1;
+            }
+            plan.push((size, i, j));
+            i = j;
+            if plan.len() > 100_000 {
+                return Err(WriteError::TooLarge("file node list"));
+            }
         }
-        // 16 header + body + 12 next fragment + 8 footer must be a multiple of 8.
-        while (body.0.len() + 36) % 8 != 0 {
-            body.u8(0);
+        // Positions: the first fragment at `at` or appended, the others after it.
+        let first_pos = match at {
+            Some(a) => a,
+            None => {
+                self.align();
+                self.buf.len() as u64
+            }
+        };
+        let mut pos: Vec<u64> = Vec::with_capacity(plan.len());
+        let mut next_free = if at.is_some() {
+            self.align();
+            self.buf.len() as u64
+        } else {
+            first_pos + plan.first().map_or(0, |p| p.0) as u64
+        };
+        for (k, (size, _, _)) in plan.iter().enumerate() {
+            if k == 0 {
+                pos.push(first_pos);
+            } else {
+                pos.push(next_free);
+                next_free += *size as u64;
+            }
         }
-        let mut f = Bw::default();
-        f.u64(FRAGMENT_MAGIC);
-        f.u32(id);
-        f.u32(0);
-        f.bytes(&body.0);
-        f.u64(u64::MAX);
-        f.u32(0);
-        f.u64(FRAGMENT_FOOTER);
+        let end = pos
+            .iter()
+            .zip(plan.iter())
+            .map(|(p, (s, _, _))| p + *s as u64)
+            .max()
+            .unwrap_or(0) as usize;
+        if self.buf.len() < end {
+            self.buf.resize(end, 0);
+        }
+        self.check()?;
+        for (k, (size, from, to)) in plan.iter().enumerate() {
+            let mut f = Bw::default();
+            f.u64(FRAGMENT_MAGIC);
+            f.u32(id);
+            f.u32(k as u32);
+            for n in enc.get(*from..*to).unwrap_or(&[]) {
+                f.bytes(n);
+            }
+            let last = k + 1 == plan.len();
+            if !last {
+                // The chunk terminator closes a fragment that continues.
+                let t = Node::plain(fid::CHUNK_TERMINATOR, Vec::new()).encode()?;
+                f.bytes(&t);
+            }
+            let body_end = size - 20;
+            if f.0.len() > body_end {
+                return Err(WriteError::Invalid("file node list fragment overflow".into()));
+            }
+            f.zeros(body_end - f.0.len());
+            if last {
+                f.u64(u64::MAX);
+                f.u32(0);
+            } else {
+                let np = pos.get(k + 1).copied().unwrap_or(0);
+                let ns = plan.get(k + 1).map_or(0, |p| p.0);
+                f.u64(np);
+                f.u32(ns as u32);
+            }
+            f.u64(FRAGMENT_FOOTER);
+            let at = pos.get(k).copied().unwrap_or(0) as usize;
+            let dst = self
+                .buf
+                .get_mut(at..at + f.0.len())
+                .ok_or_else(|| WriteError::Invalid("fragment position".into()))?;
+            dst.copy_from_slice(&f.0);
+        }
         self.txn.push((id, nodes.len() as u32));
-        self.chunk(&f.0)
+        Ok((first_pos, plan.first().map_or(0, |p| p.0) as u64))
+    }
+
+    fn list(&mut self, id: u32, nodes: &[Node]) -> WriteResult<(u64, u64)> {
+        self.list_with(id, nodes, 0, None)
     }
 }
 
@@ -484,19 +617,46 @@ pub fn build(file: &FileOut, ids: &mut IdSource) -> WriteResult<Vec<u8>> {
         Kind::Section => CrcKind::Zlib,
         Kind::Toc => CrcKind::Mso,
     };
+    // The lists of the file: the root list, three per object space, the file data store list
+    // and the hashed chunk list. The transaction log is reserved at its observed place with
+    // the observed size (more when the lists need more entries).
+    let has_file_data = file
+        .spaces
+        .iter()
+        .any(|s| s.objects.iter().any(|o| matches!(o.body, ObjBody::File { .. })));
+    let has_read_only = file.kind == Kind::Section
+        && file.spaces.iter().any(|s| {
+            s.objects
+                .iter()
+                .any(|o| matches!(o.body, ObjBody::Props(_)) && o.jcid & JCID_READ_ONLY != 0)
+        });
+    let n_lists = 1 + 3 * file.spaces.len() + usize::from(has_file_data) + usize::from(has_read_only);
+    let txlog_size = (8 * (n_lists + 1) + 12).max(TXLOG_MIN).div_ceil(8) * 8;
+    let reserved = TXLOG_AT as usize + txlog_size;
     let mut b = Builder {
-        buf: vec![0u8; 1024],
+        buf: vec![0u8; reserved],
         txn: Vec::new(),
         next_list: 0x11,
     };
     let mut space_refs: Vec<(ExGuid, (u64, u64))> = Vec::new();
     let mut fds: Vec<(Guid, (u64, u64))> = Vec::new();
+    let mut hashed: Vec<(u64, u64, [u8; 16])> = Vec::new();
     for sp in &file.spaces {
         let r = match file.kind {
-            Kind::Section => write_space_one(&mut b, sp, ids, &mut fds)?,
+            Kind::Section => write_space_one(&mut b, sp, ids, &mut fds, &mut hashed)?,
             Kind::Toc => write_space_toc(&mut b, sp, ids, crc)?,
         };
         space_refs.push((sp.gosid, r));
+    }
+    // The hashed chunk list: one descriptor per read-only object chunk ([MS-ONESTORE] 2.3.4).
+    let mut hashed_ref: Option<(u64, u64)> = None;
+    if !hashed.is_empty() {
+        let nodes: Vec<Node> = hashed
+            .iter()
+            .map(|(stp, cb, h)| Node::data_ref(fid::HASHED_CHUNK_DESCRIPTOR2, *stp, *cb, h.to_vec()))
+            .collect();
+        let id = b.new_list_id();
+        hashed_ref = Some(b.list_with(id, &nodes, HASHED_LIST_SIZE, None)?);
     }
     // The file data store list.
     let mut fds_ref = None;
@@ -547,7 +707,7 @@ pub fn build(file: &FileOut, ids: &mut IdSource) -> WriteResult<Vec<u8>> {
             Vec::new(),
         ));
     }
-    let root = b.list(0x10, &nodes)?;
+    let root = b.list_with(0x10, &nodes, ROOT_SIZE, Some(ROOT_AT))?;
     // The transaction log: one transaction (2.3.3).
     let mut entries = Bw::default();
     let mut txn = b.txn.clone();
@@ -560,8 +720,15 @@ pub fn build(file: &FileOut, ids: &mut IdSource) -> WriteResult<Vec<u8>> {
     entries.u32(1);
     entries.u32(sentinel);
     let mut log = entries.0;
-    log.extend_from_slice(&[0u8; 12]);
-    let log_ref = b.chunk(&log)?;
+    if log.len() + 12 > txlog_size {
+        return Err(WriteError::Invalid("transaction log overflow".into()));
+    }
+    log.resize(txlog_size, 0);
+    b.buf
+        .get_mut(TXLOG_AT as usize..TXLOG_AT as usize + txlog_size)
+        .ok_or_else(|| WriteError::Invalid("transaction log position".into()))?
+        .copy_from_slice(&log);
+    let log_ref = (TXLOG_AT, txlog_size as u64);
     b.align();
     let total = b.buf.len() as u64;
     // The header (2.3.1).
@@ -590,8 +757,17 @@ pub fn build(file: &FileOut, ids: &mut IdSource) -> WriteResult<Vec<u8>> {
     h.u32(0); // flags
     h.zeros(16); // guidAncestor
     h.u32(0); // crcName
-    h.u64(0); // fcrHashedChunkList: fcrZero
-    h.u32(0);
+    // fcrHashedChunkList: the list, or fcrNil when there is none (observed in a table of contents).
+    match hashed_ref {
+        Some((stp, cb)) => {
+            h.u64(stp);
+            h.u32(cb as u32);
+        }
+        None => {
+            h.u64(u64::MAX);
+            h.u32(0);
+        }
+    }
     h.u64(log_ref.0);
     h.u32(log_ref.1 as u32);
     h.u64(root.0);
@@ -629,6 +805,7 @@ fn write_space_one(
     sp: &SpaceOut,
     ids: &mut IdSource,
     fds: &mut Vec<(Guid, (u64, u64))>,
+    hashed: &mut Vec<(u64, u64, [u8; 16])>,
 ) -> WriteResult<(u64, u64)> {
     // The object group: one group holds every object of the revision.
     let group_id = ExGuid::new(ids.guid(), 1);
@@ -653,12 +830,26 @@ fn write_space_one(
                 d.u32(oc);
                 d.u32(o.jcid);
                 d.u8(flags);
-                let id = if cref <= 0xFF {
+                // JCID.IsReadOnly objects MUST use the read-only declarations, which carry the MD5
+                // of the chunk ([MS-ONESTORE] 2.5.23, 2.5.29, 2.5.30); the hashed chunk list
+                // lists the same chunks (observed).
+                let ro = o.jcid & JCID_READ_ONLY != 0;
+                let small = cref <= 0xFF;
+                if small {
                     d.u8(cref as u8);
-                    fid::OBJECT_DECL2_REF_COUNT
                 } else {
                     d.u32(cref);
-                    fid::OBJECT_DECL2_LARGE_REF_COUNT
+                }
+                if ro {
+                    let h = md5(&bytes);
+                    d.bytes(&h);
+                    hashed.push((stp, cb, h));
+                }
+                let id = match (ro, small) {
+                    (false, true) => fid::OBJECT_DECL2_REF_COUNT,
+                    (false, false) => fid::OBJECT_DECL2_LARGE_REF_COUNT,
+                    (true, true) => fid::READ_ONLY_OBJECT_DECL2,
+                    (true, false) => fid::READ_ONLY_OBJECT_DECL2_LARGE,
                 };
                 decls.push(Node::data_ref(id, stp, cb, d.0));
                 crc_data.u32(cref);
@@ -734,7 +925,7 @@ fn write_space_one(
     }
     rn.push(Node::plain(fid::REVISION_MANIFEST_END, Vec::new()));
     let rl_id = b.new_list_id();
-    let (rstp, rcb) = b.list(rl_id, &rn)?;
+    let (rstp, rcb) = b.list_with(rl_id, &rn, MANIFEST_LIST_SIZE, None)?;
 
     // The object space manifest list.
     let mut sn: Vec<Node> = Vec::new();
@@ -748,7 +939,7 @@ fn write_space_one(
         Vec::new(),
     ));
     let sl_id = b.new_list_id();
-    b.list(sl_id, &sn)
+    b.list_with(sl_id, &sn, MANIFEST_LIST_SIZE, None)
 }
 
 /// A FileDataStoreObject ([MS-ONESTORE] 2.6.13): the whole object is a multiple of 8 bytes.
@@ -816,7 +1007,8 @@ fn write_space_toc(
     let mut d = Bw::default();
     d.exguid(sp.rid);
     d.zeros(20);
-    d.u64(0); // timeCreation
+    // timeCreation (FILETIME of 2026-01-01; observed: OneNote writes a real time here).
+    d.u64(134_116_992_000_000_000);
     d.u32(1);
     d.u16(0);
     rn.push(Node::plain(fid::REVISION_MANIFEST_START4, d.0));
@@ -850,7 +1042,7 @@ fn write_space_toc(
     }
     rn.push(Node::plain(fid::REVISION_MANIFEST_END, Vec::new()));
     let rl_id = b.new_list_id();
-    let (rstp, rcb) = b.list(rl_id, &rn)?;
+    let (rstp, rcb) = b.list_with(rl_id, &rn, MANIFEST_LIST_SIZE, None)?;
     let mut sn: Vec<Node> = Vec::new();
     let mut d = Bw::default();
     d.exguid(sp.gosid);
@@ -862,7 +1054,7 @@ fn write_space_toc(
         Vec::new(),
     ));
     let sl_id = b.new_list_id();
-    b.list(sl_id, &sn)
+    b.list_with(sl_id, &sn, MANIFEST_LIST_SIZE, None)
 }
 
 /// Build a `PropSet` value for a property (used by the emitters).

@@ -161,12 +161,9 @@ pub fn notebook_files(
         notes: Vec::new(),
     };
     cx.folder("", &nb.entries, &nb.groups, nb.color, 0)?;
-    // The table of contents of a folder is written after its sections; put each first.
-    let mut entries = cx.entries;
-    entries.sort_by_key(|e| {
-        let is_toc = e.path.ends_with(TOC_NAME);
-        (e.path.matches('/').count(), !is_toc)
-    });
+    // Order (observed in a package OneNote made): the sections of a folder, then its section
+    // group folders (each in the same order), then the folder's own table of contents last.
+    let entries = cx.entries;
     Ok((entries, cx.notes))
 }
 

@@ -678,6 +678,8 @@ fn meta_props(ps: &mut Ps, page: &Page, guid: Guid) {
     );
     ps.u32(pid::PAGE_LEVEL, u32::from(page.level.max(1)));
     ps.u32(pid::SCHEMA_REVISION_IN_ORDER_TO_READ, SCHEMA_REVISION);
+    // [MS-ONE] 2.3.97: MUST be 0x28; every page and section metadata object of OneNote has it.
+    ps.u32(pid::SCHEMA_REVISION_IN_ORDER_TO_WRITE, SCHEMA_REVISION);
     if let Some(c) = page.created {
         ps.u64(pid::TOPOLOGY_CREATION_TIME_STAMP, filetime(c));
     }
@@ -767,6 +769,7 @@ pub fn write_section_with(
             );
             ps.u32(pid::PAGE_LEVEL, p.level);
             ps.u32(pid::SCHEMA_REVISION_IN_ORDER_TO_READ, SCHEMA_REVISION);
+            ps.u32(pid::SCHEMA_REVISION_IN_ORDER_TO_WRITE, SCHEMA_REVISION);
             if let Some(c) = p.created {
                 ps.u64(pid::TOPOLOGY_CREATION_TIME_STAMP, filetime(c));
             }
@@ -783,6 +786,10 @@ pub fn write_section_with(
             pid::NOTEBOOK_MANAGEMENT_ENTITY_GUID,
             PropValue::Bytes(sg.0.to_vec()),
         );
+        // [MS-ONE] 2.2.18: the page series has a creation time (OneNote writes it always).
+        if let Some(c) = group.iter().find_map(|p| p.created).or(section.created) {
+            ps.u64(pid::TOPOLOGY_CREATION_TIME_STAMP, filetime(c));
+        }
         ps.oids(pid::META_DATA_OBJECTS_ABOVE_GRAPH_SPACE, metas);
         series_ids.push(sp.add(jcid::PAGE_SERIES_NODE, ps));
         i = j;
@@ -799,6 +806,7 @@ pub fn write_section_with(
     let section_node = sp.add(jcid::SECTION_NODE, sn);
     let mut mp = Ps::new();
     mp.u32(pid::SCHEMA_REVISION_IN_ORDER_TO_READ, SCHEMA_REVISION);
+    mp.u32(pid::SCHEMA_REVISION_IN_ORDER_TO_WRITE, SCHEMA_REVISION);
     mp.opt_wz(pid::SECTION_DISPLAY_NAME, &section.display_name);
     let meta = sp.add(jcid::SECTION_META_DATA, mp);
     let root_objs = sp.objs;

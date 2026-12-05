@@ -52,6 +52,7 @@ pub fn check(bytes: &[u8]) -> Vec<String> {
         },
         _ => problems.push("not a revision store file".into()),
     }
+    problems.extend(crate::observed::structure::rule_problems(bytes));
     if let Some(p) = log_check(bytes, kind == FileKind::TableOfContents) {
         problems.push(p);
     }
