@@ -585,6 +585,10 @@ fn write_page(
             PageContent::Outline(o) => w.outline(o)?,
             PageContent::Image(i) => w.image(i),
             PageContent::File(f) => w.embedded_file(f),
+            // Ink is read (observed, docs/onenote-import.md 13.2) but not written yet: the pen
+            // look is not decoded. A page that keeps its ink is copied as it is (PageSource::Copy);
+            // a regenerated page drops it, and callers report that (docs/onenote-write.md 9).
+            PageContent::Ink(_) => continue,
         });
     }
     let mut pn = Ps::new();
