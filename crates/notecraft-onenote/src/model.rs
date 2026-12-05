@@ -778,6 +778,7 @@ impl<'s> Walk<'s> {
             min_width: ps.f32(prop::LAYOUT_MINIMUM_OUTLINE_WIDTH),
             is_title_text: ps.bool(prop::IS_TITLE_TEXT).unwrap_or(false),
             is_title_date: ps.bool(prop::IS_TITLE_DATE).unwrap_or(false),
+            child_level: ps.u8(prop::OUTLINE_ELEMENT_CHILD_LEVEL).filter(|l| *l != 1),
             children: self.children(ps, depth),
         }
     }

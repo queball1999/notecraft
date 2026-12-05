@@ -8,7 +8,7 @@
 //! Run with
 //! `NOTECRAFT_WRITER_OUT=<folder> [NOTECRAFT_ONENOTE_SAMPLES=<folder>] cargo test -p
 //! notecraft-engine --test onenote_write_out -- --ignored`. The synthetic files need nothing
-//! else; the files made from the maintainer's own samples (B and D) are written when the
+//! else; the files made from the maintainer's own samples (K1, K3, R6) are written when the
 //! samples folder is set, and stay on the maintainer's machine. Also checks that every file
 //! reads back strictly.
 
@@ -20,7 +20,7 @@ use notecraft_onenote::write::carry::source_spaces;
 use notecraft_onenote::write::crc::crc32;
 use notecraft_onenote::write::emit::{write_section, write_section_with, PageSource};
 use notecraft_onenote::write::strict;
-use notecraft_onenote::write::WriteOptions;
+use notecraft_onenote::write::{PageDetail, WriteOptions};
 use notecraft_onenote::{read_section, NoFiles};
 use notecraft_onenote_export::*;
 use notecraft_onenote_import::{import_section, ImportNode, ImportOptions};
@@ -110,22 +110,6 @@ fn md_section(name: &str, md: &str, media: &dyn Media) -> Vec<u8> {
     w.bytes
 }
 
-/// A tree page with one file and one picture, for the attachment bisect.
-fn tree_section(name: &str, build: impl FnOnce(&mut Page)) -> Vec<u8> {
-    let mut rep = ExportReport::default();
-    let mut tree = export_section(
-        &section(name, vec![page(name, 1, "Text above.\n")]),
-        &NoMedia,
-        &mut rep,
-    );
-    if let Some(p) = tree.pages.first_mut() {
-        build(p);
-    }
-    let w = write_section(&tree, &WriteOptions::default()).unwrap();
-    check(name, &w.bytes);
-    w.bytes
-}
-
 fn file(x: Option<f32>, y: Option<f32>) -> EmbeddedFile {
     EmbeddedFile {
         name: Some("note.txt".into()),
@@ -153,26 +137,6 @@ fn picture(x: Option<f32>, y: Option<f32>) -> Image {
         y,
         is_background: false,
         tags: vec![],
-    }
-}
-
-fn inline_element(content: ElementContent) -> OutlineChild {
-    OutlineChild::Element(Box::new(OutlineElement {
-        child_level: Some(1),
-        content: vec![content],
-        ..OutlineElement::default()
-    }))
-}
-
-fn push_inline(p: &mut Page, c: ElementContent) {
-    match p.content.first_mut() {
-        Some(PageContent::Outline(o)) => o.children.push(inline_element(c)),
-        _ => p.content.push(PageContent::Outline(Outline {
-            x: Some(1.0),
-            y: Some(3.0),
-            children: vec![inline_element(c)],
-            ..Outline::default()
-        })),
     }
 }
 
@@ -211,6 +175,75 @@ fn export_input(imp: &notecraft_onenote_import::Imported) -> ExportNotebook {
     nb
 }
 
+fn opts_of(detail: PageDetail) -> WriteOptions {
+    WriteOptions {
+        page_detail: detail,
+        ..WriteOptions::default()
+    }
+}
+
+/// A section of the given pages, written at the given page node detail. The section name and the
+/// page titles are what makes the identifiers of two files differ, so each variant gets its own.
+fn pages_section(name: &str, pages: &[(&str, u8, &str)], detail: PageDetail) -> Vec<u8> {
+    let mut rep = ExportReport::default();
+    let s = export_section(
+        &section(
+            name,
+            pages
+                .iter()
+                .map(|(t, l, md)| page(t, *l, md))
+                .collect::<Vec<_>>(),
+        ),
+        &NoMedia,
+        &mut rep,
+    );
+    let w = write_section(&s, &opts_of(detail)).unwrap();
+    check(name, &w.bytes);
+    w.bytes
+}
+
+/// The nested list with the indentation as a wrapper: the bullets are leaves (observed: no
+/// element with a list item has children) and the nested ones sit under an element of their own.
+fn wrapper_nested(name: &str) -> Vec<u8> {
+    let mut rep = ExportReport::default();
+    let mut tree = export_section(
+        &section(
+            name,
+            vec![page(
+                name,
+                1,
+                "- top\n  - nested one\n  - nested two\n- top again\n",
+            )],
+        ),
+        &NoMedia,
+        &mut rep,
+    );
+    if let Some(PageContent::Outline(o)) =
+        tree.pages.first_mut().and_then(|p| p.content.first_mut())
+    {
+        let old = std::mem::take(&mut o.children);
+        for c in old {
+            if let OutlineChild::Element(mut e) = c {
+                let kids = std::mem::take(&mut e.children);
+                o.children.push(OutlineChild::Element(e));
+                if !kids.is_empty() {
+                    o.children
+                        .push(OutlineChild::Element(Box::new(OutlineElement {
+                            child_level: Some(1),
+                            content: vec![ElementContent::Text(RichText::default())],
+                            children: kids,
+                            ..OutlineElement::default()
+                        })));
+                }
+            }
+        }
+    }
+    let w = write_section(&tree, &WriteOptions::default()).unwrap();
+    check(name, &w.bytes);
+    w.bytes
+}
+
+/// The files of the fourth hand check (docs/onenote-write.md section 14.6).
 #[test]
 #[ignore]
 fn write_files_for_the_maintainer() {
@@ -220,231 +253,106 @@ fn write_files_for_the_maintainer() {
     let dir = PathBuf::from(dir);
     std::fs::create_dir_all(&dir).unwrap();
     let opts = WriteOptions::default();
-    let media = |_: &str, t: &str| (t == "picture.png").then(|| png(64, 64));
     let put = |name: &str, bytes: &[u8]| std::fs::write(dir.join(name), bytes).unwrap();
 
-    // ---- C: synthetic sections ----
+    // ---- F: the fixes ----
     put(
-        "C01-one-page-text.one",
-        &md_section("C01 plain", "This is one line of plain text.\n", &NoMedia),
+        "F1-link.one",
+        &md_section(
+            "F1 link",
+            "A [web link](https://example.org) in a line.\n\nSecond line with [another one](https://example.org/b) in the middle of it.\n",
+            &NoMedia,
+        ),
     );
+    let rich = "# Heading one\n\nPlain, **bold**, *italic*, <u>underline</u> and `code`.\n\n\
+- bullet one\n- bullet two\n  - nested bullet\n\n1. first\n2. second\n\n- [ ] open task\n- [x] done task\n\n\
+> A quoted line.\n\nA [web link](https://example.org).\n";
+    put(
+        "F2-formatting-lists.one",
+        &md_section("F2 formatting", rich, &NoMedia),
+    );
+    put(
+        "F3-nested-bullets.one",
+        &md_section(
+            "F3 nested",
+            "- top\n  - nested one\n  - nested two\n    - deeper\n- top again\n",
+            &NoMedia,
+        ),
+    );
+    put("F4-nested-wrapper.one", &wrapper_nested("F4 wrapper"));
 
-    // C02 is the whole formatting page; C02a to C02h are one feature each.
-    let rich = "# Heading one\n\n## Heading two\n\nPlain, **bold**, *italic*, <u>underline</u>, ~~strike~~ \
-and `code` in one paragraph.\n\n- bullet one\n- bullet two\n  - nested bullet\n\n1. first\n2. second\n\n\
-- [ ] open task\n- [x] done task\n\n> A quoted line.\n\n```\nfn main() {}\n```\n\nA [web link](https://example.org).\n";
-    put(
-        "C02-formatting-lists.one",
-        &md_section("C02 formatting", rich, &NoMedia),
-    );
-    let parts: [(&str, &str, &str); 8] = [
-        (
-            "C02a-char-formatting.one",
-            "C02a chars",
-            "Plain, **bold**, *italic*, <u>underline</u>, ~~strike~~ and `code`.\n",
-        ),
-        (
-            "C02b-headings.one",
-            "C02b headings",
-            "# Heading one\n\n## Heading two\n\nBody text.\n",
-        ),
-        (
-            "C02c-bullets.one",
-            "C02c bullets",
-            "- bullet one\n- bullet two\n- bullet three\n",
-        ),
-        (
-            "C02d-numbered.one",
-            "C02d numbered",
-            "1. first\n2. second\n3. third\n",
-        ),
-        (
-            "C02e-nested-bullets.one",
-            "C02e nested",
-            "- top\n  - nested one\n  - nested two\n- top again\n",
-        ),
-        (
-            "C02f-todo-tasks.one",
-            "C02f tasks",
-            "- [ ] open task\n- [x] done task\n",
-        ),
-        (
-            "C02g-quote-code.one",
-            "C02g quote code",
-            "> A quoted line.\n\n```\nfn main() {}\n```\n",
-        ),
-        (
-            "C02h-link.one",
-            "C02h link",
-            "A [web link](https://example.org) in a line.\n",
-        ),
+    // ---- R: what isolates the red mark ----
+    let levels: [(&str, u8, &str); 4] = [
+        ("Top page", 1, "Top.\n"),
+        ("Subpage", 2, "Sub.\n"),
+        ("Sub-subpage", 3, "Deep.\n"),
+        ("Second top page", 1, "Second.\n"),
     ];
-    for (file_name, title, md) in parts {
-        put(file_name, &md_section(title, md, &NoMedia));
-    }
-
-    let tp = "A table:\n\n| Name | Count |\n|---|---|\n| apples | 3 |\n| pears | 5 |\n\nA picture:\n\n![gradient](picture.png)\n";
+    let named = |prefix: &str| -> Vec<(String, u8, String)> {
+        levels
+            .iter()
+            .map(|(t, l, m)| (format!("{prefix} {t}"), *l, (*m).to_owned()))
+            .collect()
+    };
+    let run = |name: &str, detail: PageDetail| -> Vec<u8> {
+        let owned = named(name);
+        let pages: Vec<(&str, u8, &str)> = owned
+            .iter()
+            .map(|(t, l, m)| (t.as_str(), *l, m.as_str()))
+            .collect();
+        pages_section(name, &pages, detail)
+    };
+    put("R1-subpages-full.one", &run("R1", PageDetail::Full));
+    put("R2-subpages-basic.one", &run("R2", PageDetail::Basic));
+    put("R3-subpages-identity.one", &run("R3", PageDetail::Identity));
     put(
-        "C03-table-picture.one",
-        &md_section("C03 table picture", tp, &media),
-    );
-
-    let mut rep = ExportReport::default();
-    let s = export_section(
-        &section(
-            "C04 levels",
-            vec![
-                page("Top page", 1, "Top.\n"),
-                page("Subpage", 2, "Sub.\n"),
-                page("Sub-subpage", 3, "Deep.\n"),
-                page("Second top page", 1, "Second.\n"),
-            ],
+        "R4-two-pages-full.one",
+        &pages_section(
+            "R4 two",
+            &[("R4 first", 1, "First.\n"), ("R4 second", 1, "Second.\n")],
+            PageDetail::Full,
         ),
-        &NoMedia,
-        &mut rep,
     );
-    let w = write_section(&s, &opts).unwrap();
-    check("levels", &w.bytes);
-    put("C04-subpages.one", &w.bytes);
-
-    // C05: the attachment and the picture, together and one by one.
     put(
-        "C05-attachment-page-picture.one",
-        &tree_section("C05 all", |p| {
+        "R5-two-pages-basic.one",
+        &pages_section(
+            "R5 two",
+            &[("R5 first", 1, "First.\n"), ("R5 second", 1, "Second.\n")],
+            PageDetail::Basic,
+        ),
+    );
+    for (file_name, title, detail) in [
+        ("R7-attachment-picture-full.one", "R7 all", PageDetail::Full),
+        (
+            "R8-attachment-picture-basic.one",
+            "R8 all",
+            PageDetail::Basic,
+        ),
+    ] {
+        let mut rep = ExportReport::default();
+        let mut tree = export_section(
+            &section(title, vec![page(title, 1, "Text above.\n")]),
+            &NoMedia,
+            &mut rep,
+        );
+        if let Some(p) = tree.pages.first_mut() {
             p.content
                 .push(PageContent::File(file(Some(2.0), Some(10.0))));
             p.content
                 .push(PageContent::Image(picture(Some(2.0), Some(14.0))));
-        }),
-    );
-    put(
-        "C05a-attachment-in-outline.one",
-        &tree_section("C05a file in outline", |p| {
-            push_inline(p, ElementContent::File(file(None, None)));
-        }),
-    );
-    put(
-        "C05b-attachment-on-page.one",
-        &tree_section("C05b file on page", |p| {
-            p.content
-                .push(PageContent::File(file(Some(2.0), Some(10.0))));
-        }),
-    );
-    put(
-        "C05c-picture-on-page.one",
-        &tree_section("C05c picture on page", |p| {
-            p.content
-                .push(PageContent::Image(picture(Some(2.0), Some(10.0))));
-        }),
-    );
-
-    // C06: a hybrid. Its source is a section of its own (not saved), so the identifiers of the
-    // copied pages differ from every other file of the batch.
-    let mut rep = ExportReport::default();
-    let base = export_section(
-        &section(
-            "C06 hybrid",
-            vec![
-                page("Hybrid top", 1, "Top.\n"),
-                page("Hybrid sub", 2, "Sub.\n"),
-                page("Hybrid sub-sub", 3, "Deep.\n"),
-                page("Hybrid second", 1, "Second.\n"),
-            ],
-        ),
-        &NoMedia,
-        &mut rep,
-    );
-    let src = write_section(&base, &opts).unwrap().bytes;
-    let read = read_section(&src, &NoFiles, &ReadOptions::default())
-        .unwrap()
-        .value;
-    let mut changed = read.clone();
-    if let Some(p) = changed.pages.get_mut(1) {
-        p.title = "Hybrid sub (rewritten)".into();
+        }
+        let w = write_section(&tree, &opts_of(detail)).unwrap();
+        check(title, &w.bytes);
+        put(file_name, &w.bytes);
     }
-    let sources: Vec<PageSource> = source_spaces(&src)
-        .unwrap()
-        .into_iter()
-        .enumerate()
-        .map(|(i, s)| {
-            if i == 1 {
-                PageSource::Regenerate(s)
-            } else {
-                PageSource::Copy(s)
-            }
-        })
-        .collect();
-    let w = write_section_with(&changed, &sources, &opts).unwrap();
-    check("hybrid", &w.bytes);
-    put("C06-hybrid.one", &w.bytes);
 
-    // C07 and C08: two different notebooks (a notebook shares its identity with a notebook of
-    // the same name and content, so the two must not be the same notebook).
-    let nb = |name: &str, a: &str, b: &str, g: &str, gs: &str| ExportNotebook {
-        name: name.into(),
-        color: Some((0x7A, 0x5C, 0xC2)),
-        sections: vec![
-            section(
-                a,
-                vec![page("One", 1, "First.\n"), page("Two", 1, "Second.\n")],
-            ),
-            section(b, vec![page("Three", 1, tp)]),
-        ],
-        groups: vec![ExportGroup {
-            name: g.into(),
-            color: None,
-            sections: vec![section(gs, vec![page("Four", 1, "In a group.\n")])],
-            groups: vec![],
-        }],
-    };
-    let (w, _) = export_package(
-        &nb(
-            "Notebook seven",
-            "First section",
-            "Second section",
-            "A group",
-            "Grouped section",
-        ),
-        &media,
-        &opts,
-        Pack::Mszip,
-    )
-    .unwrap();
-    let r = notecraft_onenote::read_package(&w.bytes, &ReadOptions::default()).unwrap();
-    assert_eq!(r.value.groups.len(), 1);
-    put("C07-notebook-mszip.onepkg", &w.bytes);
-    let (w, _) = export_package(
-        &nb(
-            "Notebook eight",
-            "Alpha section",
-            "Beta section",
-            "B group",
-            "Grouped beta",
-        ),
-        &media,
-        &opts,
-        Pack::None,
-    )
-    .unwrap();
-    put("C08-notebook-stored.onepkg", &w.bytes);
-
-    // ---- T: note tags from markdown, no real file needed ----
+    // ---- K: controls (they were clean in batch 3) ----
     put(
-        "T01-one-tag.one",
-        &md_section("T01 one tag", "#important Remember this line.\n", &NoMedia),
-    );
-    put(
-        "T02-tags.one",
-        &md_section(
-            "T02 tags",
-            "#important Important line.\n\n#question A question line.\n\n#idea An idea line.\n\n\
-#highlight A highlighted line.\n\n#ship-it A custom tag line.\n\n- [ ] open task\n- [x] done task\n\n\
-Some text with #contact inside the line.\n",
-            &NoMedia,
-        ),
+        "K2-control-one-page.one",
+        &md_section("K2 plain", "This is one line of plain text.\n", &NoMedia),
     );
 
-    // ---- B and D: the maintainer's own files, when the samples folder is set ----
+    // ---- the maintainer's own files, when the samples folder is set ----
     let Some(samples) = std::env::var_os("NOTECRAFT_ONENOTE_SAMPLES").map(PathBuf::from) else {
         return;
     };
@@ -452,66 +360,46 @@ Some text with #contact inside the line.\n",
         let tree = read_section(&bytes, &NoFiles, &ReadOptions::default())
             .unwrap()
             .value;
-        // B1: the pages copied, the store layer ours (the same identifiers as the source).
+        // K1: the pages copied, the store layer ours.
         let copy: Vec<PageSource> = source_spaces(&bytes)
             .unwrap()
             .into_iter()
             .map(PageSource::Copy)
             .collect();
         let w = write_section_with(&tree, &copy, &opts).unwrap();
-        check_rules("B1", &w.bytes);
-        put("B1-real-rewritten.one", &w.bytes);
-        // B2a: regenerated with new section and page identifiers.
+        check_rules("K1", &w.bytes);
+        put("K1-control-copied-real.one", &w.bytes);
+        // R6: regenerated with new section and page identifiers, the page nodes complete.
         let mut fresh = tree.clone();
         fresh.guid.clear();
         for p in &mut fresh.pages {
             p.guid = None;
         }
         let w = write_section_with(&fresh, &[], &opts).unwrap();
-        check_rules("B2a", &w.bytes);
-        put("B2a-regenerated-new-ids.one", &w.bytes);
-        // B2b: regenerated with the identifiers of the source (as batch 2 did).
-        let w = write_section_with(&tree, &[], &opts).unwrap();
-        check_rules("B2b", &w.bytes);
-        put("B2b-regenerated-same-ids.one", &w.bytes);
+        check_rules("R6", &w.bytes);
+        put("R6-real-regenerated-full.one", &w.bytes);
     }
-    for (name, out) in [
-        ("S16-tags.one", "D1-S16-tags-roundtrip.onepkg"),
-        ("S17-styles.one", "D1-S17-styles-roundtrip.onepkg"),
-    ] {
-        let Ok(bytes) = std::fs::read(samples.join(name)) else {
-            continue;
-        };
+    if let Ok(bytes) = std::fs::read(samples.join("S17-styles.one")) {
         let tree = read_section(&bytes, &NoFiles, &ReadOptions::default())
             .unwrap()
             .value;
+        let name = "S17-styles";
         let imp = import_section(
             &tree,
             &[],
             ImportOptions {
-                notebook_name: name.trim_end_matches(".one").to_owned(),
-                source_name: name.to_owned(),
+                notebook_name: name.to_owned(),
+                source_name: "S17-styles.one".to_owned(),
                 tags: TagSet::default(),
-                fallback_section_name: Some(name.trim_end_matches(".one").to_owned()),
+                fallback_section_name: Some(name.to_owned()),
                 report_page: false,
             },
         );
         let mut nb = export_input(&imp);
-        // The sections of these notebooks use the tag gallery the import ended with.
         for s in &mut nb.sections {
             s.tags = Some(imp.tags.clone());
         }
         let (w, _) = export_package(&nb, &NoMedia, &opts, Pack::Mszip).unwrap();
-        put(out, &w.bytes);
-        if name == "S16-tags.one" {
-            // The same section as a plain section file, to tell the package from the content.
-            let mut rep = ExportReport::default();
-            if let Some(s) = nb.sections.first() {
-                let t = export_section(s, &NoMedia, &mut rep);
-                let w = write_section(&t, &opts).unwrap();
-                check("D1 section", &w.bytes);
-                put("D2-S16-tags-section.one", &w.bytes);
-            }
-        }
+        put("K3-control-styles.onepkg", &w.bytes);
     }
 }
