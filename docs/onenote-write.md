@@ -1,6 +1,6 @@
 # OneNote write: design for saving and exporting in OneNote's own format (PR 3.18 to 3.20)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-05. Change: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-05. Change: section 11 (new): the OneNote acceptance fix (fix/onenote-writer-accept), section 8 records the first rejection; earlier: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
 
 This doc is the design review step of PR 3.18 to 3.20 (build_plan/05-phase-3-polish-parity.md). It answers decision 15 ("NoteCraft writes `.one` sections and `.onepkg` packages (File > Export, Save As), and a notebook can be stored in OneNote format. Markdown stays the default; the user can switch a notebook's format at any time. The maintainer confirms each writer output opens in OneNote."). PR 3.19 built the writer and the reverse mapping (section 9); the engine side (PR 3.20) is not built. Read docs/onenote-import.md sections 0, 9, 9b, 10, and 11 first: this doc uses their names (the reader `notecraft-onenote`, the mapping crate `notecraft-onenote-import`, "observed", the import report) without repeating them.
 
@@ -77,7 +77,7 @@ Each row is a rule the spec states for a writer or that follows from a reader ru
 
 These are the places where a spec made file can be valid by the text and still be refused or silently repaired by OneNote. Each is a line of the maintainer's hand check (section 6.5) and a risk in section 7.
 
-1. Whether OneNote accepts a file with a single transaction, no hashed chunk list, no free chunk list, and the legacy header fields at their documented constants.
+1. Whether OneNote accepts a file with a single transaction, no free chunk list, and the legacy header fields at their documented constants.
 2. The exact CRC variants: `crcName` (what name, in what encoding) and the sentinel entry's value (which bytes, which polynomial the text means). The reader ignores both, so only a real open proves them.
 3. Alignment and padding rules where the text says "MUST be a multiple" without a worked example (property set data streams, file data store object padding, fragment padding).
 4. Which `ffv` values OneNote 2016, 2019, 2021, and Microsoft 365 accept, and whether a file that claims our own writer version (versus the numbers a OneNote version writes) draws a "newer version" or "repair" prompt.
@@ -465,6 +465,13 @@ Order: 3.18 can start as soon as the maintainer has made the first samples (S15,
 
 Empty until the first hand check. Each entry: date, OneNote version, file, result, exact prompt text if any.
 
+| Date | OneNote | File | Result |
+|---|---|---|---|
+| 2026-12-05 | Microsoft 365 desktop, Windows | First `.onepkg` the writer made | Rejected: "OneNote cannot open the requested package file. The file may be corrupted or may contain no OneNote sections" |
+| 2026-12-05 | Microsoft 365 desktop, Windows | First `.one` files, by double click and File > Open | Rejected with the same kind of "cannot open / corrupted" error (exact text not recorded) |
+
+OneNote rejected the first files. Section 11 lists the structural differences found against OneNote's own files and fixed; the cause is not yet known, so the bisect files in section 11.4 narrow it down.
+
 ## 9. As built (PR 3.19)
 
 This section says what landed, where it differs from sections 0 to 7 (which stay as the design), and corrects the design where the specification text, read again in step 1, says something else. Facts that came from the maintainer's own files are marked "(observed)" and are described by structure only.
@@ -493,7 +500,7 @@ The input of the writer is the reader's own tree (`tree::Section`, `tree::Toc`).
 - Packaged layout and the differential check of section 6.1: not built (the packaged layout is not written).
 - `cargo xtask onenote-dump` (section 6.2): not built. The scratch tools used to read hex dumps stayed outside the repository.
 - Hyperlinks: the reader reports a run that has the hyperlink flag but no target as `LinkTargetDropped`. The export mapping therefore does not set the flag and reports `LinkTargetNotWritten`. Web links and page links stay text with the address in the report.
-- The hashed chunk list is not written (the header field is zero); contexts, and the OneNote internal properties and objects that NoteCraft has no use for, are not written either. Our files are leaner than OneNote's. Whether OneNote accepts that is exactly what the hand check of section 9.5 decides.
+- The hashed chunk list is written since the acceptance fix (section 11); contexts, and the OneNote internal properties and objects that NoteCraft has no use for, are not written either. Our files are leaner than OneNote's. Whether OneNote accepts that is exactly what the hand check of section 9.5 decides.
 
 ### 9.3 Spec corrections (found when re-reading the specifications for step 1)
 
@@ -538,7 +545,7 @@ If OneNote shows a prompt (repair, corrupt, newer version), copy its exact words
 - Acceptance in OneNote is unverified (section 8 is empty).
 - The strict check and goldens prove the spec rules we know, not OneNote's own checks.
 - Hyperlink targets, ink, shapes, page color, rule lines, merged cells, crop, rotation, and equation structure are not written (observed only, PR 3.18).
-- The hashed chunk list, contexts, and OneNote internal properties are not written.
+- Contexts and OneNote internal properties are not written (the hashed chunk list is, since section 11).
 - LZX is not written (question 4: not needed if OneNote opens MSZIP or stored packages).
 - Everything of PR 3.20: commands, Export and Save As pages, the format switch, the sync layer.
 
@@ -586,6 +593,44 @@ Engine: `tests/onenote_format.rs` (export commands, convert both ways with the b
 8. Convert back to Markdown and check `.notecraft/history/convert/`.
 9. `notecraft-cli convert <folder> --to onenote` (exit 3), then with `--yes`.
 
+## 11. As built (OneNote acceptance fix)
+
+OneNote rejected every file the writer made (section 8). Nothing can be tested without OneNote, so this step removes every known structural difference from the maintainer's own files and the specification, and adds a tool to compare. Rules read from the [MS-ONESTORE] text are stated as such; the rest are marked "(observed)".
+
+### 11.1 The structure diff tool
+
+`cargo xtask onenote-dump --structure <file>` prints a raw structural dump (header fields, transaction log, file node lists with fragment sizes and node bit fields, object chunks with property ids and types, the hashed chunk list, file data objects, and a layout map of regions and gaps). It does not depend on the reader's leniency. `cargo xtask onenote-dump --compare <a> <b>` diffs two dumps and prints the lines only in A, only in B, and a count. Code: `crates/notecraft-onenote/src/observed/structure.rs`. It also returns rule problems, which `write::strict::check` now includes.
+
+### 11.2 Found and fixed
+
+Specification:
+- Read-only objects (JCID flag 0x0010_0000) must be declared with `ObjectDeclarationFileData3...`-style read-only nodes 0x0C4 and 0x0C5 with a 16 byte MD5, and listed in the hashed chunk list (`HashedChunkDescriptor2FND`, 0x0C2). The writer declared them as ordinary objects and wrote no list.
+- `SchemaRevisionInOrderToWrite` (0x348B) must be written, with 0x28, next to `SchemaRevisionInOrderToRead`. It was missing.
+- The header `fcrHashedChunkList` is nil (all ones, zero size) when absent, not zero.
+
+Layout (observed):
+- Header 1024 bytes; root list at 1024 (1024 byte fragment); transaction log at 2048, at least 2408 bytes; manifest lists preallocated at 288 bytes; hashed list 1024 bytes. Lists that outgrow their first fragment end with a chunk terminator and a next-fragment reference to 1024 byte continuation fragments.
+- Nodes without a reference use StpFormat 1 (not 0), except the chunk terminator.
+- The page series node has a creation time stamp; the title node carries the layout properties OneNote writes; the table of contents revision creation time is a real FILETIME; the table of contents has a nil hashed list.
+- Package entries keep post-order (sections, group folders, then the folder's own table of contents last).
+
+### 11.3 Still different from OneNote's files
+
+- One transaction (generation 1) versus many.
+- One revision per space; OneNote writes an empty first revision in the section space and a second revision with a context in the page space.
+- Fewer optional properties on page, outline, and outline element objects (author references, indent distances, more modified times, the version history context nodes).
+- The declaration MD5 of read-only objects: the real value is not the MD5 of the object blob (observed; the hashed list value is). The writer writes the MD5 of the blob in both places.
+- `crcName` is zero in the samples and in our files although the text says a CRC of the file name.
+- Cabinet compression: the real package uses LZX; the writer writes stored or MSZIP. Header, folder, file, and checksum fields match.
+
+### 11.4 Bisect files
+
+Produced by `crates/notecraft-onenote/tests/write_diag.rs` and the export crate's `write_out` test (both opt-in): A1 and A2 are a real notebook's contents repacked by our Cabinet writer (stored, MSZIP); B1 is a real section with the pages copied, so only the store layer is ours; B2 is the same section regenerated; C01 to C08 are the regular files; D1 are two import then export round trips. The first failing row names the layer: A the Cabinet, B1 the store, B2 the page content, C the exporter mapping.
+
+### 11.5 Tests
+
+`crates/notecraft-onenote/tests/writer_structure.rs` (synthetic expectations only, no sample bytes): regions and placement, preallocated lists, StpFormat for no-reference nodes, read-only declarations and the hashed list, the misdeclared object caught by the rule check, the write schema revision, continuation fragments for a long root list, a transaction log growing past its minimum, table of contents checks, the compare tool, and the MD5 vector.
+
 ## Revision history
 
 | Date | Phase | Change |
@@ -595,3 +640,4 @@ Engine: `tests/onenote_format.rs` (export commands, convert both ways with the b
 | 2026-12-05 | 3 | PR 3.20 step 1: section 3 rewritten for option (a2) (maintainer decision 1): the storage seam table, saving through the writer, outside edits through the existing conflict bar, structure changes, media cache, hybrid preservation bar, the drawing block, and the conversion with a journal; sections 4.1, 4.5, 5, 7.1, and 7.3 adjusted; PR 3.20 estimate 190-320 hours. |
 | 2026-12-05 | 3 | Section 9 (new): PR 3.19 as built, the differences from the design, the spec corrections found in the step 1 re-read (two CRC variants, the sentinel and override CRC, node and header layouts, observed table of contents ids), preservation as built, and the hand check list of the nine output files. Section 8 stays empty until OneNote opens them. |
 | 2026-12-05 | 3 | Section 10 (new): PR 3.20 as built (feat/onenote-export): commands, the OneNote store, outside edits, the loss question, the drawing block, the conversion, the differences from the design, tests, limits, and the hand check. |
+| 2026-12-05 | 3 | Section 11 (new) and the section 8 record: OneNote rejected the first files; structure diff tool, read-only declarations with MD5 and the hashed chunk list, the write schema revision, observed layout, bisect files (fix/onenote-writer-accept). |

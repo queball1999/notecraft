@@ -7,3 +7,4 @@ pub mod dump;
 pub mod ids;
 pub mod ink;
 pub mod links;
+pub mod structure;
