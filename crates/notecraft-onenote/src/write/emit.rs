@@ -634,13 +634,48 @@ fn meta_props(ps: &mut Ps, page: &Page, guid: Guid) {
     }
 }
 
+/// Where a page of a hybrid write comes from (docs/onenote-write.md section 2.2).
+#[derive(Debug, Clone)]
+pub enum PageSource {
+    /// Written from the tree.
+    Fresh,
+    /// The object space of the source file, copied unchanged (the tree page is only used for
+    /// the section level index).
+    Copy(SpaceOut),
+    /// Written from the tree, with the foreign top-level objects of the old object space
+    /// (ink, shapes, printouts) attached again.
+    Regenerate(SpaceOut),
+}
+
 /// Write a section as a `.one` file.
 pub fn write_section(section: &Section, opts: &WriteOptions) -> WriteResult<Written> {
+    write_section_with(section, &[], opts)
+}
+
+/// Write a section; `sources[i]` says where page `i` comes from (missing entries are fresh).
+pub fn write_section_with(
+    section: &Section,
+    sources: &[PageSource],
+    opts: &WriteOptions,
+) -> WriteResult<Written> {
     let mut ids = IdSource::new(opts.seed);
     let mut notes: Vec<WriteNote> = Vec::new();
     let guid_file = parse_guid(&Some(section.guid.clone()), &mut ids);
     let mut pages: Vec<PageSpace> = Vec::new();
-    for p in &section.pages {
+    for (pi, p) in section.pages.iter().enumerate() {
+        if let Some(PageSource::Copy(old)) = sources.get(pi) {
+            let guid = parse_guid(&p.guid, &mut ids);
+            pages.push(PageSpace {
+                gosid: old.gosid,
+                meta_title: p.title.clone(),
+                level: u32::from(p.level.max(1)),
+                created: p.created,
+                guid,
+                deleted: p.deleted,
+                space: old.clone(),
+            });
+            continue;
+        }
         if p.unreadable.is_some() || p.encrypted {
             notes.push(WriteNote {
                 kind: NoteKind::Dropped,
@@ -649,7 +684,11 @@ pub fn write_section(section: &Section, opts: &WriteOptions) -> WriteResult<Writ
             });
             continue;
         }
-        pages.push(write_page(p, &mut ids, &mut notes)?);
+        let mut ps = write_page(p, &mut ids, &mut notes)?;
+        if let Some(PageSource::Regenerate(old)) = sources.get(pi) {
+            super::carry::reattach_foreign(old, &mut ps.space);
+        }
+        pages.push(ps);
     }
     // The root object space: the section node, its page series, and the section metadata.
     let root_gosid = ExGuid::new(ids.guid(), 1);
