@@ -1,6 +1,6 @@
 # OneNote write: design for saving and exporting in OneNote's own format (PR 3.18 to 3.20)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-06. Change: section 16 (new): batch 5 shows the refused pages come from non-ASCII text without its null terminator; fixed; batch 6; earlier: section 15 (new): the fourth hand check (batch 4): nesting fixed, the page node detail confirmed as the sync mark cause, R6 probably a collision, links still flagged, the link code review, and the batch 5 files (fix/onenote-writer-batch4); earlier: section 14 (new): the third hand check (batch 3): the link layout, nested bullets, and the red mark traced to the page sync (fix/onenote-writer-batch3); earlier: section 13 (new): structure changes, search, and the Recycle Bin in a notebook stored in OneNote format (feat/onenote-format-ops); earlier: section 12 (new): the second OneNote hand check (batch 2) and the fixes for the two rejected files, the warning marks, and the lost note tags (fix/onenote-writer-batch2); earlier: section 10.2 updated: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback are built (feat/notebook-properties); earlier: section 11 (new): the OneNote acceptance fix (fix/onenote-writer-accept), section 8 records the first rejection; earlier: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-06. Change: section 17 (new): ink is written (pen look decoded, one container per stroke, NoteCraft strokes exported), shapes are not, batch 7 (feat/onenote-write-ink); earlier: section 16 (new): batch 5 shows the refused pages come from non-ASCII text without its null terminator; fixed; batch 6; earlier: section 15 (new): the fourth hand check (batch 4): nesting fixed, the page node detail confirmed as the sync mark cause, R6 probably a collision, links still flagged, the link code review, and the batch 5 files (fix/onenote-writer-batch4); earlier: section 14 (new): the third hand check (batch 3): the link layout, nested bullets, and the red mark traced to the page sync (fix/onenote-writer-batch3); earlier: section 13 (new): structure changes, search, and the Recycle Bin in a notebook stored in OneNote format (feat/onenote-format-ops); earlier: section 12 (new): the second OneNote hand check (batch 2) and the fixes for the two rejected files, the warning marks, and the lost note tags (fix/onenote-writer-batch2); earlier: section 10.2 updated: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback are built (feat/notebook-properties); earlier: section 11 (new): the OneNote acceptance fix (fix/onenote-writer-accept), section 8 records the first rejection; earlier: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
 
 This doc is the design review step of PR 3.18 to 3.20 (build_plan/05-phase-3-polish-parity.md). It answers decision 15 ("NoteCraft writes `.one` sections and `.onepkg` packages (File > Export, Save As), and a notebook can be stored in OneNote format. Markdown stays the default; the user can switch a notebook's format at any time. The maintainer confirms each writer output opens in OneNote."). PR 3.19 built the writer and the reverse mapping (section 9); the engine side (PR 3.20) is not built. Read docs/onenote-import.md sections 0, 9, 9b, 10, and 11 first: this doc uses their names (the reader `notecraft-onenote`, the mapping crate `notecraft-onenote-import`, "observed", the import report) without repeating them.
 
@@ -124,7 +124,7 @@ The mapping is the inverse of docs/onenote-import.md section 5, row by row. "Can
 | Equations | A run with `MathFormatting` whose text is the linear form (observed, S14), else plain text | The storage of structure (fractions, matrices) is observed only | "Equation written as text" until S14 |
 | Page links `[[Page]]` | A hyperlink to a page of the same notebook (observed, S10), else the page title as plain text | Until observed: text only | "Page link written as text" |
 | Web links | Hyperlink run (property `Hyperlink`, target observed, S10) | Until observed: link text with the URL in parentheses | "Link target written as text" |
-| Ink strokes | observed only (S1 to S5) | Not written until PR 3.18 finds the structure | "Ink not written" with the stroke count per page |
+| Ink strokes | One ink container per stroke with its stroke list, stroke object, and shared pen attribute object (observed, section 17) | Pen tip codes other than round and flat, textures (written as the plain color) | "Ink textures written as plain pens" with the count |
 | Shapes | observed only (S6, S7) | Not written until observed | "Shapes not written" |
 | File printouts | observed only (S8); until then a file attachment plus pictures | Printout grouping | "Printout written as attachment" |
 | Page templates, trash, version history of NoteCraft | none | NoteCraft's own history and trash do not go into the file; OneNote's version pages in a section the file came from are carried (section 2.2) | Summary line |
@@ -558,7 +558,7 @@ If OneNote shows a prompt (repair, corrupt, newer version), copy its exact words
 
 - Acceptance in OneNote is unverified (section 8 is empty).
 - The strict check and goldens prove the spec rules we know, not OneNote's own checks.
-- Hyperlink targets, ink, shapes, page color, rule lines, merged cells, crop, rotation, and equation structure are not written (observed only, PR 3.18).
+- Hyperlink targets, ink, shapes, page color, rule lines, merged cells, crop, rotation, and equation structure are not written (observed only, PR 3.18). Update: links are written (section 15), and ink is written since section 17; shapes are not.
 - Contexts and OneNote internal properties are not written (the hashed chunk list is, since section 11).
 - LZX is not written (question 4: not needed if OneNote opens MSZIP or stored packages).
 - Everything of PR 3.20: commands, Export and Save As pages, the format switch, the sync layer.
@@ -923,6 +923,100 @@ Six files from the batch 5 generator with the fix, prefixed `B6-`: U1 (must open
 
 All six files open in OneNote with no error and no sync mark: U1 (non-ASCII text), L8, L7, L6 (links alone, mid-paragraph, two links; clickable), L2 and C1. The null terminator was the cause; links and non-ASCII text are confirmed.
 
+## 17. Ink (feat/onenote-write-ink)
+
+This section says what the writer now writes for ink, what the pen look decoding rests on, and what the seventh hand check (batch 7) asks of OneNote. Everything marked (observed) is structure from the maintainer's own pen and ink samples; no text, names, paths, or identifiers of those files are recorded. Nothing here has been opened in OneNote yet: the objects below follow what OneNote itself wrote, and batch 7 is the proof.
+
+### 17.1 The pen look (observed)
+
+The earlier reading (docs/onenote-import.md 13.2) found no pen properties because it read the active revision of every page. The pen sample's red, green, and blue pen strokes (and its highlighter stroke) are only in the older revisions of its first page; the active revision of that page keeps default pen strokes only. Reading every revision of every page (`cargo xtask onenote-dump <file> --all-bytes --revision N`) and comparing the attribute objects (JCID 0x00120048) gave the differential:
+
+| Pen in the sample | 0x340C width | 0x340D height | 0x340F color (COLORREF) | 0x3411 | 0x3412 | 0x3413 | 0x3414 | Streams |
+|---|---|---|---|---|---|---|---|---|
+| Default (every ink sample) | 100 | 100 | absent | absent | absent | absent | absent | 3 (x, y, pressure) |
+| Red, thin | 25 | 25 | 0x002512E7 | absent | absent | absent | absent | 3 |
+| Blue, medium | 50 | 50 | 0x008B4F00 | absent | absent | absent | absent | 3 |
+| Green, thick | 350 | 350 | 0x003A8C00 | absent | absent | absent | absent | 3 |
+| Yellow highlighter | 500 | 70 | 0x0000FCFF | true | 1 | 9 | 0x7F | 2 (x, y) |
+
+- Width and height are floats in hundredths of a millimeter (the unit of the point values); OneNote stores a few low bits of noise (100 as 100.00002). The red, blue, and green rows match the maintainer's description of the pens (red thin, blue medium, green thick), which is what ties the colors to the properties.
+- The color is a COLORREF (red in the low byte): 0x002512E7 is red 231, green 18, blue 37.
+- The four highlighter-only properties are, by their values, the highlighter flag, the pen tip (1 is a rectangle), the raster operation (9, the mask pen operation of [MS-ISF]), and the transparency (0 opaque to 255 clear, here half). The ids 0x3411 to 0x3414 and their names are NoteCraft's reading of those values; one pen of each kind was seen, so a pencil, an eraser, or a textured pen is not covered.
+- The stroke objects of all pens carry the same property set; the pen is only in the attribute object. Strokes with equal attribute values share one object.
+- Only one transparency value (on the highlighter) and no pen with a color and transparency together was seen.
+- Not found: any property for pen texture. The Draw tab of the sample had none to pick.
+
+The reader now fills `InkStroke::pen` (`tree::InkPen`: color, width, height, highlighter, tip, raster operation, transparency; width and height of exactly 100 read as absent, which is the default pen). The import maps color, width (1 mm is 3.78 page units), and the highlighter (alpha is 255 minus the transparency) into the canvas block.
+
+### 17.2 What is written
+
+`write_section` writes `PageContent::Ink` from the reader's tree, and `notecraft-onenote-export` writes NoteCraft's own strokes (`ExportPage::ink`, built by the engine from the canvas block). The object shape follows the pen and ink samples exactly (the property sets are the same sets, listed by id):
+
+| Object | JCID | Properties |
+|---|---|---|
+| Ink container, one per stroke, a child of the page node in drawing order | 0x00060014 | 0x1C14, 0x1C15 (offsets, zero), 0x1D4E (1), 0x1D7A (modified time), 0x3415 (object id of the stroke list) |
+| Stroke list | 0x0002003B | 0x3416 (the stroke id) |
+| Stroke | 0x00020047 | 0x3409 (attribute object), 0x340B (point blob), 0x3419 (number on the page, from 1), 0x341A (GUID), 0x341B (0x0409), 0x341C (0), 0x341D (8 bytes, FILETIME), 0x3610 (0) |
+| Pen attributes, one per distinct pen and stream layout | 0x00120048 | 0x340A (descriptors of the value streams), 0x340C, 0x340D, then 0x340F for a colored pen, and for a highlighter 0x3411, 0x3412, 0x3413, 0x3414 |
+| Ink summary, one per page with ink | 0x00020054 | 0x35D8 (20 zero bytes), 0x3654 (stroke count) |
+| Page node (jcidPageNode), added when the page has ink | | 0x1D5C and 0x3653 (stroke count), 0x1D5D (one zero byte), 0x35D7 (the summary object) |
+
+- Properties of every ink object are written in ascending id order (the lesson of the earlier hand checks). OneNote's own files list some of them in another order (the pen color before the width); the reader does not care, and the order of the files that opened cleanly is not a rule we know.
+- The point blob and the 32 byte descriptors are the observed layout: a count (twice the number of values), then one stream per value kind, the first value absolute and the rest deltas, sign in the lowest bit, all as LEB128; the descriptors carry the ISF packet property GUIDs for x, y, and pressure ([MS-ISF]). A stroke with any pressure gets the pressure stream (a point without pressure is written at the maximum); a stroke with none has two streams, as the highlighter has.
+- A group of several strokes is written as one container per stroke (as OneNote does), so reading the file gives groups of one stroke. The container carries no bounding box floats (the plain ink containers of the default pen in the samples have none; the colored pen containers have eight: 0x349E to 0x34A5, a box and the same box grown by a constant margin). If OneNote shows ink without a box wrongly, adding them is the next step.
+- A stroke with no points, or more than 20,000 strokes on a page, is not written and is a `Dropped` line of the write report ("N ink strokes could not be written").
+- A regenerated page of a hybrid write that still has the old ink objects (`reattach_foreign`) now also carries the page counters and the summary object with them.
+
+NoteCraft strokes: the engine converts the strokes of a page's canvas block (page units, 1/96 inch) to hundredths of a millimeter (2540 per 96), pressure 0 to 1 to 0 to 32767, the stroke width to the pen width and height (100 is the default and is written without them), the color to the pen color (NoteCraft's default black is the default pen), a highlighter to the highlighter pen (no pressure stream; a color alpha becomes the transparency), and a textured pen (pencil, rainbow, and the like) to its plain color, counted in the report as "Ink textures written as plain pens". Positions are written as they are, with no offset: the import mapping uses no offset either.
+
+### 17.3 The ink OneNote converted to shapes: not written
+
+Shapes (lines, rectangles, ovals, triangles, diamonds) are ink containers with a kind (0x1D4F, 11 or 12), a float array of geometry (0x1DAC or 0x1DAA, 16 to 88 bytes whose layout is not known), and a container variant (0x1D4E, 2 to 4). The shape color, line weight, fill, and rotation were not found (the attribute object of a shape stroke has only the default pen size). Without the geometry and the style the writer cannot make a shape OneNote would draw or edit as one, so it does not write shape objects. A shape the reader meets is read as its outline stroke (a closed polyline for a rectangle, about 50 points for an oval), and the writer writes that as plain ink; NoteCraft's own shapes (the `shapes` list of the canvas block) are not exported yet and are not reported either (a gap for the next sample with the geometry). The reverse mapping row of section 1.8 for shapes stands.
+
+### 17.4 Drawing in a notebook stored in OneNote format
+
+The block of 7.2a (item 5) stays: the Draw tab tools stay disabled there and nothing here changes that. Could it be unblocked once batch 7 passes? Mostly yes. What remains:
+
+1. The store layer (`onenote_store.rs`) writes a changed page through `export_page` with no ink and relies on `reattach_foreign` to keep the ink OneNote already has. To let the user draw, it must pass the canvas strokes as `ExportPage::ink` (the engine function exists) and tell the hybrid write not to re-attach the old ink containers, or every old stroke would be written twice. That is one new option on `reattach_foreign` and a flag on `PageSource::Regenerate`.
+2. Erasing: a stroke the user erases must be absent from the new page. With the ink in the tree and no re-attaching, that is automatic; the batch 7 files do not check the erase of a stroke OneNote drew, only that OneNote can erase ours.
+3. The `0x1D5C` counters of a page that was drawn on in OneNote and then edited in NoteCraft are written again from the strokes, which matches the pages the samples show before any erase.
+4. Round trip of a page drawn in OneNote: the strokes read back equal (private samples test), so nothing OneNote drew is lost except the shape objects of 17.3, which would become plain strokes the first time the page is saved. That needs a warning on the first save of such a page, like the other lossy cases of 3.9.
+
+It should be unblocked only after the hand check says I1, I3, I5, I7, and I8 pass, and I4 (a page OneNote drew, read and written again) does too.
+
+### 17.5 Tests
+
+- `crates/notecraft-onenote/tests/writer_ink.rs`: synthetic strokes (default, red, a highlighter without pressure, a one-point stroke) round trip with their pens; ink beside text keeps the content order; a stroke with no points is a note and not written; strokes of one pen share an attribute object; every ink object lists its properties in ascending id order; the page has the counters and the summary, and a page without ink has none of them; determinism; strict check clean (no reader warning of any kind).
+- `observed/ink.rs`: `encode` is the inverse of `decode`.
+- `crates/notecraft-engine/src/onenote_export.rs`: a page with a pen, a highlighter, and a default stroke exports, reads back in the expected units and pens.
+- `crates/notecraft-onenote-import/tests/map.rs`: pen color, width, and the highlighter reach the canvas block.
+- `crates/notecraft-engine/tests/onenote_write_out.rs`: the synthetic files of batch 7 are strict clean and read back with their strokes (in every run); the same generator writes the hand check files.
+- Opt-in: the private samples test now compares the strokes of every ink sample before and after a rewrite (16 samples pass).
+
+### 17.6 Batch 7
+
+`NOTECRAFT_WRITER_OUT=<folder> [NOTECRAFT_ONENOTE_SAMPLES=<samples>] cargo test -p notecraft-engine --test onenote_write_out write_batch7 -- --ignored` writes ten files and a checklist; I4 and I4b need the samples folder. Each file has its own section name and page titles, so the identifiers differ from every earlier batch. Close batches 5 and 6 first.
+
+| File | What it isolates | Pass | Reading |
+|---|---|---|---|
+| I9 | A plain text page | Opens as in batch 6 | The setup is wrong: close the earlier batches |
+| I1 | One straight default-pen stroke, nothing else | The stroke shows, can be selected, erased, moved | Fails: the stroke objects or the page counters are wrong (everything else builds on this) |
+| I2 | Five curved strokes with pressure | The width swells along each stroke | I1 passes and this fails: the pressure stream or many strokes on one page |
+| I3 | Ink beside and below two paragraphs of text | Text and ink both there, in place | Fails alone: ink next to an outline (child order of the page node) |
+| I5 | Red, green, blue strokes of the same width | The three colors | Fails with I1 passing: the pen color property |
+| I6 | Black strokes of 0.25, 0.5, 1, and 3.5 mm | Four widths | Fails with I5 passing: the pen width and height |
+| I7 | Yellow highlighter across a line of text | Translucent, flat, wide, text readable through it | Fails alone: the highlighter properties (flag, tip, raster operation, transparency) |
+| I8 | Two pages with ink and a third without | Each page has its own ink | Fails alone: page counters or summary per page |
+| I4 | A real ink page read and written again (identifiers new) | The strokes as in the original, same pens | Fails with I1 passing: something in real files that synthetic strokes lack (a stroke OneNote edited, converted, or erased) |
+| I4b | A real page with ink over text and in a table, written again | Ink and the other content | Fails with I4 passing: ink among other content of a real page |
+
+### 17.7 Not done
+
+- Shapes (17.3) and the bounding box floats of colored pen containers (17.2).
+- Ink in a notebook stored in OneNote format (17.4).
+- Acceptance in OneNote is unverified until the batch 7 results are recorded here.
+- Pen tip codes other than 1, pen textures (if OneNote has any), and the eraser are not decoded.
+
 ## Revision history
 
 | Date | Phase | Change |
@@ -940,3 +1034,4 @@ All six files open in OneNote with no error and no sync mark: U1 (non-ASCII text
 | 2026-12-05 | 3 | Section 15 (new) and the section 8 record: the fourth hand check (batch 4): nesting fixed, the page node detail confirmed as the sync mark cause, R6 probably a collision, the link code review (property order), and the batch 5 link files (fix/onenote-writer-batch4). |
 | 2026-12-06 | 3 | Section 16 (new): batch 5 results; the refused pages are caused by `RichEditTextUnicode` without its null terminator, not by the link layout; the terminator is written; batch 6. Section 9 text rule updated. |
 | 2026-12-06 | 3 | 16.5 (new): batch 6 results: all six files open; links and non-ASCII text confirmed. |
+| 2026-12-06 | 3 | Section 17 (new, feat/onenote-write-ink): the pen look decoded from the attribute object, ink written (one container per stroke, pen attributes, summary, page counters), NoteCraft strokes exported, shapes not written, the drawing block assessed, batch 7. Rows 1.8 and 9.6 updated. |

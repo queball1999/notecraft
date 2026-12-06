@@ -169,10 +169,31 @@ pub struct InkGroup {
     pub skipped: usize,
 }
 
-/// One ink stroke (observed): points in hundredths of a millimeter.
-#[derive(Debug, Clone, PartialEq, Default)]
+/// One ink stroke (observed): points in hundredths of a millimeter, and the pen that drew it.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct InkStroke {
     pub points: Vec<crate::observed::ink::Sample>,
+    pub pen: InkPen,
+}
+
+/// The look of a pen, from the attribute object of a stroke (observed, docs/onenote-import.md
+/// section 13.2). `None` means the property is absent, which is the default pen: black, 1 mm
+/// wide and high, round, opaque.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct InkPen {
+    pub color: Option<Rgb>,
+    /// Width in hundredths of a millimeter.
+    pub width: Option<u32>,
+    /// Height in hundredths of a millimeter.
+    pub height: Option<u32>,
+    /// True on the highlighter.
+    pub highlighter: bool,
+    /// Pen tip code (1 on the highlighter).
+    pub tip: Option<u8>,
+    /// Raster operation code (9 on the highlighter).
+    pub raster_op: Option<u8>,
+    /// 0 opaque to 255 clear.
+    pub transparency: Option<u8>,
 }
 
 /// An outline ([MS-ONE] 1.3.2.1, 2.2.20).

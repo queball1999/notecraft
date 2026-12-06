@@ -11,8 +11,10 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use notecraft_core::{InkColor, InkTexture, InkTool, Stroke};
 use notecraft_markdown::parse_frontmatter;
-use notecraft_onenote::tree::UnixTime;
+use notecraft_onenote::observed::ink::Sample;
+use notecraft_onenote::tree::{InkPen, InkStroke, Rgb, UnixTime};
 use notecraft_onenote::write::cabw::{write_cab, Pack, PackEntry};
 use notecraft_onenote::write::emit::write_section;
 use notecraft_onenote::write::notebook::notebook_files;
@@ -151,7 +153,7 @@ fn page_of(root: &Path, entry: &notecraft_storage::PageEntry) -> Result<ExportPa
         ),
         None => (None, None, None),
     };
-    let ink = read_canvas(&text).strokes.len();
+    let (ink, ink_textured) = onenote_ink(&read_canvas(&text).strokes);
     // The canvas block holds positions and ink, never text.
     let source = match find_canvas_block(&text) {
         Some(block) => text.get(..block.block.start).unwrap_or(&text).to_owned(),
@@ -163,8 +165,77 @@ fn page_of(root: &Path, entry: &notecraft_storage::PageEntry) -> Result<ExportPa
         created,
         modified,
         source,
-        ink_strokes: ink,
+        ink,
+        ink_textured,
     })
+}
+
+/// Page units (1/96 inch) in hundredths of a millimeter: 2540 per 96.
+const HMM_PER_UNIT: f32 = 2540.0 / 96.0;
+/// The pen size OneNote starts with, in hundredths of a millimeter (a stroke of this width is
+/// written without a width property).
+const DEFAULT_PEN_SIZE: u32 = 100;
+
+/// NoteCraft strokes as OneNote strokes (docs/onenote-write.md section 17): positions in
+/// hundredths of a millimeter, pressure 0 to 32767, the pen color and width, a highlighter with
+/// its observed tip, raster operation, and transparency. Returns the strokes and how many had a
+/// texture, which OneNote has no pen for (they are written in their plain color).
+pub(crate) fn onenote_ink(strokes: &[Stroke]) -> (Vec<InkStroke>, usize) {
+    let mut out = Vec::new();
+    let mut textured = 0usize;
+    for s in strokes {
+        if s.points.is_empty() {
+            continue;
+        }
+        if s.texture != InkTexture::Plain {
+            textured += 1;
+        }
+        let points: Vec<Sample> = s
+            .points
+            .iter()
+            .map(|p| Sample {
+                x: (p.x * HMM_PER_UNIT).round().clamp(-2.0e9, 2.0e9) as i32,
+                y: (p.y * HMM_PER_UNIT).round().clamp(-2.0e9, 2.0e9) as i32,
+                pressure: Some((p.pressure.clamp(0.0, 1.0) * 32_767.0).round() as i32),
+            })
+            .collect();
+        let [r, g, b, a] = s.color.0;
+        let highlighter = s.tool == InkTool::Highlighter;
+        let size = (s.width * HMM_PER_UNIT).round().clamp(1.0, 100_000.0) as u32;
+        let plain_black = [r, g, b]
+            == [
+                InkColor::BLACK.0[0],
+                InkColor::BLACK.0[1],
+                InkColor::BLACK.0[2],
+            ];
+        let pen = InkPen {
+            color: if plain_black && !highlighter {
+                None
+            } else {
+                Some(Rgb(r, g, b))
+            },
+            width: (size != DEFAULT_PEN_SIZE).then_some(size),
+            height: (size != DEFAULT_PEN_SIZE).then_some(size),
+            highlighter,
+            tip: None,
+            raster_op: None,
+            transparency: (a != u8::MAX).then_some(u8::MAX - a),
+        };
+        // A highlighter has no pressure stream (observed).
+        let points = if highlighter {
+            points
+                .into_iter()
+                .map(|p| Sample {
+                    pressure: None,
+                    ..p
+                })
+                .collect()
+        } else {
+            points
+        };
+        out.push(InkStroke { points, pen });
+    }
+    (out, textured)
 }
 
 struct Walk<'a> {
@@ -547,6 +618,75 @@ mod tests {
         assert!(out.path().join("Open Notebook.onetoc2").is_file());
         assert!(out.path().join("Work.one").is_file());
         assert!(out.path().join("Group/Inner.one").is_file() || out.path().join("Group").is_dir());
+    }
+
+    #[test]
+    fn a_page_with_ink_exports_its_strokes_with_their_pens() {
+        use notecraft_core::InkPoint;
+        use notecraft_onenote::tree::PageContent;
+        let dir = tempfile::TempDir::new().expect("dir");
+        fs::create_dir_all(dir.path().join("Work")).expect("section");
+        let stroke = |id: &str, tool, color, width| Stroke {
+            id: id.into(),
+            tool,
+            color,
+            width,
+            texture: InkTexture::Plain,
+            points: vec![InkPoint::new(0.0, 0.0, 0.5), InkPoint::new(96.0, 48.0, 1.0)],
+        };
+        let strokes = vec![
+            stroke(
+                "a",
+                InkTool::Pen,
+                InkColor([231, 18, 37, 255]),
+                96.0 / 25.4 / 4.0,
+            ),
+            stroke(
+                "b",
+                InkTool::Highlighter,
+                InkColor([255, 252, 0, 128]),
+                5.0 * 96.0 / 25.4,
+            ),
+            stroke("c", InkTool::Pen, InkColor::BLACK, 96.0 / 25.4),
+        ];
+        let text = notecraft_storage::write_canvas_ordered(
+            "---\ntitle: Ink\n---\nbody\n",
+            &strokes,
+            &[],
+            &[],
+            &[],
+            &[],
+        )
+        .expect("canvas");
+        fs::write(dir.path().join("Work/Ink.notecraft"), text).expect("page");
+        let got = collect(dir.path(), &ExportScope::Section("Work".into())).expect("collect");
+        let out = got.section_bytes(&WriteOptions::default()).expect("write");
+        assert!(strict::check(&out.bytes).is_empty());
+        let back = read_section(&out.bytes, &NoFiles, &ReadOptions::default())
+            .expect("read")
+            .value;
+        let got: Vec<_> = back.pages[0]
+            .content
+            .iter()
+            .filter_map(|c| match c {
+                PageContent::Ink(g) => g.strokes.first().cloned(),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(got.len(), 3);
+        // One inch is 2540 hundredths of a millimeter; half an inch down is 1270.
+        assert_eq!((got[0].points[1].x, got[0].points[1].y), (2540, 1270));
+        assert_eq!(got[0].points[0].pressure, Some(16_384));
+        assert_eq!(got[0].pen.color, Some(Rgb(231, 18, 37)));
+        assert_eq!(got[0].pen.width, Some(25));
+        assert!(!got[0].pen.highlighter);
+        assert!(got[1].pen.highlighter);
+        assert_eq!(got[1].pen.width, Some(500));
+        assert_eq!(got[1].pen.transparency, Some(127));
+        assert_eq!(got[1].points[0].pressure, None);
+        // The default pen is written without a color or size.
+        assert_eq!(got[2].pen.color, None);
+        assert_eq!(got[2].pen.width, None);
     }
 
     #[test]

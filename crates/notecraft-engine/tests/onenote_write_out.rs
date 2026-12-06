@@ -75,7 +75,8 @@ fn page(title: &str, level: u8, src: &str) -> ExportPage {
         created: Some(1_760_000_000),
         modified: Some(1_760_003_600),
         source: src.into(),
-        ink_strokes: 0,
+        ink: Vec::new(),
+        ink_textured: 0,
     }
 }
 
@@ -157,7 +158,8 @@ fn export_input(imp: &notecraft_onenote_import::Imported) -> ExportNotebook {
                     created: Some(1_760_000_000),
                     modified: Some(1_760_003_600),
                     source: p.text.clone(),
-                    ink_strokes: 0,
+                    ink: Vec::new(),
+                    ink_textured: 0,
                 })
                 .collect(),
             tags: None,
@@ -573,4 +575,334 @@ Second line with [another link](https://example.org/b) in it.\n",
         "U1-control-non-ascii-text.one",
         &write_checked("U1", &t, &WriteOptions::default()),
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Batch 7 (docs/onenote-write.md section 17): ink. The synthetic files need nothing; the files
+// made from the maintainer's own ink samples are written when the samples folder is set.
+// ---------------------------------------------------------------------------------------------
+
+use notecraft_onenote::observed::ink::Sample;
+
+fn pen(color: Option<(u8, u8, u8)>, width: Option<u32>) -> InkPen {
+    InkPen {
+        color: color.map(|(r, g, b)| Rgb(r, g, b)),
+        width,
+        height: width,
+        ..InkPen::default()
+    }
+}
+
+/// A straight stroke from (x0, y0) to (x1, y1), in hundredths of a millimeter, with steady
+/// pressure.
+fn line(x0: i32, y0: i32, x1: i32, y1: i32, pen: InkPen) -> InkStroke {
+    let n = 12;
+    let points = (0..=n)
+        .map(|k| Sample {
+            x: x0 + (x1 - x0) * k / n,
+            y: y0 + (y1 - y0) * k / n,
+            pressure: Some(16_000),
+        })
+        .collect();
+    InkStroke { points, pen }
+}
+
+/// A wave stroke starting at (x0, y0): `periods` sine periods, `len` long and `amp` high, with
+/// a pressure that swells from the ends to the middle.
+fn wave(x0: i32, y0: i32, len: i32, amp: f64, periods: f64, pen: InkPen) -> InkStroke {
+    let n = 60;
+    let points = (0..=n)
+        .map(|k| {
+            let t = f64::from(k) / f64::from(n);
+            let swell = (std::f64::consts::PI * t).sin();
+            Sample {
+                x: x0 + (f64::from(len) * t) as i32,
+                y: y0 + (amp * (2.0 * std::f64::consts::PI * periods * t).sin()) as i32,
+                pressure: Some((4_000.0 + 26_000.0 * swell) as i32),
+            }
+        })
+        .collect();
+    InkStroke { points, pen }
+}
+
+/// A synthetic page: the markdown text and the ink, written through the export mapping.
+fn ink_tree(name: &str, md: &str, ink: Vec<InkStroke>) -> Section {
+    let mut rep = ExportReport::default();
+    let mut p = page(name, 1, md);
+    p.ink = ink;
+    export_section(&section(name, vec![p]), &NoMedia, &mut rep)
+}
+
+/// A real sample, read and written again with identifiers of its own (the page and section
+/// identifiers of the sample are cleared so the file is a new notebook object in OneNote).
+fn regenerated(samples: &std::path::Path, prefix: &str, name: &str) -> Option<Section> {
+    let file = std::fs::read_dir(samples)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .find(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with(prefix) && n.ends_with(".one"))
+        })?;
+    let bytes = std::fs::read(file).ok()?;
+    let mut s = read_section(&bytes, &NoFiles, &ReadOptions::default())
+        .ok()?
+        .value;
+    s.guid.clear();
+    s.display_name = Some(name.into());
+    for p in &mut s.pages {
+        p.guid = None;
+    }
+    Some(s)
+}
+
+fn ink_count(s: &Section) -> usize {
+    s.pages
+        .iter()
+        .flat_map(|p| &p.content)
+        .map(|c| match c {
+            PageContent::Ink(g) => g.strokes.len(),
+            _ => 0,
+        })
+        .sum()
+}
+
+const BATCH7_CHECKLIST: &str = "Batch 7: ink (docs/onenote-write.md section 17).
+Close batches 5 and 6 first. Each file is its own section; open them one at a time.
+
+I1-one-straight-stroke.one            One straight black stroke, default pen.
+I2-curved-strokes-pressure.one        Five curved strokes whose width follows the pressure.
+I3-ink-next-to-text.one               Two paragraphs of text with ink beside and below them.
+I4-real-ink-regenerated.one           A real ink page, read and written again.
+I4b-real-ink-in-text-regenerated.one  A real page with ink in text and a table, written again.
+I5-pen-colors.one                     Three strokes: red, green, blue, the same width.
+I6-pen-widths.one                     Four black strokes of 0.25, 0.5, 1, and 3.5 millimeters.
+I7-highlighter.one                    A yellow highlighter stroke across a line of text.
+I8-two-ink-pages.one                  Two pages with ink and a third page without.
+I9-control-plain.one                  Control: one plain text page.
+
+For each file record: opens with no error; no red mark on the section tab (File > Info > View
+Sync Status says nothing); the strokes are visible, in the right place, color, and width; and
+they can be selected, moved, and erased with the Draw tab (that shows OneNote treats them as
+ink and not as pictures). I4 and I4b are written only when the samples folder was given, so
+they can be missing.
+
+Reading: I9 fails means the setup (close batches 5 and 6). I1 fails means the stroke objects
+or the page counters. I1 passes and I5 or I6 fail means the pen color or width properties. I7
+fails alone means the highlighter properties. I3 or I8 fail alone means ink beside other
+content or on several pages. I4 fails alone means something real files have that the synthetic
+strokes do not.
+";
+
+fn write_batch7(dir: &std::path::Path, samples: Option<&std::path::Path>) -> Vec<String> {
+    std::fs::create_dir_all(dir).unwrap();
+    let mut names = Vec::new();
+    let mut put = |file: &str, tree: &Section| {
+        let bytes = write_checked(file, tree, &WriteOptions::default());
+        std::fs::write(dir.join(file), bytes).unwrap();
+        names.push(file.to_owned());
+    };
+    let black = pen(None, None);
+
+    // I1: the smallest ink page, one straight stroke with the default pen.
+    let t = ink_tree(
+        "I1 one stroke",
+        "",
+        vec![line(3_000, 9_000, 12_000, 12_000, black)],
+    );
+    put("I1-one-straight-stroke.one", &t);
+
+    // I2: several curved strokes with pressure.
+    let strokes = (0..5)
+        .map(|k| {
+            wave(
+                3_000,
+                8_000 + k * 2_500,
+                14_000,
+                900.0 + f64::from(k) * 150.0,
+                1.0 + f64::from(k) * 0.5,
+                black,
+            )
+        })
+        .collect();
+    let t = ink_tree("I2 curved strokes", "", strokes);
+    put("I2-curved-strokes-pressure.one", &t);
+
+    // I3: ink on the same page as text, beside it and below it.
+    let t = ink_tree(
+        "I3 ink and text",
+        "Some text on the page, with ink next to it.\n\nA second paragraph of text.\n",
+        vec![
+            wave(14_000, 4_500, 6_000, 700.0, 1.5, black),
+            line(3_000, 11_000, 12_000, 11_500, black),
+            wave(3_000, 13_000, 9_000, 600.0, 2.0, black),
+        ],
+    );
+    put("I3-ink-next-to-text.one", &t);
+
+    // I4: a real ink page, read and written again.
+    if let Some(dir_in) = samples {
+        if let Some(s) = regenerated(dir_in, "S5a-", "I4 real ink") {
+            if ink_count(&s) > 0 {
+                put("I4-real-ink-regenerated.one", &s);
+            }
+        }
+        if let Some(s) = regenerated(dir_in, "S4-", "I4b real ink in text") {
+            if ink_count(&s) > 0 {
+                put("I4b-real-ink-in-text-regenerated.one", &s);
+            }
+        }
+    }
+
+    // I5: pen colors, the same width (the colors of the observed pen sample).
+    let w = Some(50);
+    let t = ink_tree(
+        "I5 pen colors",
+        "",
+        vec![
+            line(
+                3_000,
+                8_000,
+                12_000,
+                8_500,
+                pen(Some((0xE7, 0x12, 0x25)), w),
+            ),
+            line(
+                3_000,
+                10_000,
+                12_000,
+                10_500,
+                pen(Some((0x00, 0x8C, 0x3A)), w),
+            ),
+            line(
+                3_000,
+                12_000,
+                12_000,
+                12_500,
+                pen(Some((0x00, 0x4F, 0x8B)), w),
+            ),
+        ],
+    );
+    put("I5-pen-colors.one", &t);
+
+    // I6: pen widths, one color (black).
+    let t = ink_tree(
+        "I6 pen widths",
+        "",
+        vec![
+            line(3_000, 8_000, 12_000, 8_300, pen(Some((0, 0, 0)), Some(25))),
+            line(
+                3_000,
+                10_000,
+                12_000,
+                10_300,
+                pen(Some((0, 0, 0)), Some(50)),
+            ),
+            line(
+                3_000,
+                12_000,
+                12_000,
+                12_300,
+                pen(Some((0, 0, 0)), Some(100)),
+            ),
+            line(
+                3_000,
+                14_000,
+                12_000,
+                14_300,
+                pen(Some((0, 0, 0)), Some(350)),
+            ),
+        ],
+    );
+    put("I6-pen-widths.one", &t);
+
+    // I7: a highlighter across a line of text (observed: 5 x 0.7 mm, a flat tip, half clear).
+    let hl = InkPen {
+        color: Some(Rgb(0xFF, 0xFC, 0x00)),
+        width: Some(500),
+        height: Some(70),
+        highlighter: true,
+        tip: Some(1),
+        raster_op: Some(9),
+        transparency: Some(0x7F),
+    };
+    let mut stroke = line(2_500, 4_900, 11_000, 4_900, hl);
+    for p in &mut stroke.points {
+        p.pressure = None;
+    }
+    let t = ink_tree(
+        "I7 highlighter",
+        "Text that the highlighter strikes across.\n",
+        vec![stroke],
+    );
+    put("I7-highlighter.one", &t);
+
+    // I8: two pages with ink and a plain one, so each page has its own counters.
+    let mut rep = ExportReport::default();
+    let mut p1 = page("I8 first", 1, "First page.\n");
+    p1.ink = vec![wave(3_000, 9_000, 10_000, 800.0, 1.0, black)];
+    let mut p2 = page("I8 second", 1, "Second page.\n");
+    p2.ink = vec![
+        line(3_000, 9_000, 10_000, 12_000, black),
+        line(3_000, 12_000, 10_000, 9_000, black),
+    ];
+    let p3 = page("I8 third", 1, "Third page, no ink.\n");
+    let t = export_section(
+        &section("I8 two ink pages", vec![p1, p2, p3]),
+        &NoMedia,
+        &mut rep,
+    );
+    put("I8-two-ink-pages.one", &t);
+
+    // I9: the plain control.
+    let t = md_tree("I9 plain", "This is one line of plain text.\n");
+    put("I9-control-plain.one", &t);
+
+    std::fs::write(dir.join("CHECKLIST.txt"), BATCH7_CHECKLIST).unwrap();
+    names
+}
+
+/// The files of the seventh hand check:
+/// `NOTECRAFT_WRITER_OUT=<folder> [NOTECRAFT_ONENOTE_SAMPLES=<samples>] cargo test -p
+/// notecraft-engine --test onenote_write_out write_batch7 -- --ignored`.
+#[test]
+#[ignore]
+fn write_batch7_for_the_maintainer() {
+    let Ok(dir) = std::env::var("NOTECRAFT_WRITER_OUT") else {
+        return;
+    };
+    let samples = std::env::var("NOTECRAFT_ONENOTE_SAMPLES")
+        .ok()
+        .map(PathBuf::from);
+    let names = write_batch7(&PathBuf::from(dir), samples.as_deref());
+    eprintln!("batch 7: {} files", names.len());
+}
+
+/// The synthetic files of batch 7 are strict clean, read back with their strokes, and need no
+/// samples.
+#[test]
+fn batch7_synthetic_files_are_strict_and_read_back() {
+    let dir = std::env::temp_dir().join(format!("nc-batch7-{}", std::process::id()));
+    let names = write_batch7(&dir, None);
+    assert_eq!(names.len(), 8, "{names:?}");
+    for n in &names {
+        let bytes = std::fs::read(dir.join(n)).unwrap();
+        let s = read_section(&bytes, &NoFiles, &ReadOptions::default())
+            .unwrap()
+            .value;
+        let strokes = ink_count(&s);
+        match n.as_str() {
+            "I1-one-straight-stroke.one" => assert_eq!(strokes, 1),
+            "I2-curved-strokes-pressure.one" => assert_eq!(strokes, 5),
+            "I3-ink-next-to-text.one" => assert_eq!(strokes, 3),
+            "I5-pen-colors.one" => assert_eq!(strokes, 3),
+            "I6-pen-widths.one" => assert_eq!(strokes, 4),
+            "I7-highlighter.one" => assert_eq!(strokes, 1),
+            "I8-two-ink-pages.one" => assert_eq!(strokes, 3),
+            "I9-control-plain.one" => assert_eq!(strokes, 0),
+            other => panic!("unexpected {other}"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -25,9 +25,9 @@ use notecraft_markdown::{
 };
 use notecraft_onenote::model::sniff_image;
 use notecraft_onenote::tree::{
-    CharFormat, ElementContent, Image, ListItem, NoteTag, Notebook, NotebookEntry, Outline,
-    OutlineChild, OutlineElement, Page, PageContent, Rgb, RichText, Section, SectionGroup, Table,
-    TableCell, TextRun, UnixTime,
+    CharFormat, ElementContent, Image, InkGroup, InkStroke, ListItem, NoteTag, Notebook,
+    NotebookEntry, Outline, OutlineChild, OutlineElement, Page, PageContent, Rgb, RichText,
+    Section, SectionGroup, Table, TableCell, TextRun, UnixTime,
 };
 use notecraft_onenote::write::cabw::Pack;
 use notecraft_onenote::write::notebook::write_package;
@@ -74,9 +74,11 @@ pub struct ExportPage {
     pub modified: Option<UnixTime>,
     /// The page text (frontmatter and markdown).
     pub source: String,
-    /// Ink strokes the page has in its canvas block. Ink is not written yet (docs/onenote-write.md
-    /// 1.9), so a page with strokes is reported.
-    pub ink_strokes: usize,
+    /// The ink strokes of the page's canvas block, already in OneNote's units and pens
+    /// (hundredths of a millimeter from the page origin; docs/onenote-write.md section 17).
+    pub ink: Vec<InkStroke>,
+    /// Strokes of `ink` whose texture (pencil, rainbow, and the like) became a plain color.
+    pub ink_textured: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -129,8 +131,8 @@ pub enum ReportKind {
     ColorNotWritten,
     /// The writer dropped something (see the detail).
     Dropped,
-    /// Ink strokes of a regenerated page: the writer does not write ink yet.
-    InkNotWritten,
+    /// Ink strokes whose texture became a plain pen (OneNote has no textured pens).
+    InkApproximated,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -210,7 +212,7 @@ fn kind_text(k: ReportKind) -> &'static str {
         ReportKind::Approximated => "Approximated",
         ReportKind::ColorNotWritten => "Color kept in the table of contents only",
         ReportKind::Dropped => "Not written",
-        ReportKind::InkNotWritten => "Ink not written (pages that were regenerated lose it)",
+        ReportKind::InkApproximated => "Ink textures written as plain pens",
     }
 }
 
@@ -813,11 +815,11 @@ fn map_page(
     report: &mut ExportReport,
 ) -> Page {
     let doc = parse(&p.source);
-    if p.ink_strokes > 0 {
+    if p.ink_textured > 0 {
         report.push(
-            ReportKind::InkNotWritten,
+            ReportKind::InkApproximated,
             &format!("{section} / {}", p.title),
-            format!("{} strokes", p.ink_strokes),
+            format!("{} strokes", p.ink_textured),
         );
     }
     let mut m = Mapper {
@@ -835,6 +837,13 @@ fn map_page(
             y: Some(3.0),
             children,
             ..Outline::default()
+        }));
+    }
+    // Ink goes after the text, as one group; the writer makes one container per stroke.
+    if !p.ink.is_empty() {
+        content.push(PageContent::Ink(InkGroup {
+            strokes: p.ink.clone(),
+            ..InkGroup::default()
         }));
     }
     Page {
@@ -963,7 +972,8 @@ mod tests {
                     created: Some(1_700_000_000),
                     modified: None,
                     source: src.into(),
-                    ink_strokes: 0,
+                    ink: Vec::new(),
+                    ink_textured: 0,
                 }],
                 ..ExportSection::default()
             },
@@ -1015,7 +1025,8 @@ mod tests {
                     created: None,
                     modified: None,
                     source: "![alt](a.png)\n\n![gone](b.png)\n".into(),
-                    ink_strokes: 0,
+                    ink: Vec::new(),
+                    ink_textured: 0,
                 }],
                 ..ExportSection::default()
             },
@@ -1046,7 +1057,8 @@ mod tests {
                     created: None,
                     modified: None,
                     source: "hello\n".into(),
-                    ink_strokes: 0,
+                    ink: Vec::new(),
+                    ink_textured: 0,
                 }],
                 ..ExportSection::default()
             }],
@@ -1073,7 +1085,8 @@ mod tests {
                     modified: None,
                     source: "See [the **site**](https://example.org/a?x=1) and [local](notes/a.md) now.\n"
                         .into(),
-                    ink_strokes: 3,
+                    ink: Vec::new(),
+                    ink_textured: 3,
                 }],
                 ..ExportSection::default()
             },
@@ -1094,7 +1107,7 @@ mod tests {
         );
         assert!(text.contains("See the site and local now."), "{text}");
         let kinds: Vec<ReportKind> = rep.counts().iter().map(|(k, _)| *k).collect();
-        assert!(kinds.contains(&ReportKind::InkNotWritten));
+        assert!(kinds.contains(&ReportKind::InkApproximated));
         assert!(kinds.contains(&ReportKind::LinkTargetNotWritten));
     }
 

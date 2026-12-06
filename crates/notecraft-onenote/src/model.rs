@@ -13,8 +13,8 @@ use crate::pid::{jcid, prop, shape_is_checkable};
 use crate::propset::{decode_units, PropSet, PropValue};
 use crate::store::{DeclBody, Store, View, ViewObj, ROLE_ACTIVE};
 use crate::tree::{
-    CellMerge, CharFormat, ElementContent, EmbeddedFile, Image, ImageFormat, InkGroup, InkStroke,
-    ListItem, MathMark, MediaKind, NoteTag, Outline, OutlineChild, OutlineElement, Page,
+    CellMerge, CharFormat, ElementContent, EmbeddedFile, Image, ImageFormat, InkGroup, InkPen,
+    InkStroke, ListItem, MathMark, MediaKind, NoteTag, Outline, OutlineChild, OutlineElement, Page,
     PageContent, PageRules, PrintoutPage, Rgb, RichText, RuleSet, Section, Table, TableCell,
     TableMerges, TextRun, UnixTime,
 };
@@ -827,13 +827,17 @@ impl<'s> Walk<'s> {
                 g.skipped += 1;
                 continue;
             };
-            let layout = ps_layout(self, &sps, depth + 1);
+            let attrs = ink_attrs(self, &sps, depth + 1);
+            let (layout, pen) = match attrs {
+                Some((l, p)) => (Some(l), p),
+                None => (None, InkPen::default()),
+            };
             let samples = match (sps.bytes(observed::ids::prop::INK_POINTS), layout) {
                 (Some(b), Some(l)) => observed::ink::decode(b, &l),
                 _ => None,
             };
             match samples {
-                Some(points) => g.strokes.push(InkStroke { points }),
+                Some(points) => g.strokes.push(InkStroke { points, pen }),
                 None => g.skipped += 1,
             }
         }
@@ -977,11 +981,33 @@ impl<'s> Walk<'s> {
     }
 }
 
-fn ps_layout(w: &mut Walk<'_>, stroke: &PropSet, depth: usize) -> Option<Vec<u8>> {
-    let a = stroke.oid(observed::ids::prop::INK_ATTRS)?;
+/// The pen width and height of the default pen, in hundredths of a millimeter (observed).
+const INK_DEFAULT_SIZE: u32 = 100;
+
+/// The attribute object of a stroke: the value stream layout and the pen look (observed,
+/// section 13.2).
+fn ink_attrs(w: &mut Walk<'_>, stroke: &PropSet, depth: usize) -> Option<(Vec<u8>, InkPen)> {
+    use observed::ids::prop as ip;
+    let a = stroke.oid(ip::INK_ATTRS)?;
     let aps = w.load_as(a, depth, observed::ids::jcid::INK_ATTRIBUTES)?;
-    aps.bytes(observed::ids::prop::INK_LAYOUT)
-        .map(<[u8]>::to_vec)
+    let layout = aps.bytes(ip::INK_LAYOUT).map(<[u8]>::to_vec)?;
+    // The default size (100, which OneNote writes as the float 100.00002) reads as absent.
+    let size = |id: u32| {
+        aps.f32(id)
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .map(|v| v.round().min(100_000.0) as u32)
+            .filter(|v| *v != INK_DEFAULT_SIZE)
+    };
+    let pen = InkPen {
+        color: aps.u32(ip::INK_PEN_COLOR).and_then(colorref),
+        width: size(ip::INK_PEN_WIDTH),
+        height: size(ip::INK_PEN_HEIGHT),
+        highlighter: aps.bool(ip::INK_PEN_HIGHLIGHTER).unwrap_or(false),
+        tip: aps.u8(ip::INK_PEN_TIP),
+        raster_op: aps.u8(ip::INK_PEN_RASTER_OP),
+        transparency: aps.u8(ip::INK_PEN_TRANSPARENCY),
+    };
+    Some((layout, pen))
 }
 
 /// The first title text found: the title outline's text, as a plain string.
