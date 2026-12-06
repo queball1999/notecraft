@@ -113,9 +113,119 @@ pub fn decode(blob: &[u8], layout: &[u8]) -> Option<Vec<Sample>> {
     Some(out)
 }
 
+/// One 32 byte value stream descriptor (observed): the stream's property GUID (the ISF packet
+/// property GUIDs of [MS-ISF]: x, y, normal pressure), a minimum and a maximum as i32, a unit
+/// code as u32, and a resolution as f32 (1000.0 for x and y, 0 for pressure).
+const LAYOUT_X: [u8; 32] = [
+    0x8f, 0x6a, 0x8a, 0x59, 0xc0, 0x52, 0xa0, 0x4b, 0x93, 0xaf, 0xaf, 0x35, 0x74, 0x11, 0xa5, 0x61,
+    0x00, 0x00, 0x00, 0x80, 0xff, 0xff, 0xff, 0x7f, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x7a, 0x44,
+];
+const LAYOUT_Y: [u8; 32] = [
+    0x75, 0x9f, 0x3f, 0xb5, 0xe0, 0x04, 0x98, 0x44, 0xa7, 0xee, 0xc3, 0x0d, 0xbb, 0x5a, 0x90, 0x11,
+    0x00, 0x00, 0x00, 0x80, 0xff, 0xff, 0xff, 0x7f, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x7a, 0x44,
+];
+const LAYOUT_PRESSURE: [u8; 32] = [
+    0x2d, 0x50, 0x07, 0x73, 0xf4, 0xf9, 0x18, 0x4e, 0xb3, 0xf2, 0x2c, 0xe1, 0xb1, 0xa3, 0x61, 0x0c,
+    0x00, 0x00, 0x00, 0x00, 0xff, 0x7f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+];
+
+fn put_varint(mut v: u64, out: &mut Vec<u8>) {
+    loop {
+        let b = (v & 0x7F) as u8;
+        v >>= 7;
+        if v == 0 {
+            out.push(b);
+            return;
+        }
+        out.push(b | 0x80);
+    }
+}
+
+fn put_signed(v: i64, out: &mut Vec<u8>) {
+    put_varint((v.unsigned_abs() << 1) | u64::from(v < 0), out);
+}
+
+fn put_stream(values: impl Iterator<Item = i64>, out: &mut Vec<u8>) {
+    let mut prev = 0i64;
+    for (k, v) in values.enumerate() {
+        put_signed(if k == 0 { v } else { v - prev }, out);
+        prev = v;
+    }
+}
+
+/// Encode points into the point blob and the descriptor blob of the attribute object: the
+/// inverse of [`decode`]. A third (pressure) stream is written when any point has pressure; a
+/// point without it gets the maximum. `None` for no points or more than [`MAX_POINTS`].
+pub fn encode(points: &[Sample]) -> Option<(Vec<u8>, Vec<u8>)> {
+    if points.is_empty() || points.len() > MAX_POINTS {
+        return None;
+    }
+    let pressure = points.iter().any(|p| p.pressure.is_some());
+    let streams = if pressure { 3u64 } else { 2 };
+    let mut blob = Vec::new();
+    put_varint(points.len() as u64 * streams * 2, &mut blob);
+    put_stream(points.iter().map(|p| i64::from(p.x)), &mut blob);
+    put_stream(points.iter().map(|p| i64::from(p.y)), &mut blob);
+    let mut layout = LAYOUT_X.to_vec();
+    layout.extend_from_slice(&LAYOUT_Y);
+    if pressure {
+        put_stream(
+            points
+                .iter()
+                .map(|p| i64::from(p.pressure.unwrap_or(MAX_PRESSURE).clamp(0, MAX_PRESSURE))),
+            &mut blob,
+        );
+        layout.extend_from_slice(&LAYOUT_PRESSURE);
+    }
+    Some((blob, layout))
+}
+
+/// The descriptor blob of a stroke with the given streams, for the attribute object.
+pub fn layout_for(pressure: bool) -> Vec<u8> {
+    let mut layout = LAYOUT_X.to_vec();
+    layout.extend_from_slice(&LAYOUT_Y);
+    if pressure {
+        layout.extend_from_slice(&LAYOUT_PRESSURE);
+    }
+    layout
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn encode_inverts_decode() {
+        let pts = vec![
+            Sample {
+                x: 100,
+                y: -200,
+                pressure: Some(0),
+            },
+            Sample {
+                x: 90,
+                y: 5000,
+                pressure: Some(32767),
+            },
+            Sample {
+                x: -70000,
+                y: 5000,
+                pressure: Some(12),
+            },
+        ];
+        let (blob, layout) = encode(&pts).unwrap_or_default();
+        assert_eq!(layout.len(), 96);
+        assert_eq!(decode(&blob, &layout), Some(pts));
+        let flat = vec![Sample {
+            x: 1,
+            y: 2,
+            pressure: None,
+        }];
+        let (b2, l2) = encode(&flat).unwrap_or_default();
+        assert_eq!(l2, layout_for(false));
+        assert_eq!(decode(&b2, &l2), Some(flat));
+        assert!(encode(&[]).is_none());
+    }
 
     pub(crate) fn enc(mut v: u64, out: &mut Vec<u8>) {
         loop {

@@ -12,12 +12,17 @@ use super::{
 };
 use crate::guid::{ExGuid, Guid};
 use crate::observed::links::{FIELD_MARK, MAX_TARGET};
+/// The observed ids and the ink codec under one name (docs/onenote-import.md section 13).
+mod observed {
+    pub use crate::observed::ids::{jcid, prop};
+    pub use crate::observed::ink;
+}
 use crate::pid::{jcid, prop as pid};
 use crate::propset::{PropSet, PropValue};
 use crate::tree::{
-    CharFormat, ElementContent, EmbeddedFile, Image, ImageFormat, ListItem, MediaKind, NoteTag,
-    Outline, OutlineChild, OutlineElement, Page, PageContent, Rgb, RichText, Section, Table,
-    UnixTime,
+    CharFormat, ElementContent, EmbeddedFile, Image, ImageFormat, InkGroup, InkPen, ListItem,
+    MediaKind, NoteTag, Outline, OutlineChild, OutlineElement, Page, PageContent, Rgb, RichText,
+    Section, Table, UnixTime,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -118,6 +123,11 @@ impl Ps {
         if !v.is_empty() {
             self.put(id, PropValue::Oids(v));
         }
+    }
+    /// The same properties in ascending id order (stable).
+    pub fn sorted(mut self) -> Self {
+        self.0.sort_by_key(|p| p.id);
+        self
     }
     pub fn set(self) -> PropSet {
         PropSet { props: self.0 }
@@ -243,7 +253,22 @@ struct PageWriter<'a, 'n> {
     /// The time written where a time is required and the tree has none (page modified time).
     now: UnixTime,
     link_layout: LinkLayout,
+    /// Strokes written so far on the page (the ordinal of the next one is this plus 1).
+    ink_count: u32,
+    /// One attribute object per distinct pen and stream layout (observed: strokes of one pen
+    /// share it).
+    ink_attrs: HashMap<(InkPen, bool), ExGuid>,
 }
+
+/// The default pen width and height as OneNote wrote them (observed: 100.00002, the float with
+/// the bits 0x42C80003).
+const PEN_DEFAULT_SIZE_BITS: u32 = 0x42C8_0003;
+/// Highlighter defaults (observed): a rectangular tip, mask-pen raster operation, half clear.
+const HIGHLIGHTER_TIP: u8 = 1;
+const HIGHLIGHTER_RASTER_OP: u8 = 9;
+const HIGHLIGHTER_TRANSPARENCY: u8 = 0x7F;
+/// Most strokes the writer writes on one page.
+const MAX_INK_STROKES: u32 = 20_000;
 
 impl PageWriter<'_, '_> {
     fn note(&mut self, kind: NoteKind, detail: impl Into<String>) {
@@ -554,6 +579,103 @@ impl PageWriter<'_, '_> {
         self.sp.add(jcid::IMAGE_NODE, ps)
     }
 
+    /// The attribute object of a pen (observed, docs/onenote-import.md 13.2): the value stream
+    /// layout, the width and height, and, for a pen that is not the default, the color and the
+    /// highlighter properties. Properties go in ascending id order.
+    fn ink_attrs(&mut self, pen: &InkPen, pressure: bool) -> ExGuid {
+        if let Some(o) = self.ink_attrs.get(&(*pen, pressure)) {
+            return *o;
+        }
+        let mut ps = Ps::new();
+        ps.put(
+            observed::prop::INK_LAYOUT,
+            PropValue::Bytes(observed::ink::layout_for(pressure)),
+        );
+        let size = |v: Option<u32>| v.map_or(PEN_DEFAULT_SIZE_BITS, |v| (v as f32).to_bits());
+        ps.u32(observed::prop::INK_PEN_WIDTH, size(pen.width));
+        ps.u32(observed::prop::INK_PEN_HEIGHT, size(pen.height));
+        ps.color(observed::prop::INK_PEN_COLOR, pen.color);
+        if pen.highlighter {
+            ps.bool(observed::prop::INK_PEN_HIGHLIGHTER, true);
+        }
+        let hl = |v: Option<u8>, d: u8| {
+            if pen.highlighter {
+                Some(v.unwrap_or(d))
+            } else {
+                v
+            }
+        };
+        if let Some(t) = hl(pen.tip, HIGHLIGHTER_TIP) {
+            ps.u8(observed::prop::INK_PEN_TIP, t);
+        }
+        if let Some(r) = hl(pen.raster_op, HIGHLIGHTER_RASTER_OP) {
+            ps.u8(observed::prop::INK_PEN_RASTER_OP, r);
+        }
+        if let Some(t) = hl(pen.transparency, HIGHLIGHTER_TRANSPARENCY) {
+            ps.u8(observed::prop::INK_PEN_TRANSPARENCY, t);
+        }
+        let oid = self.sp.add(observed::jcid::INK_ATTRIBUTES, ps.sorted());
+        self.ink_attrs.insert((*pen, pressure), oid);
+        oid
+    }
+
+    /// Ink (observed, docs/onenote-import.md 13.2): one container per stroke, each with a
+    /// stroke list of one stroke and the stroke's attribute object, as OneNote writes them.
+    /// Returns the container ids in drawing order.
+    fn ink(&mut self, g: &InkGroup) -> Vec<ExGuid> {
+        let mut out = Vec::new();
+        let mut lost = 0usize;
+        for s in &g.strokes {
+            let Some((blob, _)) = observed::ink::encode(&s.points) else {
+                lost += 1;
+                continue;
+            };
+            if self.ink_count >= MAX_INK_STROKES {
+                lost += 1;
+                continue;
+            }
+            self.ink_count += 1;
+            let ordinal = self.ink_count;
+            let pressure = s.points.iter().any(|p| p.pressure.is_some());
+            let attrs = self.ink_attrs(&s.pen, pressure);
+            let mut sp = Ps::new();
+            sp.oid(observed::prop::INK_ATTRS, attrs);
+            sp.put(observed::prop::INK_POINTS, PropValue::Bytes(blob));
+            sp.u32(observed::prop::INK_ORDINAL, ordinal);
+            let id = self.sp.ids.guid();
+            sp.put(
+                observed::prop::INK_STROKE_ID,
+                PropValue::Bytes(id.0.to_vec()),
+            );
+            sp.u16(observed::prop::INK_LANGUAGE, LANG_EN_US as u16);
+            sp.u8(observed::prop::INK_FLAGS_A, 0);
+            let when = filetime(self.now).saturating_add(u64::from(ordinal));
+            sp.put(
+                observed::prop::INK_TIME,
+                PropValue::Bytes(when.to_le_bytes().to_vec()),
+            );
+            sp.u8(observed::prop::INK_FLAGS_B, 0);
+            let stroke = self.sp.add(observed::jcid::INK_STROKE, sp.sorted());
+            let mut lp = Ps::new();
+            lp.oids(observed::prop::INK_STROKES, vec![stroke]);
+            let list = self.sp.add(observed::jcid::INK_GROUP, lp);
+            let mut cp = Ps::new();
+            cp.f32(pid::OFFSET_FROM_PARENT_HORIZ, g.x.unwrap_or(0.0));
+            cp.f32(pid::OFFSET_FROM_PARENT_VERT, g.y.unwrap_or(0.0));
+            cp.u32(observed::prop::INK_CONTAINER_KIND, 1);
+            cp.u32(pid::LAST_MODIFIED_TIME, time32(self.now));
+            cp.oid(observed::prop::INK_GROUP, list);
+            out.push(self.sp.add(observed::jcid::INK_CONTAINER, cp.sorted()));
+        }
+        if lost > 0 {
+            self.note(
+                NoteKind::Dropped,
+                format!("{lost} ink strokes could not be written"),
+            );
+        }
+        out
+    }
+
     fn embedded_file(&mut self, f: &EmbeddedFile) -> ExGuid {
         let mut ps = Ps::new();
         ps.u32(pid::LAST_MODIFIED_TIME, time32(self.now));
@@ -745,6 +867,8 @@ fn write_page(
         tag_defs: HashMap::new(),
         now: page.modified.or(page.created).unwrap_or(DEFAULT_TIME),
         link_layout,
+        ink_count: 0,
+        ink_attrs: HashMap::new(),
     };
     // Title block (2.1.16).
     let mut title_outlines = Vec::new();
@@ -769,12 +893,23 @@ fn write_page(
             PageContent::Outline(o) => w.outline(o)?,
             PageContent::Image(i) => w.image(i),
             PageContent::File(f) => w.embedded_file(f),
-            // Ink is read (observed, docs/onenote-import.md 13.2) but not written yet: the pen
-            // look is not decoded. A page that keeps its ink is copied as it is (PageSource::Copy);
-            // a regenerated page drops it, and callers report that (docs/onenote-write.md 9).
-            PageContent::Ink(_) => continue,
+            PageContent::Ink(g) => {
+                content.extend(w.ink(g));
+                continue;
+            }
         });
     }
+    // Observed: a page with ink has an ink summary object, and counters of the strokes, on its
+    // page node.
+    let ink_summary = (w.ink_count > 0).then(|| {
+        let mut ps = Ps::new();
+        ps.put(
+            observed::prop::INK_SUMMARY_ZEROS,
+            PropValue::Bytes(vec![0; 20]),
+        );
+        ps.u32(observed::prop::INK_SUMMARY_COUNT, w.ink_count);
+        w.sp.add(observed::jcid::INK_SUMMARY, ps)
+    });
     let author = w.author(page.author.as_deref().unwrap_or(""));
     let mut pn = Ps::new();
     pn.time(pid::LAST_MODIFIED_TIME, page.modified);
@@ -810,6 +945,12 @@ fn write_page(
     pn.wz(pid::CACHED_TITLE_STRING_FROM_PAGE, &page.title);
     pn.oids(pid::STRUCTURE_ELEMENT_CHILD_NODES, vec![title]);
     pn.oids(pid::ELEMENT_CHILD_NODES, content);
+    if let Some(summary) = ink_summary {
+        pn.u32(observed::prop::PAGE_INK_COUNT_A, w.ink_count);
+        pn.put(observed::prop::PAGE_INK_MARK, PropValue::Bytes(vec![0]));
+        pn.oid(observed::prop::PAGE_INK_SUMMARY, summary);
+        pn.u32(observed::prop::PAGE_INK_COUNT_B, w.ink_count);
+    }
     let page_node = w.sp.add(jcid::PAGE_NODE, pn);
     let mut mp = Ps::new();
     mp.oids(pid::CONTENT_CHILD_NODES, vec![page_node]);

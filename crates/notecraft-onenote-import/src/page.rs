@@ -7,7 +7,7 @@ use notecraft_core::{simplify, InkColor, InkPoint, InkTexture, InkTool, Stroke};
 use notecraft_markdown::{
     blocks_to_markdown, marker_line, page_to_markdown, Block, BlockKind, LineEnding, Run, Value,
 };
-use notecraft_onenote::tree::{ElementContent, OutlineChild, Page, PageContent, PageRules};
+use notecraft_onenote::tree::{ElementContent, InkPen, OutlineChild, Page, PageContent, PageRules};
 use notecraft_onenote::WarnKind;
 use notecraft_storage::{write_canvas_ordered, CanvasContainer, CanvasObject};
 
@@ -108,6 +108,23 @@ fn base_look(page: &Page) -> (Option<String>, Option<u16>) {
 /// Hundredths of a millimeter to page units (1/96 inch).
 const INK_UNIT: f32 = 96.0 / 2540.0;
 const MAX_PRESSURE: i32 = 32_767;
+/// The pen size when the file gives none (observed: 1 mm, in hundredths of a millimeter).
+const DEFAULT_PEN_SIZE: u32 = 100;
+
+/// The tool, color, and width of a stroke from its pen (observed, docs/onenote-import.md 13.2).
+/// The width is the pen width in page units; a highlighter's transparency becomes the alpha of
+/// its color, and a pen's too when the file gives one.
+fn pen_look(pen: &InkPen) -> (InkTool, InkColor, f32) {
+    let (r, g, b) = pen.color.map_or((0x1F, 0x1F, 0x1F), |c| (c.0, c.1, c.2));
+    let alpha = pen.transparency.map_or(u8::MAX, |t| u8::MAX - t);
+    let tool = if pen.highlighter {
+        InkTool::Highlighter
+    } else {
+        InkTool::Pen
+    };
+    let hmm = pen.width.unwrap_or(DEFAULT_PEN_SIZE) as f32;
+    (tool, InkColor([r, g, b, alpha]), hmm * INK_UNIT)
+}
 
 /// The file keys for a rule line preset (observed ids: 1 lines, 2 college, 7 large grid).
 fn rule_keys(r: &PageRules) -> Option<(&'static str, Option<&'static str>)> {
@@ -380,12 +397,13 @@ pub(crate) fn map_page(shared: &mut Shared, input: Planned<'_>) -> ImportPage {
             if points.is_empty() {
                 continue;
             }
+            let (tool, color, width) = pen_look(&s.pen);
             strokes.push(
                 Stroke {
                     id: format!("s{}", strokes.len() + 1),
-                    tool: InkTool::Pen,
-                    color: InkColor::BLACK,
-                    width: 2.0,
+                    tool,
+                    color,
+                    width,
                     texture: InkTexture::Plain,
                     points: simplify(&points, 2_000),
                 }

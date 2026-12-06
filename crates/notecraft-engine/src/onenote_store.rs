@@ -660,7 +660,8 @@ fn export_page_of(page: &SavePage, base: Option<&Page>) -> ExportPage {
         source,
         // The ink a OneNote page has stays in the file (foreign objects are re-attached);
         // drawing new ink is blocked in this format.
-        ink_strokes: 0,
+        ink: Vec::new(),
+        ink_textured: 0,
     }
 }
 

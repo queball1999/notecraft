@@ -26,7 +26,8 @@ fn export(source: &str) -> Section {
             created: Some(1_760_000_000),
             modified: Some(1_760_003_600),
             source: source.into(),
-            ink_strokes: 0,
+            ink: Vec::new(),
+            ink_textured: 0,
         }],
         ..ExportSection::default()
     };

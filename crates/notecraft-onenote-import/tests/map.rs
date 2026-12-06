@@ -911,7 +911,40 @@ fn ink_stroke(points: &[(i32, i32, Option<i32>)]) -> InkStroke {
                 },
             )
             .collect(),
+        pen: InkPen::default(),
     }
+}
+
+// Row "Ink strokes", pens (observed): color, width in hundredths of a millimeter, highlighter.
+#[test]
+fn ink_pens_set_color_width_and_tool() {
+    let mut red = ink_stroke(&[(0, 0, None), (100, 100, None)]);
+    red.pen = InkPen {
+        color: Some(Rgb(0xE7, 0x12, 0x25)),
+        width: Some(254),
+        ..InkPen::default()
+    };
+    let mut hl = ink_stroke(&[(0, 0, None), (500, 0, None)]);
+    hl.pen = InkPen {
+        color: Some(Rgb(0xFF, 0xFC, 0x00)),
+        width: Some(500),
+        highlighter: true,
+        transparency: Some(0x7F),
+        ..InkPen::default()
+    };
+    let plain = ink_stroke(&[(0, 0, None), (100, 100, None)]);
+    let g = InkGroup {
+        strokes: vec![red, hl, plain],
+        ..InkGroup::default()
+    };
+    let imp = import(vec![page("P", 1, vec![PageContent::Ink(g)])]);
+    let t = &first(&imp).text;
+    assert!(t.contains("#E71225"), "{t}");
+    assert!(t.contains("#FFFC0080"), "{t}");
+    assert!(t.contains("highlighter"), "{t}");
+    assert!(t.contains("#1F1F1F"), "{t}");
+    // 254 hundredths of a millimeter is 0.1 inch, 9.6 page units.
+    assert!(t.contains("9.6"), "{t}");
 }
 
 // Row "Ink strokes" (observed): hundredths of a millimeter become page units (1/96 inch).

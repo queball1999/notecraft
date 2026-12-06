@@ -169,9 +169,34 @@ pub fn reattach_foreign(old: &SpaceOut, new: &mut SpaceOut) -> usize {
     if tops.is_empty() {
         return 0;
     }
+    // A page with ink carries counters and a summary object on its page node (observed); they
+    // go with the ink containers.
+    let has_ink = tops.iter().any(|o| {
+        by_oid
+            .get(o)
+            .is_some_and(|x| x.jcid & jcid::MASK == crate::observed::ids::jcid::INK_CONTAINER)
+    });
+    let ink_props: Vec<Prop> = if has_ink {
+        use crate::observed::ids::prop as ip;
+        [
+            ip::PAGE_INK_COUNT_A,
+            ip::PAGE_INK_MARK,
+            ip::PAGE_INK_SUMMARY,
+            ip::PAGE_INK_COUNT_B,
+        ]
+        .iter()
+        .filter_map(|id| ops.props.iter().find(|p| p.id == *id).cloned())
+        .collect()
+    } else {
+        Vec::new()
+    };
     // Transitive closure of references, bounded by the object count of the old space.
     let mut seen: HashSet<ExGuid> = HashSet::new();
     let mut stack = tops.clone();
+    stack.extend(ink_props.iter().filter_map(|p| match &p.value {
+        PropValue::Oid(o) => Some(*o),
+        _ => None,
+    }));
     let mut order: Vec<ExGuid> = Vec::new();
     while let Some(o) = stack.pop() {
         if !seen.insert(o) {
@@ -213,6 +238,11 @@ pub fn reattach_foreign(old: &SpaceOut, new: &mut SpaceOut) -> usize {
                 ty: 0x9,
                 value: PropValue::Oids(tops.clone()),
             }),
+        }
+        for p in ink_props {
+            if !ps.props.iter().any(|q| q.id == p.id) {
+                ps.props.push(p);
+            }
         }
     }
     tops.len()

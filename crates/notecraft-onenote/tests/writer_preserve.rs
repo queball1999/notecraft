@@ -138,13 +138,24 @@ fn private_samples_survive_a_rewrite() {
         assert_eq!(back.value.pages.len(), first.value.pages.len());
         for (a, b) in back.value.pages.iter().zip(&first.value.pages) {
             assert_eq!(a.title, b.title);
-            // Ink is read but not written yet (docs/onenote-write.md), so compare the rest.
+            // Ink is written one container per stroke (docs/onenote-write.md section 17), so
+            // compare the other content by count and the strokes flattened.
             let no_ink = |c: &[PageContent]| {
                 c.iter()
                     .filter(|x| !matches!(x, PageContent::Ink(_)))
                     .count()
             };
             assert_eq!(no_ink(&a.content), no_ink(&b.content));
+            let flat = |c: &[PageContent]| -> Vec<InkStroke> {
+                c.iter()
+                    .filter_map(|x| match x {
+                        PageContent::Ink(g) => Some(g.strokes.clone()),
+                        _ => None,
+                    })
+                    .flatten()
+                    .collect()
+            };
+            assert_eq!(flat(&a.content), flat(&b.content), "{}", a.title);
         }
         // Hybrid: copy every page unchanged.
         if let Ok(spaces) = source_spaces(&bytes) {

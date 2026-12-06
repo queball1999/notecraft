@@ -12,9 +12,17 @@ pub mod jcid {
     pub const INK_STROKE: u32 = 0x0002_0047;
     /// The point layout of a stroke: one 32 byte descriptor per value stream.
     pub const INK_ATTRIBUTES: u32 = 0x0012_0048;
+    /// The ink summary object of a page with ink: the stroke count (`INK_SUMMARY_COUNT`).
+    pub const INK_SUMMARY: u32 = 0x0002_0054;
 
     /// Every JCID of this module, so the reader loads them instead of reporting them unknown.
-    pub const ALL: &[u32] = &[INK_CONTAINER, INK_GROUP, INK_STROKE, INK_ATTRIBUTES];
+    pub const ALL: &[u32] = &[
+        INK_CONTAINER,
+        INK_GROUP,
+        INK_STROKE,
+        INK_ATTRIBUTES,
+        INK_SUMMARY,
+    ];
 }
 
 /// Property ids (the 26 bit id, without the type bits).
@@ -29,6 +37,45 @@ pub mod prop {
     pub const INK_ATTRS: u32 = 0x3409;
     /// Attributes: the descriptor blob (32 bytes per value stream).
     pub const INK_LAYOUT: u32 = 0x340A;
+    /// Attributes: the pen width, in hundredths of a millimeter (a float; observed 25, 50, 100,
+    /// 350, and 500).
+    pub const INK_PEN_WIDTH: u32 = 0x340C;
+    /// Attributes: the pen height, in hundredths of a millimeter (a float).
+    pub const INK_PEN_HEIGHT: u32 = 0x340D;
+    /// Attributes: the pen color as a COLORREF (absent for the default black pen).
+    pub const INK_PEN_COLOR: u32 = 0x340F;
+    /// Attributes: true on the highlighter pen only.
+    pub const INK_PEN_HIGHLIGHTER: u32 = 0x3411;
+    /// Attributes: the pen tip (1 on the highlighter, absent on a round pen).
+    pub const INK_PEN_TIP: u32 = 0x3412;
+    /// Attributes: the raster operation (9 on the highlighter).
+    pub const INK_PEN_RASTER_OP: u32 = 0x3413;
+    /// Attributes: the transparency, 0 opaque to 255 clear (0x7F on the highlighter).
+    pub const INK_PEN_TRANSPARENCY: u32 = 0x3414;
+    /// Stroke: the number of the stroke on the page, counted from 1 in drawing order.
+    pub const INK_ORDINAL: u32 = 0x3419;
+    /// Stroke: a GUID of its own.
+    pub const INK_STROKE_ID: u32 = 0x341A;
+    /// Stroke: the language id (en-US, 0x0409, in every sample).
+    pub const INK_LANGUAGE: u32 = 0x341B;
+    /// Stroke: two bytes that are zero in every sample.
+    pub const INK_FLAGS_A: u32 = 0x341C;
+    pub const INK_FLAGS_B: u32 = 0x3610;
+    /// Stroke: when it was drawn, as a FILETIME (8 bytes).
+    pub const INK_TIME: u32 = 0x341D;
+    /// Container: 1 for plain ink; 2 to 4 on the shape containers of section 13.5.
+    pub const INK_CONTAINER_KIND: u32 = 0x1D4E;
+    /// Page: counters of its ink (equal to the stroke count on a page that was only drawn on).
+    pub const PAGE_INK_COUNT_A: u32 = 0x1D5C;
+    pub const PAGE_INK_COUNT_B: u32 = 0x3653;
+    /// Page: one zero byte on a page with ink.
+    pub const PAGE_INK_MARK: u32 = 0x1D5D;
+    /// Page: the object id of its ink summary object.
+    pub const PAGE_INK_SUMMARY: u32 = 0x35D7;
+    /// Ink summary: 20 zero bytes.
+    pub const INK_SUMMARY_ZEROS: u32 = 0x35D8;
+    /// Ink summary: the stroke count.
+    pub const INK_SUMMARY_COUNT: u32 = 0x3654;
 
     /// Page: the page color as a COLORREF.
     pub const PAGE_COLOR: u32 = 0x1D2A;
@@ -88,6 +135,26 @@ pub mod prop {
         INK_POINTS,
         INK_ATTRS,
         INK_LAYOUT,
+        INK_PEN_WIDTH,
+        INK_PEN_HEIGHT,
+        INK_PEN_COLOR,
+        INK_PEN_HIGHLIGHTER,
+        INK_PEN_TIP,
+        INK_PEN_RASTER_OP,
+        INK_PEN_TRANSPARENCY,
+        INK_ORDINAL,
+        INK_STROKE_ID,
+        INK_LANGUAGE,
+        INK_FLAGS_A,
+        INK_FLAGS_B,
+        INK_TIME,
+        INK_CONTAINER_KIND,
+        PAGE_INK_COUNT_A,
+        PAGE_INK_COUNT_B,
+        PAGE_INK_MARK,
+        PAGE_INK_SUMMARY,
+        INK_SUMMARY_ZEROS,
+        INK_SUMMARY_COUNT,
         PAGE_COLOR,
         PAGE_RULE_PRESET,
         PAGE_RULE_SETS,

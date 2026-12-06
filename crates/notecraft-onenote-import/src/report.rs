@@ -38,7 +38,7 @@ pub enum Kind {
     NoData,
     Groups,
     Reader,
-    /// Ink imported with a default pen (observed: the pen settings are not in the stroke bytes).
+    /// Ink imported: shape, pressure, color, width, and highlighter are kept (observed, docs/onenote-import.md 13.2).
     InkPen,
 }
 
@@ -71,7 +71,7 @@ impl Kind {
             Self::NoData => "Pictures and files with no data in the file (not imported)",
             Self::Groups => "Section groups",
             Self::Reader => "Other notes from reading the file",
-            Self::InkPen => "Ink (imported with a default pen)",
+            Self::InkPen => "Ink (pen tip and height not kept)",
         }
     }
 
@@ -102,7 +102,7 @@ impl Kind {
             Self::PictureFormat => "NoteCraft shows PNG and JPEG pictures; other formats are kept as files.",
             Self::NoData => "The file refers to data it does not hold.",
             Self::Groups => "The specifications do not say how a group is placed among sections, so groups are ordered by name, after the sections, with the default color.",
-            Self::InkPen => "Stroke shapes and pressure are kept; the pen color, width, tip, and highlighter are not stored where the reader can see them, so every stroke is a black pen.",
+            Self::InkPen => "Stroke shapes, pressure, pen color, width, and the highlighter are kept. NoteCraft pens are round, so a flat pen tip and a pen height are not kept.",
             Self::Reader => "Things the reader repaired or skipped; the page text may be incomplete.",
         }
     }
@@ -233,7 +233,7 @@ impl Report {
             ));
         }
         out.push_str("## Never imported\n\n");
-        out.push_str("- Ink pen color, width, tip, and highlighter: the file bytes seen so far do not show where they are kept, so strokes come in with a default pen. Shapes are not read yet. Pages that had any are listed above.\n");
+        out.push_str("- Ink pen tip and height: NoteCraft pens are round. Shapes OneNote drew (lines, rectangles, ovals) come in as plain strokes of their outline; the shape type, fill, and line weight are not read. Pages that had any are listed above.\n");
         out.push_str("- Section and notebook colors: not carried over.\n");
         out.push_str("- Table header rows: the files seen so far do not mark them. Picture crop and rotation are already part of the picture data. Merged cells, column widths, shading, and hidden borders are read but a markdown table cannot show them (tables that had them are listed above).\n");
         out.push_str("- Page authors, page version history, and the recycle bin: NoteCraft keeps its own history.\n");
