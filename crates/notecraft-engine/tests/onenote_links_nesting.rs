@@ -31,6 +31,7 @@ fn export(pages: &[(&str, u8, &str)]) -> Section {
                 source: (*source).into(),
                 ink: Vec::new(),
                 ink_textured: 0,
+                ..ExportPage::default()
             })
             .collect(),
         ..ExportSection::default()

@@ -65,6 +65,18 @@ pub mod prop {
     pub const INK_TIME: u32 = 0x341D;
     /// Container: 1 for plain ink; 2 to 4 on the shape containers of section 13.5.
     pub const INK_CONTAINER_KIND: u32 = 0x1D4E;
+    /// Container: the shape kind byte, 11 for a line or arrow and 12 for the closed shapes
+    /// (observed, section 13.5).
+    pub const SHAPE_KIND: u32 = 0x1D4F;
+    /// Container of a closed shape: the geometry array (a matrix and unit square points).
+    pub const SHAPE_CLOSED: u32 = 0x1DAA;
+    /// Container of a line or arrow: the start and end points as four floats.
+    pub const SHAPE_LINE: u32 = 0x1DAC;
+    /// Container of a line or arrow: 1 when the line has an arrow head, else 0.
+    pub const SHAPE_ARROW: u32 = 0x3630;
+    /// Container of some shapes: two floats whose meaning is not known (seen on one triangle).
+    pub const SHAPE_EXTRA_A: u32 = 0x1C46;
+    pub const SHAPE_EXTRA_B: u32 = 0x1C47;
     /// Page: counters of its ink (equal to the stroke count on a page that was only drawn on).
     pub const PAGE_INK_COUNT_A: u32 = 0x1D5C;
     pub const PAGE_INK_COUNT_B: u32 = 0x3653;
@@ -83,9 +95,26 @@ pub mod prop {
     pub const PAGE_RULE_PRESET: u32 = 0x352D;
     /// Page: the rule line sets (an array of property sets).
     pub const PAGE_RULE_SETS: u32 = 0x352C;
+    /// Page with rule lines: four floats OneNote writes with them (docs/onenote-import.md 13.3).
+    /// The first two follow the preset (0.373, 0.33, and 0.3937 for presets 1, 2, and 7), the
+    /// last two were 0.25 in every sample, with and without rule lines.
+    pub const PAGE_LAYOUT_A: u32 = 0x1C9E;
+    pub const PAGE_LAYOUT_B: u32 = 0x1C9F;
+    pub const PAGE_LAYOUT_C: u32 = 0x1CA0;
+    pub const PAGE_LAYOUT_D: u32 = 0x1CA1;
+    /// Page with rule lines: three numbers and the colors of the two sets, repeated from them.
+    pub const PAGE_RULE_COUNT_A: u32 = 0x1CD3;
+    pub const PAGE_RULE_SPACING_A: u32 = 0x1CD4;
+    pub const PAGE_RULE_LINE_COLOR: u32 = 0x1CD5;
+    pub const PAGE_RULE_COUNT_B: u32 = 0x1CD6;
+    pub const PAGE_RULE_SPACING_B: u32 = 0x1CD7;
+    pub const PAGE_RULE_MARGIN_COLOR: u32 = 0x1CD8;
     /// Rule set: the line color (ARGB) is inside its `RULE_LINES` array.
     pub const RULE_LINES: u32 = 0x352F;
     pub const RULE_COLOR: u32 = 0x3533;
+    /// Line entry: two numbers that follow the preset and are not understood.
+    pub const RULE_LINE_A: u32 = 0x3530;
+    pub const RULE_LINE_B: u32 = 0x3531;
     /// Rule set: the angle in degrees (0 horizontal lines, 90 vertical lines).
     pub const RULE_ANGLE: u32 = 0x352E;
     /// Rule set: the spacing between lines.
@@ -149,6 +178,12 @@ pub mod prop {
         INK_FLAGS_B,
         INK_TIME,
         INK_CONTAINER_KIND,
+        SHAPE_KIND,
+        SHAPE_CLOSED,
+        SHAPE_LINE,
+        SHAPE_ARROW,
+        SHAPE_EXTRA_A,
+        SHAPE_EXTRA_B,
         PAGE_INK_COUNT_A,
         PAGE_INK_COUNT_B,
         PAGE_INK_MARK,
@@ -156,6 +191,18 @@ pub mod prop {
         INK_SUMMARY_ZEROS,
         INK_SUMMARY_COUNT,
         PAGE_COLOR,
+        PAGE_LAYOUT_A,
+        PAGE_LAYOUT_B,
+        PAGE_LAYOUT_C,
+        PAGE_LAYOUT_D,
+        PAGE_RULE_COUNT_A,
+        PAGE_RULE_SPACING_A,
+        PAGE_RULE_LINE_COLOR,
+        PAGE_RULE_COUNT_B,
+        PAGE_RULE_SPACING_B,
+        PAGE_RULE_MARGIN_COLOR,
+        RULE_LINE_A,
+        RULE_LINE_B,
         PAGE_RULE_PRESET,
         PAGE_RULE_SETS,
         RULE_LINES,

@@ -1,6 +1,6 @@
 # OneNote write: design for saving and exporting in OneNote's own format (PR 3.18 to 3.20)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-06. Change: 17.8 (new): batch 7 results, ink writing confirmed in OneNote; earlier: section 17 (new): ink is written (pen look decoded, one container per stroke, NoteCraft strokes exported), shapes are not, batch 7 (feat/onenote-write-ink); earlier: section 16 (new): batch 5 shows the refused pages come from non-ASCII text without its null terminator; fixed; batch 6; earlier: section 15 (new): the fourth hand check (batch 4): nesting fixed, the page node detail confirmed as the sync mark cause, R6 probably a collision, links still flagged, the link code review, and the batch 5 files (fix/onenote-writer-batch4); earlier: section 14 (new): the third hand check (batch 3): the link layout, nested bullets, and the red mark traced to the page sync (fix/onenote-writer-batch3); earlier: section 13 (new): structure changes, search, and the Recycle Bin in a notebook stored in OneNote format (feat/onenote-format-ops); earlier: section 12 (new): the second OneNote hand check (batch 2) and the fixes for the two rejected files, the warning marks, and the lost note tags (fix/onenote-writer-batch2); earlier: section 10.2 updated: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback are built (feat/notebook-properties); earlier: section 11 (new): the OneNote acceptance fix (fix/onenote-writer-accept), section 8 records the first rejection; earlier: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-06. Change: section 18 (new): shapes, page color, rule lines written, NoteCraft shapes exported, the ink alignment checked and fixed, batch 8 (feat/onenote-write-shapes); earlier: 17.8 (new): batch 7 results, ink writing confirmed in OneNote; earlier: section 17 (new): ink is written (pen look decoded, one container per stroke, NoteCraft strokes exported), shapes are not, batch 7 (feat/onenote-write-ink); earlier: section 16 (new): batch 5 shows the refused pages come from non-ASCII text without its null terminator; fixed; batch 6; earlier: section 15 (new): the fourth hand check (batch 4): nesting fixed, the page node detail confirmed as the sync mark cause, R6 probably a collision, links still flagged, the link code review, and the batch 5 files (fix/onenote-writer-batch4); earlier: section 14 (new): the third hand check (batch 3): the link layout, nested bullets, and the red mark traced to the page sync (fix/onenote-writer-batch3); earlier: section 13 (new): structure changes, search, and the Recycle Bin in a notebook stored in OneNote format (feat/onenote-format-ops); earlier: section 12 (new): the second OneNote hand check (batch 2) and the fixes for the two rejected files, the warning marks, and the lost note tags (fix/onenote-writer-batch2); earlier: section 10.2 updated: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback are built (feat/notebook-properties); earlier: section 11 (new): the OneNote acceptance fix (fix/onenote-writer-accept), section 8 records the first rejection; earlier: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
 
 This doc is the design review step of PR 3.18 to 3.20 (build_plan/05-phase-3-polish-parity.md). It answers decision 15 ("NoteCraft writes `.one` sections and `.onepkg` packages (File > Export, Save As), and a notebook can be stored in OneNote format. Markdown stays the default; the user can switch a notebook's format at any time. The maintainer confirms each writer output opens in OneNote."). PR 3.19 built the writer and the reverse mapping (section 9); the engine side (PR 3.20) is not built. Read docs/onenote-import.md sections 0, 9, 9b, 10, and 11 first: this doc uses their names (the reader `notecraft-onenote`, the mapping crate `notecraft-onenote-import`, "observed", the import report) without repeating them.
 
@@ -971,6 +971,8 @@ NoteCraft strokes: the engine converts the strokes of a page's canvas block (pag
 
 ### 17.3 The ink OneNote converted to shapes: not written
 
+
+Update: shapes are now decoded and written, see section 18. The paragraph above is the state before feat/onenote-write-shapes.
 Shapes (lines, rectangles, ovals, triangles, diamonds) are ink containers with a kind (0x1D4F, 11 or 12), a float array of geometry (0x1DAC or 0x1DAA, 16 to 88 bytes whose layout is not known), and a container variant (0x1D4E, 2 to 4). The shape color, line weight, fill, and rotation were not found (the attribute object of a shape stroke has only the default pen size). Without the geometry and the style the writer cannot make a shape OneNote would draw or edit as one, so it does not write shape objects. A shape the reader meets is read as its outline stroke (a closed polyline for a rectangle, about 50 points for an oval), and the writer writes that as plain ink; NoteCraft's own shapes (the `shapes` list of the canvas block) are not exported yet and are not reported either (a gap for the next sample with the geometry). The reverse mapping row of section 1.8 for shapes stands.
 
 ### 17.4 Drawing in a notebook stored in OneNote format
@@ -1012,7 +1014,7 @@ It should be unblocked only after the hand check says I1, I3, I5, I7, and I8 pas
 
 ### 17.7 Not done
 
-- Shapes (17.3) and the bounding box floats of colored pen containers (17.2).
+- Shapes (written since section 18) and the bounding box floats of colored pen containers (17.2).
 - Ink in a notebook stored in OneNote format (17.4).
 - Acceptance in OneNote is unverified until the batch 7 results are recorded here.
 - Pen tip codes other than 1, pen textures (if OneNote has any), and the eraser are not decoded.
@@ -1020,6 +1022,75 @@ It should be unblocked only after the hand check says I1, I3, I5, I7, and I8 pas
 ### 17.8 Batch 7 results
 
 All ten files open in OneNote with no error and no sync mark: I1 to I9 including the two regenerated real ink pages (I4, I4b), pen colors (I5), pen widths (I6), the highlighter (I7), and ink on several pages (I8). Ink writing is confirmed. The I7 highlighter renders yellow and translucent but sits below the line of text: the test placed the stroke at a fixed height, not at the text's position. The scale is right (the 85 mm stroke renders at about 320 px at 100% zoom). Whether NoteCraft's own ink and text positions line up after export is a separate check (gaps.md).
+
+## 18. Shapes, page color, rule lines, and ink alignment (feat/onenote-write-shapes)
+
+Sources: the shapes sample, the ink-to-shape sample, the page color and rule lines sample, and the two ink samples (all the maintainer's own, private; structure only, marked (observed)). The decoding is in docs/onenote-import.md 13.3 and 13.5.
+
+### 18.1 Shapes as written
+
+- The reader returns a shape model (`InkShape`: kind, box in hundredths of a millimeter) on the ink group of a shape container. Kinds: line, arrow, rectangle, oval, triangle, diamond, axes.
+- The writer writes one container per shape with the properties in ascending id order: 0x1C14, 0x1C15 (zero), the variant 0x1D4E, the kind 0x1D4F, 0x1D7A, the geometry array (0x1DAC for lines, 0x1DAA for closed kinds), 0x3415, and the arrow flag 0x3630 for lines. It then writes the stroke list and the strokes with the observed property sets. A shape with no strokes gets its outline from the model (line 2 points, arrow 2 plus a 3 point head, rectangle 5, triangle 4, diamond 5, oval 51, axes 3). Each stroke counts toward the page ink counters and the summary.
+- Pages OneNote drew are re-attached whole (`reattach_foreign`), so shape containers read from a file are written back as read.
+- Pen: color and weight come from the pen of the outline strokes. The samples hold only the default pen, so whether OneNote draws a colored shape from the outline pen is the point of SH4.
+
+### 18.2 NoteCraft shapes exported
+
+- Line, arrow, rectangle, ellipse (as oval), triangle, diamond, and the graph axes are gallery kinds and are written as shapes.
+- Every other kind (pentagon, stars, and so on) and every turned shape is written as an ink outline (plain strokes in the shape's color and width) and reported ("approximated"). The fill is dropped and reported, because no fill property was found.
+- The shape is placed at its page position (page units times half inches per page unit, plus the page origin used for ink).
+
+### 18.3 Page color and rule lines
+
+- Page color (0x1D2A) is written from `notecraft.color` as a COLORREF. That byte order is the one the rest of the format uses, but no sample proves it against a known color; PC1 tests it with pink and light blue.
+- Rule lines: the page layout floats, the preset id (0x352D), the line sets (0x352C) with angle, spacing, and per-line entries with color (ARGB), and the count and spacing properties, with exactly the sets of presets 1, 2, and 7 seen in the sample. The page node writes them before the orientation property, in ascending order. A page without color or rules has none of these properties.
+- A preset not seen in a sample keeps its id and the tree sets with zeroed extras, and is reported as dropped.
+- Export mapping from the page frontmatter: lined with narrow spacing is preset 1; lined with college or default spacing is preset 2; lined with standard or wide spacing is preset 2 (approximate, reported); grid is preset 7 (approximate unless the spacing is large, reported); dotted has no preset (none written, reported). The rule color becomes the line color.
+
+### 18.4 Ink alignment (checked, a mismatch found and fixed)
+
+Test: export a page with a text block and an ink stroke over the first line, then compare the stroke's OneNote coordinates with the text outline's OneNote position, using the same conversions (ink points are hundredths of a millimeter, 2540 per 96 page units; positions are half inches, 48 page units each; the flow origin of the page is (48, 124) page units).
+
+Found: the exporter placed the text outline at a fixed default, and a page with placed containers ignored the container position, so a stroke over the text landed about 0.4 half inches off for flowing text (the outline y was 3.0 half inches where the flow origin gives 2.583) and further off for a placed container.
+
+Fix: `ExportPage::text_origin` is set by the engine (`text_origin`): the canvas position of the first container run when the page has one, else the flow origin (`FLOW_ORIGIN`). The mapper places the text outline there. Tests (`ink_over_flowing_text_lands_on_the_text_outline`, `ink_over_a_placed_container_lands_on_the_text_outline`) check that a stroke drawn over the text lands on the outline origin within rounding. What is not known: whether OneNote insets the text inside its outline. AL1 measures that.
+
+### 18.5 Tests
+
+- `crates/notecraft-onenote/tests/writer_shapes.rs` (7): every kind round trips (box, outline, pen), outline made when the strokes are missing, property order, page counters, page color and presets 1, 2, 7 round trip, no look means none of the properties, an unseen preset keeps its id and is reported.
+- `observed/shape.rs` unit tests: encode and decode round trip, rotated, unknown, and negative scale refused, the converted rectangle, outline point counts.
+- Opt-in private tests (`NOTECRAFT_ONENOTE_SAMPLES`): the shapes sample decodes all seven kinds with the box on the outline; the ink-to-shape sample yields rectangles only.
+- Import: `shapes_become_shape_objects_with_the_pen_of_their_outline`. Engine: the two alignment tests and `shapes_and_the_page_look_are_exported`.
+- Batch 8 synthetic files read back strict (`batch8_synthetic_files_are_strict_and_read_back`).
+
+### 18.6 Batch 8
+
+Ten files, each its own section (`write_batch8_for_the_maintainer`, ignored test; the samples variable gives SH5 and SH6).
+
+| File | Isolates |
+|---|---|
+| SH1 line and arrow | the open shape kind and the arrow flag |
+| SH2 closed shapes | rectangle, oval, triangle, diamond geometry |
+| SH3 graph | the axes shape |
+| SH4 colored shapes | pen color and weight of the outline on a shape |
+| SH5 shapes sample regen | real shapes read and written again |
+| SH6 ink-to-shape regen | converted rectangles read and written again |
+| PC1 page colors | the page color byte order (pink, light blue) |
+| RL1 rule lines | presets 1, 2, 7, and preset 2 on a page color |
+| AL1 highlighter on text | the offset between the text and the highlighter, flowing text and placed block |
+| C1 control | the setup |
+
+Reading the results: SH1 alone fails, the line container; SH2 alone, the closed geometry; SH4 shows no color or weight, the outline pen is not what OneNote uses; SH5 or SH6 fail with SH1 to SH4 passing, something real shapes have and ours lack; PC1 swapped, the bytes are in the wrong order; RL1 without lines, the property set of that preset; AL1 off the same in both pages, the inset of text inside its outline.
+
+### 18.7 Drawing in a notebook stored in OneNote format
+
+Still blocked (decision 7.2a; not changed here). What remains: the hand check of batch 8 (shapes, alignment); the store layer passing canvas strokes and shapes and telling `reattach_foreign` not to keep the old containers (17.4 item 1); the first-save warning for shapes OneNote drew that are not decoded (rotated shapes read as plain strokes); shape color, weight, and fill unobserved in a real OneNote shape.
+
+### 18.8 Not done
+
+- Shape fill, rotation, double headed arrows, and the properties 0x1C46 and 0x1C47 are not written (not observed).
+- Preset ids other than 1, 2, and 7 have no observed sets.
+- Dotted paper has no preset.
 
 ## Revision history
 
@@ -1040,3 +1111,4 @@ All ten files open in OneNote with no error and no sync mark: I1 to I9 including
 | 2026-12-06 | 3 | 16.5 (new): batch 6 results: all six files open; links and non-ASCII text confirmed. |
 | 2026-12-06 | 3 | Section 17 (new, feat/onenote-write-ink): the pen look decoded from the attribute object, ink written (one container per stroke, pen attributes, summary, page counters), NoteCraft strokes exported, shapes not written, the drawing block assessed, batch 7. Rows 1.8 and 9.6 updated. |
 | 2026-12-06 | 3 | 17.8 (new): batch 7 results: all ten ink files open; ink writing confirmed; the I7 offset is the test placement. |
+| 2026-12-06 | 3 | Section 18 (new, feat/onenote-write-shapes): shapes decoded and written, NoteCraft shapes exported, page color and rule lines written, ink alignment checked (mismatch found, fixed), batch 8; 17.3 and 17.7 point to it. |

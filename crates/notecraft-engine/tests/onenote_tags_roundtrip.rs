@@ -28,6 +28,7 @@ fn export(source: &str) -> Section {
             source: source.into(),
             ink: Vec::new(),
             ink_textured: 0,
+            ..ExportPage::default()
         }],
         ..ExportSection::default()
     };

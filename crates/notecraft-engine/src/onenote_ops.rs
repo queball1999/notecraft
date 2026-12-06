@@ -295,6 +295,7 @@ fn blank_page(title: &str, section: &str, guid: &Guid) -> Page {
             source: String::new(),
             ink: Vec::new(),
             ink_textured: 0,
+            ..ExportPage::default()
         },
         section,
         "",

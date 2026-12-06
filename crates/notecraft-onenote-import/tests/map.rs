@@ -972,6 +972,58 @@ fn ink_strokes_go_to_the_canvas() {
     );
 }
 
+// Row "Shapes" (observed, docs/onenote-import.md 13.5): a shape of the gallery becomes a shape
+// object with the pen of its outline, and its outline strokes are not imported as ink too.
+#[test]
+fn shapes_become_shape_objects_with_the_pen_of_their_outline() {
+    use notecraft_onenote::observed::shape::{InkShape, InkShapeKind};
+    let mut outline_stroke = ink_stroke(&[(0, 0, None), (2540, 0, None)]);
+    outline_stroke.pen = InkPen {
+        color: Some(Rgb(0x00, 0x4F, 0x8B)),
+        width: Some(254),
+        ..InkPen::default()
+    };
+    let rect = InkGroup {
+        strokes: vec![outline_stroke],
+        shape: Some(InkShape {
+            kind: InkShapeKind::Rectangle,
+            x: 2540,
+            y: 5080,
+            w: 7620,
+            h: 2540,
+        }),
+        ..InkGroup::default()
+    };
+    let arrow = InkGroup {
+        strokes: vec![ink_stroke(&[(0, 0, None), (100, 100, None)])],
+        shape: Some(InkShape {
+            kind: InkShapeKind::Arrow,
+            x: 0,
+            y: 0,
+            w: 2540,
+            h: -2540,
+        }),
+        ..InkGroup::default()
+    };
+    let imp = import(vec![page(
+        "P",
+        1,
+        vec![PageContent::Ink(rect), PageContent::Ink(arrow)],
+    )]);
+    let p = first(&imp);
+    assert_eq!(p.file, "P.notecraft");
+    let t = &p.text;
+    assert!(t.contains("\"shapes\""), "{t}");
+    assert!(t.contains("\"rectangle\""), "{t}");
+    assert!(t.contains("\"arrow\""), "{t}");
+    assert!(t.contains("#004F8B"), "{t}");
+    // No outline strokes: the page has no ink list.
+    assert!(t.contains("\"ink\": []"), "{t}");
+    // One inch is 96 page units: the rectangle starts at 96, 192 and is 288 wide.
+    assert!(t.contains("96") && t.contains("288"), "{t}");
+    assert!(report(&imp).contains("2 shapes"), "{}", report(&imp));
+}
+
 // Row "Page color and rule lines" (observed ids 1, 2, and 7; others are reported).
 #[test]
 fn page_color_and_rules_go_to_the_style_keys() {

@@ -3,10 +3,13 @@
 
 use std::collections::BTreeMap;
 
-use notecraft_core::{simplify, InkColor, InkPoint, InkTexture, InkTool, Stroke};
+use notecraft_core::{
+    simplify, InkColor, InkPoint, InkTexture, InkTool, Shape, ShapeKind, Stroke, Vec2,
+};
 use notecraft_markdown::{
     blocks_to_markdown, marker_line, page_to_markdown, Block, BlockKind, LineEnding, Run, Value,
 };
+use notecraft_onenote::observed::shape::{InkShape, InkShapeKind};
 use notecraft_onenote::tree::{ElementContent, InkPen, OutlineChild, Page, PageContent, PageRules};
 use notecraft_onenote::WarnKind;
 use notecraft_storage::{write_canvas_ordered, CanvasContainer, CanvasObject};
@@ -124,6 +127,35 @@ fn pen_look(pen: &InkPen) -> (InkTool, InkColor, f32) {
     };
     let hmm = pen.width.unwrap_or(DEFAULT_PEN_SIZE) as f32;
     (tool, InkColor([r, g, b, alpha]), hmm * INK_UNIT)
+}
+
+/// The NoteCraft shape for a shape of the file: the kind, the box in page units, and the pen
+/// color and width of its outline (observed: the pen is the only place a color or a weight
+/// could be; every shape in the samples had the default pen). OneNote shapes have no fill.
+fn shape_of(sh: &InkShape, pen: &InkPen, number: usize) -> Option<Shape> {
+    let kind = match sh.kind {
+        InkShapeKind::Line => ShapeKind::Line,
+        InkShapeKind::Arrow => ShapeKind::Arrow,
+        InkShapeKind::Rectangle => ShapeKind::Rectangle,
+        InkShapeKind::Oval => ShapeKind::Ellipse,
+        InkShapeKind::Triangle => ShapeKind::Triangle,
+        InkShapeKind::Diamond => ShapeKind::Diamond,
+        InkShapeKind::Axes => ShapeKind::Axes,
+    };
+    let (_, color, width) = pen_look(pen);
+    let at = |x: i32, y: i32| Vec2::new(x as f32 * INK_UNIT, y as f32 * INK_UNIT);
+    let (a, b) = (
+        at(sh.x, sh.y),
+        at(sh.x.saturating_add(sh.w), sh.y.saturating_add(sh.h)),
+    );
+    Some(Shape::from_corners(
+        format!("sh{number}"),
+        kind,
+        a,
+        b,
+        InkColor([color.0[0], color.0[1], color.0[2], u8::MAX]),
+        width,
+    ))
 }
 
 /// The file keys for a rule line preset (observed ids: 1 lines, 2 college, 7 large grid).
@@ -373,12 +405,22 @@ pub(crate) fn map_page(shared: &mut Shared, input: Planned<'_>) -> ImportPage {
 
     // Ink (observed): strokes in hundredths of a millimeter become page units (1/96 inch).
     let mut strokes: Vec<Stroke> = Vec::new();
+    let mut shapes: Vec<Shape> = Vec::new();
     let mut ink_skipped = 0usize;
     for c in &page.content {
         let PageContent::Ink(g) = c else {
             continue;
         };
         ink_skipped += g.skipped;
+        // A shape of the Shapes gallery becomes a NoteCraft shape (observed, docs/onenote-import.md
+        // 13.5); its outline strokes are not imported as ink as well.
+        if let Some(shape) = g.shape.as_ref().and_then(|sh| {
+            let pen = g.strokes.first().map(|s| s.pen).unwrap_or_default();
+            shape_of(sh, &pen, shapes.len() + 1)
+        }) {
+            shapes.push(shape);
+            continue;
+        }
         let (ox, oy) = (px(g.x).unwrap_or(0.0), px(g.y).unwrap_or(0.0));
         for s in &g.strokes {
             let points: Vec<InkPoint> = s
@@ -419,6 +461,9 @@ pub(crate) fn map_page(shared: &mut Shared, input: Planned<'_>) -> ImportPage {
     }
     if !strokes.is_empty() {
         ctx.note(Kind::InkPen, format!("{} ink strokes", strokes.len()));
+    }
+    if !shapes.is_empty() {
+        ctx.note(Kind::InkPen, format!("{} shapes", shapes.len()));
     }
 
     // Frontmatter.
@@ -471,7 +516,8 @@ pub(crate) fn map_page(shared: &mut Shared, input: Planned<'_>) -> ImportPage {
         text.push('\n');
     }
     text.push_str(&parts.join("\n"));
-    let canvas = !containers.is_empty() || !objects.is_empty() || !strokes.is_empty();
+    let canvas =
+        !containers.is_empty() || !objects.is_empty() || !strokes.is_empty() || !shapes.is_empty();
     if canvas {
         let z: Vec<String> = if backgrounds.is_empty() {
             Vec::new()
@@ -490,7 +536,7 @@ pub(crate) fn map_page(shared: &mut Shared, input: Planned<'_>) -> ImportPage {
             );
             z
         };
-        if let Ok(out) = write_canvas_ordered(&text, &strokes, &containers, &objects, &[], &z) {
+        if let Ok(out) = write_canvas_ordered(&text, &strokes, &containers, &objects, &shapes, &z) {
             text = out;
         }
     }

@@ -15,6 +15,7 @@ pub mod emit;
 pub mod icon;
 pub mod ids;
 pub mod layout;
+pub(crate) mod look;
 pub mod md5;
 pub mod notebook;
 pub mod strict;
