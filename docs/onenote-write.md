@@ -919,6 +919,10 @@ U1 fails with no link, and L2 opens with a link, so the link layout is not the t
 
 Six files from the batch 5 generator with the fix, prefixed `B6-`: U1 (must open now), L8, L7, L6 (links), L2 and C1 (controls). Pass: all open with no error and no mark, and links are clickable. Kept out of the repo like the earlier batches.
 
+### 16.5 Batch 6 results
+
+All six files open in OneNote with no error and no sync mark: U1 (non-ASCII text), L8, L7, L6 (links alone, mid-paragraph, two links; clickable), L2 and C1. The null terminator was the cause; links and non-ASCII text are confirmed.
+
 ## Revision history
 
 | Date | Phase | Change |
@@ -935,3 +939,4 @@ Six files from the batch 5 generator with the fix, prefixed `B6-`: U1 (must open
 | 2026-12-05 | 3 | Section 13 (new, feat/onenote-format-ops): structure changes, search, and the Recycle Bin in a notebook stored in OneNote format as built; the crash-safety ordering instead of a journal; NoteCraft's own Recycle Bin store and why; page versions not built and why; 10.4 narrowed. |
 | 2026-12-05 | 3 | Section 15 (new) and the section 8 record: the fourth hand check (batch 4): nesting fixed, the page node detail confirmed as the sync mark cause, R6 probably a collision, the link code review (property order), and the batch 5 link files (fix/onenote-writer-batch4). |
 | 2026-12-06 | 3 | Section 16 (new): batch 5 results; the refused pages are caused by `RichEditTextUnicode` without its null terminator, not by the link layout; the terminator is written; batch 6. Section 9 text rule updated. |
+| 2026-12-06 | 3 | 16.5 (new): batch 6 results: all six files open; links and non-ASCII text confirmed. |
