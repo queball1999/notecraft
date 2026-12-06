@@ -11,9 +11,10 @@ use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use notecraft_core::{InkColor, InkTexture, InkTool, Stroke};
-use notecraft_markdown::parse_frontmatter;
+use notecraft_core::{InkColor, InkTexture, InkTool, Shape, ShapeKind, Stroke};
+use notecraft_markdown::{parse, parse_frontmatter, split_containers};
 use notecraft_onenote::observed::ink::Sample;
+use notecraft_onenote::observed::shape::{InkShape, InkShapeKind};
 use notecraft_onenote::tree::{InkPen, InkStroke, Rgb, UnixTime};
 use notecraft_onenote::write::cabw::{write_cab, Pack, PackEntry};
 use notecraft_onenote::write::emit::write_section;
@@ -21,11 +22,11 @@ use notecraft_onenote::write::notebook::notebook_files;
 use notecraft_onenote::write::{strict, NoteKind, WriteError, WriteOptions};
 use notecraft_onenote_export::{
     export_notebook, export_section, ExportGroup, ExportItem, ExportNotebook, ExportPage,
-    ExportReport, ExportSection, Media, ReportKind,
+    ExportReport, ExportSection, ExportShape, Media, ReportKind,
 };
 use notecraft_storage::{
-    find_canvas_block, read_canvas, read_page_file, scan_notebook, GroupEntry, SectionEntry,
-    TreeNode,
+    find_canvas_block, read_canvas, read_page_file, scan_notebook, CanvasContainer, GroupEntry,
+    SectionEntry, TreeNode,
 };
 
 use crate::session::attachment_path_in;
@@ -153,12 +154,17 @@ fn page_of(root: &Path, entry: &notecraft_storage::PageEntry) -> Result<ExportPa
         ),
         None => (None, None, None),
     };
-    let (ink, ink_textured) = onenote_ink(&read_canvas(&text).strokes);
+    let canvas = read_canvas(&text);
+    let (mut ink, ink_textured) = onenote_ink(&canvas.strokes);
+    let (shapes, shape_ink, shape_notes) = onenote_shapes(&canvas.shapes);
+    // A shape OneNote has no kind for is its outline as ink, under the strokes drawn later.
+    ink.splice(0..0, shape_ink);
     // The canvas block holds positions and ink, never text.
     let source = match find_canvas_block(&text) {
         Some(block) => text.get(..block.block.start).unwrap_or(&text).to_owned(),
         None => text,
     };
+    let text_origin = text_origin(&source, &canvas.containers);
     Ok(ExportPage {
         title: title.unwrap_or_else(|| entry.title.clone()),
         level: entry.level.saturating_add(1).min(3),
@@ -167,7 +173,22 @@ fn page_of(root: &Path, entry: &notecraft_storage::PageEntry) -> Result<ExportPa
         source,
         ink,
         ink_textured,
+        shapes,
+        shape_notes,
+        text_origin,
     })
+}
+
+/// Where the text of a page starts, in page units: the place of its first container when the
+/// canvas block gives one, else `None` (the flow origin). The first container is the first
+/// marker of the page; a page whose text comes before any marker flows from the origin.
+pub(crate) fn text_origin(source: &str, containers: &[CanvasContainer]) -> Option<(i32, i32)> {
+    let doc = parse(source);
+    let first = split_containers(source, &doc).into_iter().next()?;
+    first.marker?;
+    let at = containers.iter().find(|c| c.id == first.id)?;
+    let r = |v: f32| v.round().clamp(-1.0e6, 1.0e6) as i32;
+    Some((r(at.x), r(at.y)))
 }
 
 /// Page units (1/96 inch) in hundredths of a millimeter: 2540 per 96.
@@ -175,6 +196,101 @@ const HMM_PER_UNIT: f32 = 2540.0 / 96.0;
 /// The pen size OneNote starts with, in hundredths of a millimeter (a stroke of this width is
 /// written without a width property).
 const DEFAULT_PEN_SIZE: u32 = 100;
+
+/// The OneNote pen for a color and a width in page units. The default black is the default pen
+/// (written with no color), and the default size is written with no size.
+fn pen_of(color: InkColor, width: f32, highlighter: bool) -> InkPen {
+    let [r, g, b, a] = color.0;
+    let size = (width * HMM_PER_UNIT).round().clamp(1.0, 100_000.0) as u32;
+    let plain_black = [r, g, b]
+        == [
+            InkColor::BLACK.0[0],
+            InkColor::BLACK.0[1],
+            InkColor::BLACK.0[2],
+        ];
+    InkPen {
+        color: if plain_black && !highlighter {
+            None
+        } else {
+            Some(Rgb(r, g, b))
+        },
+        width: (size != DEFAULT_PEN_SIZE).then_some(size),
+        height: (size != DEFAULT_PEN_SIZE).then_some(size),
+        highlighter,
+        tip: None,
+        raster_op: None,
+        transparency: (a != u8::MAX).then_some(u8::MAX - a),
+    }
+}
+
+fn hmm(v: f32) -> i32 {
+    (v * HMM_PER_UNIT).round().clamp(-2.0e9, 2.0e9) as i32
+}
+
+/// NoteCraft shapes as OneNote shapes (docs/onenote-write.md section 18). A line, arrow,
+/// rectangle, ellipse, triangle, diamond, or the axes that is not turned is a shape of OneNote's
+/// gallery: its kind, box, and the pen of its outline (the fill is dropped: OneNote shapes have
+/// none). Every other kind, and a turned shape, has no form there (the matrix of a turned
+/// shape was not sampled) and is written as the ink outline it is drawn with. Returns the
+/// shapes, the ink outlines, and one line for each approximation.
+pub(crate) fn onenote_shapes(shapes: &[Shape]) -> (Vec<ExportShape>, Vec<InkStroke>, Vec<String>) {
+    let (mut out, mut ink, mut notes) = (Vec::new(), Vec::new(), Vec::new());
+    for s in shapes {
+        let pen = pen_of(s.stroke, s.width, false);
+        if s.fill.is_some() {
+            notes.push(format!("{}: the fill is not written", s.kind.name()));
+        }
+        let kind = match s.kind {
+            ShapeKind::Line => Some(InkShapeKind::Line),
+            ShapeKind::Arrow => Some(InkShapeKind::Arrow),
+            ShapeKind::Rectangle => Some(InkShapeKind::Rectangle),
+            ShapeKind::Ellipse => Some(InkShapeKind::Oval),
+            ShapeKind::Triangle => Some(InkShapeKind::Triangle),
+            ShapeKind::Diamond => Some(InkShapeKind::Diamond),
+            ShapeKind::Axes => Some(InkShapeKind::Axes),
+            _ => None,
+        };
+        match kind {
+            Some(kind) if s.rot.abs() < 0.01 => out.push(ExportShape {
+                shape: InkShape {
+                    kind,
+                    x: hmm(s.x),
+                    y: hmm(s.y),
+                    w: hmm(s.w),
+                    h: hmm(s.h),
+                },
+                pen,
+            }),
+            _ => {
+                notes.push(if kind.is_some() {
+                    format!("{} turned {} degrees: written as ink", s.kind.name(), s.rot)
+                } else {
+                    format!("{}: written as ink", s.kind.name())
+                });
+                for path in notecraft_canvas::shape::paths(s) {
+                    let mut points: Vec<Sample> = path
+                        .points
+                        .iter()
+                        .map(|p| Sample {
+                            x: hmm(p.x),
+                            y: hmm(p.y),
+                            pressure: None,
+                        })
+                        .collect();
+                    if path.closed {
+                        if let Some(first) = points.first().copied() {
+                            points.push(first);
+                        }
+                    }
+                    if points.len() >= 2 {
+                        ink.push(InkStroke { points, pen });
+                    }
+                }
+            }
+        }
+    }
+    (out, ink, notes)
+}
 
 /// NoteCraft strokes as OneNote strokes (docs/onenote-write.md section 17): positions in
 /// hundredths of a millimeter, pressure 0 to 32767, the pen color and width, a highlighter with
@@ -199,28 +315,8 @@ pub(crate) fn onenote_ink(strokes: &[Stroke]) -> (Vec<InkStroke>, usize) {
                 pressure: Some((p.pressure.clamp(0.0, 1.0) * 32_767.0).round() as i32),
             })
             .collect();
-        let [r, g, b, a] = s.color.0;
         let highlighter = s.tool == InkTool::Highlighter;
-        let size = (s.width * HMM_PER_UNIT).round().clamp(1.0, 100_000.0) as u32;
-        let plain_black = [r, g, b]
-            == [
-                InkColor::BLACK.0[0],
-                InkColor::BLACK.0[1],
-                InkColor::BLACK.0[2],
-            ];
-        let pen = InkPen {
-            color: if plain_black && !highlighter {
-                None
-            } else {
-                Some(Rgb(r, g, b))
-            },
-            width: (size != DEFAULT_PEN_SIZE).then_some(size),
-            height: (size != DEFAULT_PEN_SIZE).then_some(size),
-            highlighter,
-            tip: None,
-            raster_op: None,
-            transparency: (a != u8::MAX).then_some(u8::MAX - a),
-        };
+        let pen = pen_of(s.color, s.width, highlighter);
         // A highlighter has no pressure stream (observed).
         let points = if highlighter {
             points
@@ -687,6 +783,192 @@ mod tests {
         // The default pen is written without a color or size.
         assert_eq!(got[2].pen.color, None);
         assert_eq!(got[2].pen.width, None);
+    }
+
+    /// One text block and one stroke drawn over it, written through the export path and read
+    /// back: the stroke's first point (hundredths of a millimeter) and the text outline's
+    /// position (half inches) are the same place (docs/onenote-write.md section 18.4).
+    fn aligned(
+        text: &str,
+        canvas_containers: &[notecraft_storage::CanvasContainer],
+        at: (f32, f32),
+    ) {
+        use notecraft_core::InkPoint;
+        use notecraft_onenote::tree::PageContent;
+        let dir = tempfile::TempDir::new().expect("dir");
+        fs::create_dir_all(dir.path().join("Work")).expect("section");
+        let stroke = Stroke {
+            id: "s1".into(),
+            tool: InkTool::Highlighter,
+            color: InkColor([255, 252, 0, 128]),
+            width: 12.0,
+            texture: InkTexture::Plain,
+            points: vec![
+                InkPoint::new(at.0, at.1, 1.0),
+                InkPoint::new(at.0 + 300.0, at.1, 1.0),
+            ],
+        };
+        let page = notecraft_storage::write_canvas_ordered(
+            text,
+            &[stroke],
+            canvas_containers,
+            &[],
+            &[],
+            &[],
+        )
+        .expect("canvas");
+        fs::write(dir.path().join("Work/Over.notecraft"), page).expect("page");
+        let got = collect(dir.path(), &ExportScope::Section("Work".into())).expect("collect");
+        let out = got.section_bytes(&WriteOptions::default()).expect("write");
+        let back = read_section(&out.bytes, &NoFiles, &ReadOptions::default())
+            .expect("read")
+            .value;
+        let content = &back.pages[0].content;
+        let outline = content
+            .iter()
+            .find_map(|c| match c {
+                PageContent::Outline(o) => Some(o),
+                _ => None,
+            })
+            .expect("the text outline");
+        let ink = content
+            .iter()
+            .find_map(|c| match c {
+                PageContent::Ink(g) => g.strokes.first(),
+                _ => None,
+            })
+            .expect("the stroke");
+        let (ox, oy) = (outline.x.expect("x"), outline.y.expect("y"));
+        // The ink unit is a hundredth of a millimeter, 1270 to the half inch.
+        let (ix, iy) = (
+            ink.points[0].x as f32 / 1270.0,
+            ink.points[0].y as f32 / 1270.0,
+        );
+        assert!(
+            (ox - ix).abs() < 0.002,
+            "x: outline {ox} half inches, ink {ix}"
+        );
+        assert!(
+            (oy - iy).abs() < 0.002,
+            "y: outline {oy} half inches, ink {iy}"
+        );
+    }
+
+    #[test]
+    fn ink_over_flowing_text_lands_on_the_text_outline() {
+        // No container has a place: the text flows from the canvas's own origin (48, 124).
+        aligned(
+            "---\ntitle: Over\n---\nA line of text to strike through.\n",
+            &[],
+            (48.0, 124.0),
+        );
+    }
+
+    #[test]
+    fn ink_over_a_placed_container_lands_on_the_text_outline() {
+        let text = "---\ntitle: Over\n---\n<!-- notecraft:container id=c1 -->\nA placed line.\n";
+        let at = notecraft_storage::CanvasContainer {
+            id: "c1".into(),
+            x: 310.0,
+            y: 205.0,
+            w: Some(420.0),
+        };
+        aligned(text, &[at], (310.0, 205.0));
+    }
+
+    #[test]
+    fn shapes_and_the_page_look_are_exported() {
+        use notecraft_onenote::observed::shape::InkShapeKind;
+        use notecraft_onenote::tree::PageContent;
+        let dir = tempfile::TempDir::new().expect("dir");
+        fs::create_dir_all(dir.path().join("Work")).expect("section");
+        let mut rect = Shape::from_corners(
+            "sh1",
+            ShapeKind::Rectangle,
+            notecraft_core::Vec2::new(96.0, 192.0),
+            notecraft_core::Vec2::new(384.0, 288.0),
+            InkColor([0, 79, 139, 255]),
+            96.0 / 25.4,
+        );
+        rect.fill = Some(InkColor([255, 0, 0, 255]));
+        let star = Shape::from_corners(
+            "sh2",
+            ShapeKind::Star,
+            notecraft_core::Vec2::new(500.0, 200.0),
+            notecraft_core::Vec2::new(600.0, 300.0),
+            InkColor::BLACK,
+            2.0,
+        );
+        let arrow = Shape::from_corners(
+            "sh3",
+            ShapeKind::Arrow,
+            notecraft_core::Vec2::new(96.0, 400.0),
+            notecraft_core::Vec2::new(300.0, 350.0),
+            InkColor::BLACK,
+            96.0 / 25.4,
+        );
+        let text = notecraft_storage::write_canvas_ordered(
+            "---\ntitle: Look\nnotecraft:\n  paper: grid\n  paper_spacing: large\n  color: \"#FFC8C8\"\n---\nbody\n",
+            &[],
+            &[],
+            &[],
+            &[rect, star, arrow],
+            &[],
+        )
+        .expect("canvas");
+        fs::write(dir.path().join("Work/Look.notecraft"), text).expect("page");
+        let got = collect(dir.path(), &ExportScope::Section("Work".into())).expect("collect");
+        let out = got.section_bytes(&WriteOptions::default()).expect("write");
+        assert!(strict::check(&out.bytes).is_empty());
+        let back = read_section(&out.bytes, &NoFiles, &ReadOptions::default())
+            .expect("read")
+            .value;
+        let page = &back.pages[0];
+        assert_eq!(page.color, Some(Rgb(0xFF, 0xC8, 0xC8)));
+        assert_eq!(page.rules.as_ref().map(|r| r.preset), Some(7));
+        let shapes: Vec<_> = page
+            .content
+            .iter()
+            .filter_map(|c| match c {
+                PageContent::Ink(g) => g.shape.map(|s| (s, g.strokes.len())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(shapes.len(), 2, "{shapes:?}");
+        assert_eq!(shapes[0].0.kind, InkShapeKind::Rectangle);
+        // 96 page units are an inch: 2540 hundredths of a millimeter, to a unit.
+        assert!((shapes[0].0.x - 2540).abs() <= 1 && (shapes[0].0.y - 5080).abs() <= 1);
+        assert!((shapes[0].0.w - 7620).abs() <= 1 && (shapes[0].0.h - 2540).abs() <= 1);
+        assert_eq!(shapes[1].0.kind, InkShapeKind::Arrow);
+        assert_eq!(shapes[1].1, 2, "an arrow is a line and a head");
+        // The pen of the rectangle outline carries its color and weight (1 mm is the default).
+        let pen = page
+            .content
+            .iter()
+            .find_map(|c| match c {
+                PageContent::Ink(g) if g.shape.map(|s| s.kind) == Some(InkShapeKind::Rectangle) => {
+                    g.strokes.first().map(|s| s.pen)
+                }
+                _ => None,
+            })
+            .expect("pen");
+        assert_eq!(pen.color, Some(Rgb(0, 79, 139)));
+        assert_eq!(pen.width, None);
+        // The star has no OneNote kind: ink outline, reported. The fill is reported too.
+        let lines = out.report_lines().join("\n");
+        assert!(lines.contains("Shapes written as ink"), "{lines}");
+        let items: Vec<&str> = out.report.items.iter().map(|i| i.detail.as_str()).collect();
+        assert!(items.iter().any(|d| d.contains("Star")), "{items:?}");
+        assert!(items.iter().any(|d| d.contains("fill")), "{items:?}");
+        let ink_strokes: usize = page
+            .content
+            .iter()
+            .map(|c| match c {
+                PageContent::Ink(g) if g.shape.is_none() => g.strokes.len(),
+                _ => 0,
+            })
+            .sum();
+        assert!(ink_strokes >= 1);
     }
 
     #[test]

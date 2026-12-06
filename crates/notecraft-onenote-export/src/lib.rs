@@ -20,14 +20,15 @@
 #![forbid(unsafe_code)]
 
 use notecraft_markdown::{
-    parse, tags::scan_tags, Align, Block, BlockKind, ListItem as MdListItem, ListKind, Math, Run,
-    Script, TagDef, TagIcon, TagSet,
+    parse, parse_frontmatter, tags::scan_tags, Align, Block, BlockKind, ListItem as MdListItem,
+    ListKind, Math, Run, Script, TagDef, TagIcon, TagSet,
 };
 use notecraft_onenote::model::sniff_image;
+use notecraft_onenote::observed::shape::{outline as shape_outline, InkShape};
 use notecraft_onenote::tree::{
-    CharFormat, ElementContent, Image, InkGroup, InkStroke, ListItem, NoteTag, Notebook,
-    NotebookEntry, Outline, OutlineChild, OutlineElement, Page, PageContent, Rgb, RichText,
-    Section, SectionGroup, Table, TableCell, TextRun, UnixTime,
+    CharFormat, ElementContent, Image, InkGroup, InkPen, InkStroke, ListItem, NoteTag, Notebook,
+    NotebookEntry, Outline, OutlineChild, OutlineElement, Page, PageContent, PageRules, Rgb,
+    RichText, RuleSet, Section, SectionGroup, Table, TableCell, TextRun, UnixTime,
 };
 use notecraft_onenote::write::cabw::Pack;
 use notecraft_onenote::write::notebook::write_package;
@@ -79,7 +80,28 @@ pub struct ExportPage {
     pub ink: Vec<InkStroke>,
     /// Strokes of `ink` whose texture (pencil, rainbow, and the like) became a plain color.
     pub ink_textured: usize,
+    /// The shapes of the page's canvas block that OneNote's Shapes gallery has (docs/
+    /// onenote-write.md section 18), already in OneNote's units.
+    pub shapes: Vec<ExportShape>,
+    /// One line for each shape or shape detail the page lost or approximated before this
+    /// mapping (a shape OneNote has no kind for, written as ink; a fill; a rotation).
+    pub shape_notes: Vec<String>,
+    /// Where the text of the page starts, in page units (1/96 inch) from the page origin: the
+    /// place of its first container, or the flow origin. `None` is the flow origin.
+    pub text_origin: Option<(i32, i32)>,
 }
+
+/// A shape of the Shapes gallery to write: its kind and box, and the pen of its outline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExportShape {
+    pub shape: InkShape,
+    pub pen: InkPen,
+}
+
+/// Where the text of a page starts when it flows, in page units: the left edge of the text
+/// column and the top of the text, below the title area (the canvas's own constants,
+/// `canvas/flow.rs`).
+pub const FLOW_ORIGIN: (i32, i32) = (48, 124);
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ExportSection {
@@ -133,6 +155,11 @@ pub enum ReportKind {
     Dropped,
     /// Ink strokes whose texture became a plain pen (OneNote has no textured pens).
     InkApproximated,
+    /// A shape OneNote's Shapes gallery has no kind for (written as an ink outline), or a shape
+    /// detail OneNote has no form for (a fill, a rotation).
+    ShapeApproximated,
+    /// Page color or rule lines OneNote has no exact form for.
+    PageLookApproximated,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -213,6 +240,8 @@ fn kind_text(k: ReportKind) -> &'static str {
         ReportKind::ColorNotWritten => "Color kept in the table of contents only",
         ReportKind::Dropped => "Not written",
         ReportKind::InkApproximated => "Ink textures written as plain pens",
+        ReportKind::ShapeApproximated => "Shapes written as ink or without a fill or rotation",
+        ReportKind::PageLookApproximated => "Rule lines written as the nearest OneNote preset",
     }
 }
 
@@ -806,6 +835,86 @@ fn title_outline(title: &str) -> Outline {
     }
 }
 
+/// `#RRGGBB` or `#RRGGBBAA` (the alpha is not used): the color of a page style key.
+fn parse_hex(text: &str) -> Option<[u8; 4]> {
+    let digits = text.trim().strip_prefix('#')?;
+    if !matches!(digits.len(), 6 | 8) || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let byte = |i: usize| {
+        digits
+            .get(i..i + 2)
+            .and_then(|d| u8::from_str_radix(d, 16).ok())
+    };
+    let alpha = if digits.len() == 8 { byte(6)? } else { u8::MAX };
+    Some([byte(0)?, byte(2)?, byte(4)?, alpha])
+}
+
+/// The OneNote rule line preset for a NoteCraft paper kind and spacing (observed ids, docs/
+/// onenote-import.md 13.3: 1 narrow lines, 2 college lines, 7 large grid) and whether it is
+/// exact. Only those three were seen and are written; the others take the nearest one.
+fn rule_preset(paper: &str, spacing: Option<&str>) -> Option<(u8, bool)> {
+    let spacing = spacing.map(str::trim);
+    match paper.trim() {
+        "lined" => Some(match spacing {
+            Some("narrow") => (1, true),
+            None | Some("college") => (2, true),
+            _ => (2, false),
+        }),
+        "grid" => Some((7, spacing == Some("large"))),
+        _ => None,
+    }
+}
+
+/// The page color and the rule lines from the `notecraft:` style keys of the page frontmatter
+/// (docs/markdown.md section 2.5).
+fn page_look(
+    source: &str,
+    page: &str,
+    report: &mut ExportReport,
+) -> (Option<Rgb>, Option<PageRules>) {
+    let Some(fm) = parse_frontmatter(source) else {
+        return (None, None);
+    };
+    let color = fm
+        .notecraft("color")
+        .and_then(parse_hex)
+        .map(|[r, g, b, _]| Rgb(r, g, b));
+    let rules = fm.notecraft("paper").and_then(|paper| {
+        let Some((preset, exact)) = rule_preset(paper, fm.notecraft("paper_spacing")) else {
+            report.push(
+                ReportKind::PageLookApproximated,
+                page,
+                format!(
+                    "{} paper has no OneNote rule lines; not written",
+                    paper.trim()
+                ),
+            );
+            return None;
+        };
+        if !exact {
+            report.push(
+                ReportKind::PageLookApproximated,
+                page,
+                format!("rule lines written as OneNote preset {preset}"),
+            );
+        }
+        let line = fm.notecraft("rule_color").and_then(parse_hex);
+        let set = |angle: f32, color: Option<[u8; 4]>| RuleSet {
+            angle: Some(angle),
+            spacing: None,
+            color,
+        };
+        // A grid draws both sets in the line color; lined paper keeps the red margin line.
+        let vertical = if preset == 7 { line } else { None };
+        Some(PageRules {
+            preset,
+            sets: vec![set(0.0, line), set(90.0, vertical)],
+        })
+    });
+    (color, rules)
+}
+
 fn map_page(
     p: &ExportPage,
     section: &str,
@@ -831,12 +940,40 @@ fn map_page(
     };
     let children = m.blocks(&doc.blocks, 0, 0, false);
     let mut content = Vec::new();
+    // The outline sits where the text sits on the NoteCraft page, in the unit OneNote measures
+    // positions in (half inches: 48 page units), so ink drawn over the text lands on it. Ink
+    // positions use hundredths of a millimeter from the same origin (2540 per 96 page units,
+    // 1270 per half inch), which is the same ratio.
+    let (ox, oy) = p.text_origin.unwrap_or(FLOW_ORIGIN);
     if !children.is_empty() {
         content.push(PageContent::Outline(Outline {
-            x: Some(1.0),
-            y: Some(3.0),
+            x: Some(ox as f32 * HALF_INCH_PER_PX),
+            y: Some(oy as f32 * HALF_INCH_PER_PX),
             children,
             ..Outline::default()
+        }));
+    }
+    for note in &p.shape_notes {
+        report.push(
+            ReportKind::ShapeApproximated,
+            &format!("{section} / {}", p.title),
+            note.clone(),
+        );
+    }
+    // Shapes go before the ink, as in the canvas's default paint order. The writer makes the
+    // container, the geometry array, and the outline strokes.
+    for sh in &p.shapes {
+        let strokes = shape_outline(&sh.shape)
+            .into_iter()
+            .map(|points| InkStroke {
+                points,
+                pen: sh.pen,
+            })
+            .collect();
+        content.push(PageContent::Ink(InkGroup {
+            strokes,
+            shape: Some(sh.shape),
+            ..InkGroup::default()
         }));
     }
     // Ink goes after the text, as one group; the writer makes one container per stroke.
@@ -846,6 +983,7 @@ fn map_page(
             ..InkGroup::default()
         }));
     }
+    let (color, rules) = page_look(&p.source, &format!("{section} / {}", p.title), report);
     Page {
         title: p.title.clone(),
         level: p.level.clamp(1, 3),
@@ -854,6 +992,8 @@ fn map_page(
         width: Some(17.0),
         height: Some(22.0),
         margins: Some([1.0, 1.0, 2.0, 2.0]),
+        color,
+        rules,
         title_outlines: vec![title_outline(&p.title)],
         content,
         ..Page::default()
@@ -974,6 +1114,7 @@ mod tests {
                     source: src.into(),
                     ink: Vec::new(),
                     ink_textured: 0,
+                    ..ExportPage::default()
                 }],
                 ..ExportSection::default()
             },
@@ -1027,6 +1168,7 @@ mod tests {
                     source: "![alt](a.png)\n\n![gone](b.png)\n".into(),
                     ink: Vec::new(),
                     ink_textured: 0,
+                    ..ExportPage::default()
                 }],
                 ..ExportSection::default()
             },
@@ -1059,6 +1201,7 @@ mod tests {
                     source: "hello\n".into(),
                     ink: Vec::new(),
                     ink_textured: 0,
+                    ..ExportPage::default()
                 }],
                 ..ExportSection::default()
             }],
@@ -1087,6 +1230,7 @@ mod tests {
                         .into(),
                     ink: Vec::new(),
                     ink_textured: 3,
+                    ..ExportPage::default()
                 }],
                 ..ExportSection::default()
             },

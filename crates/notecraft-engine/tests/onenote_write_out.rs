@@ -77,6 +77,7 @@ fn page(title: &str, level: u8, src: &str) -> ExportPage {
         source: src.into(),
         ink: Vec::new(),
         ink_textured: 0,
+        ..ExportPage::default()
     }
 }
 
@@ -160,6 +161,7 @@ fn export_input(imp: &notecraft_onenote_import::Imported) -> ExportNotebook {
                     source: p.text.clone(),
                     ink: Vec::new(),
                     ink_textured: 0,
+                    ..ExportPage::default()
                 })
                 .collect(),
             tags: None,
@@ -901,6 +903,388 @@ fn batch7_synthetic_files_are_strict_and_read_back() {
             "I7-highlighter.one" => assert_eq!(strokes, 1),
             "I8-two-ink-pages.one" => assert_eq!(strokes, 3),
             "I9-control-plain.one" => assert_eq!(strokes, 0),
+            other => panic!("unexpected {other}"),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Batch 8 (docs/onenote-write.md section 18): shapes, page color, rule lines, and ink over text.
+// The synthetic files need nothing; the files made from the maintainer's own shape samples are
+// written when the samples folder is set.
+// ---------------------------------------------------------------------------------------------
+
+use notecraft_engine::onenote_export::{collect, ExportScope};
+use notecraft_onenote::observed::shape::{InkShape, InkShapeKind};
+
+/// A page of the batch: its own section and title, markdown text, and the shapes.
+fn shape_page(title: &str, md: &str, shapes: Vec<ExportShape>) -> ExportPage {
+    ExportPage {
+        shapes,
+        ..page(title, 1, md)
+    }
+}
+
+fn one(kind: InkShapeKind, x: i32, y: i32, w: i32, h: i32, pen: InkPen) -> ExportShape {
+    ExportShape {
+        shape: InkShape { kind, x, y, w, h },
+        pen,
+    }
+}
+
+fn written_section(name: &str, pages: Vec<ExportPage>) -> Section {
+    let mut rep = ExportReport::default();
+    export_section(&section(name, pages), &NoMedia, &mut rep)
+}
+
+/// A page with a look: the frontmatter style keys and some text.
+fn look_page(title: &str, style: &str, text: &str) -> ExportPage {
+    page(
+        title,
+        1,
+        &format!("---\ntitle: {title}\nnotecraft:\n{style}---\n{text}\n"),
+    )
+}
+
+/// The count of shapes of each kind in a read section.
+fn shape_kinds(s: &Section) -> Vec<InkShapeKind> {
+    s.pages
+        .iter()
+        .flat_map(|p| &p.content)
+        .filter_map(|c| match c {
+            PageContent::Ink(g) => g.shape.map(|s| s.kind),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A notebook folder with one section that has a text block and a highlighter over it, written
+/// through the export path (collect, map, write), so the check covers the real units. Page 1
+/// flows from the canvas origin; page 2 has its container placed.
+fn alignment_section(name: &str) -> Vec<u8> {
+    use notecraft_core::{InkColor, InkPoint, InkTexture, InkTool, Stroke};
+    let dir = tempfile::TempDir::new().unwrap();
+    let folder = dir.path().join(name);
+    std::fs::create_dir_all(&folder).unwrap();
+    let highlighter = |id: &str, x: f32, y: f32, len: f32| Stroke {
+        id: id.into(),
+        tool: InkTool::Highlighter,
+        color: InkColor([255, 252, 0, 128]),
+        // 5 mm, the width of the observed highlighter.
+        width: 5.0 * 96.0 / 25.4,
+        texture: InkTexture::Plain,
+        points: vec![InkPoint::new(x, y, 1.0), InkPoint::new(x + len, y, 1.0)],
+    };
+    let line = "The highlighter should cover this line of text exactly.";
+    // The first line of a block starts at its top and is about 19 page units high, so the
+    // middle of the line is 10 units below the top.
+    let flow = notecraft_storage::write_canvas_ordered(
+        &format!("---\ntitle: {name} flow\n---\n{line}\n"),
+        &[highlighter("s1", 48.0, 124.0 + 10.0, 480.0)],
+        &[],
+        &[],
+        &[],
+        &[],
+    )
+    .unwrap();
+    std::fs::write(folder.join(format!("{name} flow.notecraft")), flow).unwrap();
+    let placed_text =
+        format!("---\ntitle: {name} placed\n---\n<!-- notecraft:container id=c1 -->\n{line}\n");
+    let placed = notecraft_storage::write_canvas_ordered(
+        &placed_text,
+        &[highlighter("s1", 310.0, 205.0 + 10.0, 480.0)],
+        &[notecraft_storage::CanvasContainer {
+            id: "c1".into(),
+            x: 310.0,
+            y: 205.0,
+            w: Some(520.0),
+        }],
+        &[],
+        &[],
+        &[],
+    )
+    .unwrap();
+    std::fs::write(folder.join(format!("{name} placed.notecraft")), placed).unwrap();
+    let got = collect(dir.path(), &ExportScope::Section(name.into())).unwrap();
+    got.section_bytes(&WriteOptions::default()).unwrap().bytes
+}
+
+const BATCH8_CHECKLIST: &str =
+    "Batch 8: shapes, page color, rule lines, and ink over text (docs/onenote-write.md section 18).
+Close batches 5, 6, and 7 first. Each file is its own section; open them one at a time.
+
+B8-SH1-line-arrow.one            A line and an arrow (the arrow has a head).
+B8-SH2-closed-shapes.one         A rectangle, an oval, a triangle, and a diamond.
+B8-SH3-graph.one                 The graph (two axes) shape alone.
+B8-SH4-colored-shapes.one        A thick blue rectangle, a thin red oval, a green arrow.
+B8-SH5-shapes-sample-regen.one   The shapes sample read and written again (needs the samples).
+B8-SH6-ink-to-shape-regen.one    The ink-to-shape sample read and written again (needs the samples).
+B8-PC1-page-colors.one           Two pages: a pink page color and a light blue page color.
+B8-RL1-rule-lines.one            Four pages: rule presets 1, 2, 7, and preset 2 with a page color.
+B8-AL1-highlighter-on-text.one   Two pages: a highlighter drawn over a line of text.
+B8-C1-control.one                Control: one plain text page.
+
+For each file record: opens with no error; no red mark on the section tab.
+ SH1 to SH4: each shape is there, in the place and size drawn, and OneNote treats it as a
+   shape (click it: it can be selected, moved, resized, and the Draw tab Shapes tools or the
+   Convert Ink to Shape tools act on it). Say whether the arrow has its head, and whether the
+   SH4 colors and thickness show (the colors and weights are the pen of the outline; the
+   samples had none, so that is the part to look at). SH3 is the graph with its two axes.
+ SH5, SH6: the same as the shapes and the converted rectangles of the original samples.
+ PC1: the first page is pink and the second light blue. If pink shows blue (or the reverse),
+   the page color bytes are in the wrong order. If the page color is ignored, say so.
+ RL1: page 1 narrow lines with a red margin, page 2 college lines with a red margin, page 3
+   large grid, page 4 college lines on a page color. Check the lines show and the Rule Lines menu
+   of the View tab names the preset that was written (narrow, college, large grid).
+ AL1: on both pages the yellow highlighter should lie on the line of text. Say how far it is
+   off, and which way (above, below, left of the first letter), on each page. Page 1 is a text
+   block where the text flows; page 2 has the block placed to the right and down.
+ C1 fails means the setup (close the earlier batches).
+
+Reading: SH1 fails alone: the line and arrow containers. SH2 fails alone: the closed shape
+geometry array. SH3 fails alone: the axes. SH4 shows no color or weight: the pen of the outline
+is not what OneNote uses for a shape (report it, then the next try is to look for a property in
+a colored shape made in OneNote). SH5 or SH6 fail with SH1 to SH4 passing: something in real
+shapes that the synthetic ones lack. PC1 pink shows blue: swap the bytes. RL1 pages without
+lines: the property set of that preset. AL1 off by the same amount in both pages: the offset of
+the text inside its outline, to be added in the export.
+";
+
+fn write_batch8(dir: &std::path::Path, samples: Option<&std::path::Path>) -> Vec<String> {
+    std::fs::create_dir_all(dir).unwrap();
+    let mut names = Vec::new();
+    // Ink over text, through the export path (collect, map, write).
+    let bytes = alignment_section("B8 AL1 highlighter on text");
+    check("B8-AL1", &bytes);
+    std::fs::write(dir.join("B8-AL1-highlighter-on-text.one"), bytes).unwrap();
+    names.push("B8-AL1-highlighter-on-text.one".to_owned());
+
+    let mut put = |file: &str, tree: &Section| {
+        let bytes = write_checked(file, tree, &WriteOptions::default());
+        std::fs::write(dir.join(file), bytes).unwrap();
+        names.push(file.to_owned());
+    };
+    let black = pen(None, None);
+    use InkShapeKind as K;
+
+    // Shapes of the default pen: each file one family, so a failure names the kind.
+    let t = written_section(
+        "B8 SH1 line and arrow",
+        vec![shape_page(
+            "B8 SH1 line and arrow",
+            "A line above and an arrow below.\n",
+            vec![
+                one(K::Line, 3_000, 9_000, 9_000, 1_500, black),
+                one(K::Arrow, 3_000, 13_000, 9_000, -2_000, black),
+            ],
+        )],
+    );
+    put("B8-SH1-line-arrow.one", &t);
+
+    let t = written_section(
+        "B8 SH2 closed shapes",
+        vec![shape_page(
+            "B8 SH2 closed shapes",
+            "Four closed shapes.\n",
+            vec![
+                one(K::Rectangle, 2_500, 8_000, 5_500, 3_500, black),
+                one(K::Oval, 10_000, 8_000, 5_500, 3_500, black),
+                one(K::Triangle, 2_500, 13_000, 5_500, 4_000, black),
+                one(K::Diamond, 10_000, 13_000, 5_500, 4_000, black),
+            ],
+        )],
+    );
+    put("B8-SH2-closed-shapes.one", &t);
+
+    let t = written_section(
+        "B8 SH3 graph",
+        vec![shape_page(
+            "B8 SH3 graph",
+            "The graph shape.\n",
+            vec![one(K::Axes, 3_000, 8_000, 8_000, 6_000, black)],
+        )],
+    );
+    put("B8-SH3-graph.one", &t);
+
+    // A colored shape, and two weights: the pen of the outline stroke carries both.
+    let t = written_section(
+        "B8 SH4 colored shapes",
+        vec![shape_page(
+            "B8 SH4 colored shapes",
+            "A thick blue rectangle, a thin red oval, and a green arrow.\n",
+            vec![
+                one(
+                    K::Rectangle,
+                    2_500,
+                    8_000,
+                    6_000,
+                    3_500,
+                    pen(Some((0x00, 0x4F, 0x8B)), Some(350)),
+                ),
+                one(
+                    K::Oval,
+                    10_000,
+                    8_000,
+                    6_000,
+                    3_500,
+                    pen(Some((0xE7, 0x12, 0x25)), Some(25)),
+                ),
+                one(
+                    K::Arrow,
+                    2_500,
+                    14_000,
+                    12_000,
+                    0,
+                    pen(Some((0x00, 0x8C, 0x3A)), Some(100)),
+                ),
+            ],
+        )],
+    );
+    put("B8-SH4-colored-shapes.one", &t);
+
+    // The maintainer's shape samples, read and written again with identifiers of their own.
+    if let Some(dir_in) = samples {
+        if let Some(s) = regenerated(dir_in, "S6-", "B8 SH5 shapes sample") {
+            if !shape_kinds(&s).is_empty() {
+                put("B8-SH5-shapes-sample-regen.one", &s);
+            }
+        }
+        if let Some(s) = regenerated(dir_in, "S7-", "B8 SH6 ink to shape sample") {
+            if !shape_kinds(&s).is_empty() {
+                put("B8-SH6-ink-to-shape-regen.one", &s);
+            }
+        }
+    }
+
+    // Page colors: pink and light blue, so a swapped byte order is plain to see.
+    let t = written_section(
+        "B8 PC1 page colors",
+        vec![
+            look_page(
+                "B8 PC1 pink",
+                "  color: \"#FFC0CB\"\n",
+                "This page is pink.",
+            ),
+            look_page(
+                "B8 PC1 light blue",
+                "  color: \"#ADD8FF\"\n",
+                "This page is light blue.",
+            ),
+        ],
+    );
+    put("B8-PC1-page-colors.one", &t);
+
+    // Rule lines: each decoded preset, and a page with a color and rule lines.
+    let t = written_section(
+        "B8 RL1 rule lines",
+        vec![
+            look_page(
+                "B8 RL1 narrow",
+                "  paper: lined\n  paper_spacing: narrow\n",
+                "Preset 1, narrow lines.",
+            ),
+            look_page(
+                "B8 RL1 college",
+                "  paper: lined\n",
+                "Preset 2, college lines.",
+            ),
+            look_page(
+                "B8 RL1 large grid",
+                "  paper: grid\n  paper_spacing: large\n",
+                "Preset 7, large grid.",
+            ),
+            look_page(
+                "B8 RL1 college on color",
+                "  paper: lined\n  color: \"#FFF2CC\"\n",
+                "Preset 2 on a cream page.",
+            ),
+        ],
+    );
+    put("B8-RL1-rule-lines.one", &t);
+
+    let t = md_tree("B8 C1 plain", "This is one line of plain text.\n");
+    put("B8-C1-control.one", &t);
+
+    std::fs::write(dir.join("CHECKLIST.txt"), BATCH8_CHECKLIST).unwrap();
+    names
+}
+
+/// The files of the eighth hand check:
+/// `NOTECRAFT_WRITER_OUT=<folder> [NOTECRAFT_ONENOTE_SAMPLES=<samples>] cargo test -p
+/// notecraft-engine --test onenote_write_out write_batch8 -- --ignored`.
+#[test]
+#[ignore]
+fn write_batch8_for_the_maintainer() {
+    let Ok(dir) = std::env::var("NOTECRAFT_WRITER_OUT") else {
+        return;
+    };
+    let samples = std::env::var("NOTECRAFT_ONENOTE_SAMPLES")
+        .ok()
+        .map(PathBuf::from);
+    let names = write_batch8(&PathBuf::from(dir), samples.as_deref());
+    eprintln!("batch 8: {} files", names.len());
+}
+
+/// The synthetic files of batch 8 are strict clean and read back with their shapes, page
+/// colors, and rule lines; none of this needs the samples.
+#[test]
+fn batch8_synthetic_files_are_strict_and_read_back() {
+    let dir = std::env::temp_dir().join(format!("nc-batch8-{}", std::process::id()));
+    let names = write_batch8(&dir, None);
+    assert_eq!(names.len(), 8, "{names:?}");
+    for n in &names {
+        let bytes = std::fs::read(dir.join(n)).unwrap();
+        let s = read_section(&bytes, &NoFiles, &ReadOptions::default())
+            .unwrap()
+            .value;
+        use InkShapeKind as K;
+        match n.as_str() {
+            "B8-SH1-line-arrow.one" => assert_eq!(shape_kinds(&s), vec![K::Line, K::Arrow]),
+            "B8-SH2-closed-shapes.one" => assert_eq!(
+                shape_kinds(&s),
+                vec![K::Rectangle, K::Oval, K::Triangle, K::Diamond]
+            ),
+            "B8-SH3-graph.one" => assert_eq!(shape_kinds(&s), vec![K::Axes]),
+            "B8-SH4-colored-shapes.one" => {
+                assert_eq!(shape_kinds(&s), vec![K::Rectangle, K::Oval, K::Arrow]);
+                let pens: Vec<InkPen> = s.pages[0]
+                    .content
+                    .iter()
+                    .filter_map(|c| match c {
+                        PageContent::Ink(g) => g.strokes.first().map(|s| s.pen),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(pens[0].color, Some(Rgb(0x00, 0x4F, 0x8B)));
+                assert_eq!(pens[0].width, Some(350));
+                assert_eq!(pens[1].width, Some(25));
+            }
+            "B8-PC1-page-colors.one" => {
+                assert_eq!(s.pages[0].color, Some(Rgb(0xFF, 0xC0, 0xCB)));
+                assert_eq!(s.pages[1].color, Some(Rgb(0xAD, 0xD8, 0xFF)));
+            }
+            "B8-RL1-rule-lines.one" => {
+                let presets: Vec<u8> = s
+                    .pages
+                    .iter()
+                    .map(|p| p.rules.as_ref().map_or(0, |r| r.preset))
+                    .collect();
+                assert_eq!(presets, vec![1, 2, 7, 2]);
+                assert_eq!(s.pages[3].color, Some(Rgb(0xFF, 0xF2, 0xCC)));
+            }
+            "B8-AL1-highlighter-on-text.one" => {
+                assert_eq!(s.pages.len(), 2);
+                for p in &s.pages {
+                    let highlighters = p
+                        .content
+                        .iter()
+                        .filter(|c| matches!(c, PageContent::Ink(g) if g.strokes.iter().any(|s| s.pen.highlighter)))
+                        .count();
+                    assert_eq!(highlighters, 1, "{}", p.title);
+                }
+            }
+            "B8-C1-control.one" => assert!(shape_kinds(&s).is_empty()),
             other => panic!("unexpected {other}"),
         }
     }

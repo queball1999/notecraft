@@ -71,6 +71,72 @@ fn ink_samples_decode_without_skips() {
     }
 }
 
+/// The shapes sample (docs/onenote-import.md 13.5): one shape per page, all seven kinds, each
+/// with its box inside the page and an outline that lies on the box.
+#[test]
+fn shapes_sample_decodes_every_kind_with_a_box_on_its_outline() {
+    use notecraft_onenote::observed::shape::InkShapeKind as K;
+    let Some(s) = sample("S6-shapes.one") else {
+        return;
+    };
+    let mut kinds: Vec<K> = Vec::new();
+    for g in s
+        .pages
+        .iter()
+        .flat_map(|p| &p.content)
+        .filter_map(|c| match c {
+            PageContent::Ink(g) => Some(g),
+            _ => None,
+        })
+    {
+        let sh = g.shape.expect("every container of the sample is a shape");
+        kinds.push(sh.kind);
+        assert_eq!(g.skipped, 0);
+        // The stroke bounding box is the shape box (a line: the two ends), to a unit.
+        let xs: Vec<i32> = g.strokes[0].points.iter().map(|p| p.x).collect();
+        let ys: Vec<i32> = g.strokes[0].points.iter().map(|p| p.y).collect();
+        let (x0, x1) = (*xs.iter().min().unwrap(), *xs.iter().max().unwrap());
+        let (y0, y1) = (*ys.iter().min().unwrap(), *ys.iter().max().unwrap());
+        let (bx0, bx1) = (sh.x.min(sh.x + sh.w), sh.x.max(sh.x + sh.w));
+        let (by0, by1) = (sh.y.min(sh.y + sh.h), sh.y.max(sh.y + sh.h));
+        // A rounded oval outline touches its box at the extreme points only to a few units.
+        for (a, b) in [(x0, bx0), (x1, bx1), (y0, by0), (y1, by1)] {
+            assert!((a - b).abs() <= 6, "{:?}: {a} vs {b}", sh.kind);
+        }
+    }
+    for want in [
+        K::Line,
+        K::Arrow,
+        K::Rectangle,
+        K::Oval,
+        K::Triangle,
+        K::Diamond,
+        K::Axes,
+    ] {
+        assert!(kinds.contains(&want), "{want:?} in {kinds:?}");
+    }
+}
+
+/// The ink to shape sample: the converted shapes are rectangles read from their corners.
+#[test]
+fn converted_ink_sample_has_rectangle_shapes() {
+    use notecraft_onenote::observed::shape::InkShapeKind as K;
+    let Some(s) = sample("S7-ink-to-shape.one") else {
+        return;
+    };
+    let shapes: Vec<K> = s
+        .pages
+        .iter()
+        .flat_map(|p| &p.content)
+        .filter_map(|c| match c {
+            PageContent::Ink(g) => g.shape.map(|s| s.kind),
+            _ => None,
+        })
+        .collect();
+    assert!(!shapes.is_empty());
+    assert!(shapes.iter().all(|k| *k == K::Rectangle), "{shapes:?}");
+}
+
 #[test]
 fn rule_and_color_sample() {
     let Some(s) = sample("S9-page-color-rules.one") else {

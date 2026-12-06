@@ -167,6 +167,9 @@ pub struct InkGroup {
     pub strokes: Vec<InkStroke>,
     /// Strokes of the container whose points could not be decoded.
     pub skipped: usize,
+    /// The shape the container is, when OneNote's Shapes gallery (or the ink to shape
+    /// conversion) made it (observed, section 13.5). `strokes` then hold its drawn outline.
+    pub shape: Option<crate::observed::shape::InkShape>,
 }
 
 /// One ink stroke (observed): points in hundredths of a millimeter, and the pen that drew it.

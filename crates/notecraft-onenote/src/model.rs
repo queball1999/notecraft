@@ -812,6 +812,18 @@ impl<'s> Walk<'s> {
             y: ps.f32(prop::OFFSET_FROM_PARENT_VERT),
             ..InkGroup::default()
         };
+        g.shape = ps.u8(observed::ids::prop::SHAPE_KIND).and_then(|kind| {
+            let id = if kind == observed::shape::KIND_LINE {
+                observed::ids::prop::SHAPE_LINE
+            } else {
+                observed::ids::prop::SHAPE_CLOSED
+            };
+            observed::shape::decode(
+                kind,
+                ps.bytes(id)?,
+                ps.u32(observed::ids::prop::SHAPE_ARROW),
+            )
+        });
         let Some(list) = ps.oid(observed::ids::prop::INK_GROUP) else {
             return g;
         };

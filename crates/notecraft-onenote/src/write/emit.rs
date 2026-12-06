@@ -12,17 +12,19 @@ use super::{
 };
 use crate::guid::{ExGuid, Guid};
 use crate::observed::links::{FIELD_MARK, MAX_TARGET};
+use crate::observed::shape::{InkShape, InkShapeKind};
 /// The observed ids and the ink codec under one name (docs/onenote-import.md section 13).
 mod observed {
     pub use crate::observed::ids::{jcid, prop};
     pub use crate::observed::ink;
+    pub use crate::observed::shape;
 }
 use crate::pid::{jcid, prop as pid};
 use crate::propset::{PropSet, PropValue};
 use crate::tree::{
-    CharFormat, ElementContent, EmbeddedFile, Image, ImageFormat, InkGroup, InkPen, ListItem,
-    MediaKind, NoteTag, Outline, OutlineChild, OutlineElement, Page, PageContent, Rgb, RichText,
-    Section, Table, UnixTime,
+    CharFormat, ElementContent, EmbeddedFile, Image, ImageFormat, InkGroup, InkPen, InkStroke,
+    ListItem, MediaKind, NoteTag, Outline, OutlineChild, OutlineElement, Page, PageContent, Rgb,
+    RichText, Section, Table, UnixTime,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -623,6 +625,9 @@ impl PageWriter<'_, '_> {
     /// stroke list of one stroke and the stroke's attribute object, as OneNote writes them.
     /// Returns the container ids in drawing order.
     fn ink(&mut self, g: &InkGroup) -> Vec<ExGuid> {
+        if let Some(shape) = &g.shape {
+            return self.shape(g, shape);
+        }
         let mut out = Vec::new();
         let mut lost = 0usize;
         for s in &g.strokes {
@@ -674,6 +679,78 @@ impl PageWriter<'_, '_> {
             );
         }
         out
+    }
+
+    /// A shape (observed, docs/onenote-import.md 13.5): one container with the kind byte, the
+    /// geometry array, and a stroke list that holds its outline (an arrow's second stroke is the
+    /// head). The strokes of the group are written when it has them, else the outline the
+    /// geometry gives. The stroke properties follow the samples: a line stroke has its number on
+    /// the page, an arrow head has neither number nor identifier, a closed shape's stroke has an
+    /// identifier of its own. Properties go in ascending id order.
+    fn shape(&mut self, g: &InkGroup, shape: &InkShape) -> Vec<ExGuid> {
+        use observed::shape as sh;
+        let drawn: Vec<InkStroke> = if g.strokes.is_empty() {
+            let pen = InkPen::default();
+            sh::outline(shape)
+                .into_iter()
+                .map(|points| InkStroke { points, pen })
+                .collect()
+        } else {
+            g.strokes.clone()
+        };
+        let encoded: Vec<(Vec<u8>, &InkStroke)> = drawn
+            .iter()
+            .filter_map(|s| observed::ink::encode(&s.points).map(|(b, _)| (b, s)))
+            .collect();
+        if encoded.is_empty()
+            || self.ink_count.saturating_add(encoded.len() as u32) > MAX_INK_STROKES
+        {
+            self.note(
+                NoteKind::Dropped,
+                "a shape with no usable outline could not be written",
+            );
+            return Vec::new();
+        }
+        let is_line = matches!(shape.kind, InkShapeKind::Line | InkShapeKind::Arrow);
+        let mut stroke_ids = Vec::new();
+        for (k, (blob, s)) in encoded.iter().enumerate() {
+            self.ink_count += 1;
+            let pressure = s.points.iter().any(|p| p.pressure.is_some());
+            let attrs = self.ink_attrs(&s.pen, pressure);
+            let mut sp = Ps::new();
+            sp.oid(observed::prop::INK_ATTRS, attrs);
+            sp.put(observed::prop::INK_POINTS, PropValue::Bytes(blob.clone()));
+            if is_line && k == 0 {
+                sp.u32(observed::prop::INK_ORDINAL, self.ink_count);
+            } else if !is_line {
+                let id = self.sp.ids.guid();
+                sp.put(
+                    observed::prop::INK_STROKE_ID,
+                    PropValue::Bytes(id.0.to_vec()),
+                );
+            }
+            stroke_ids.push(self.sp.add(observed::jcid::INK_STROKE, sp.sorted()));
+        }
+        let mut lp = Ps::new();
+        lp.oids(observed::prop::INK_STROKES, stroke_ids);
+        let list = self.sp.add(observed::jcid::INK_GROUP, lp);
+        let mut cp = Ps::new();
+        cp.f32(pid::OFFSET_FROM_PARENT_HORIZ, 0.0);
+        cp.f32(pid::OFFSET_FROM_PARENT_VERT, 0.0);
+        cp.u32(observed::prop::INK_CONTAINER_KIND, sh::variant(shape.kind));
+        cp.u8(observed::prop::SHAPE_KIND, sh::kind_byte(shape.kind));
+        cp.u32(pid::LAST_MODIFIED_TIME, time32(self.now));
+        let (geometry_id, flags) = if is_line {
+            (observed::prop::SHAPE_LINE, true)
+        } else {
+            (observed::prop::SHAPE_CLOSED, false)
+        };
+        cp.put(geometry_id, PropValue::Bytes(sh::encode(shape)));
+        cp.oid(observed::prop::INK_GROUP, list);
+        if flags {
+            cp.u32(observed::prop::SHAPE_ARROW, sh::arrow_flag(shape.kind));
+        }
+        vec![self.sp.add(observed::jcid::INK_CONTAINER, cp.sorted())]
     }
 
     fn embedded_file(&mut self, f: &EmbeddedFile) -> ExGuid {
@@ -939,6 +1016,14 @@ fn write_page(
         pn.f32(pid::PAGE_MARGIN_LEFT, l);
         pn.f32(pid::PAGE_MARGIN_RIGHT, r);
     }
+    // Observed: the page color and the rule lines are properties of the page node.
+    super::look::add(
+        &mut pn,
+        page.color,
+        page.rules.as_ref(),
+        &page.title,
+        w.notes,
+    );
     pn.bool(pid::PORTRAIT_PAGE, !page.landscape);
     pn.flag(pid::IS_CONFLICT_PAGE, page.conflict);
     pn.bool(pid::LAYOUT_RESOLVE_CHILD_COLLISIONS, true);
