@@ -320,3 +320,43 @@ fn the_link_layout_variants_take_one_flag_away() {
     // Without Hidden the field code run and the display runs share one formatting object.
     assert_eq!(flags(LinkLayout::NoHidden), (0, 1, 1));
 }
+
+/// Non-ASCII text is a null-terminated UTF-16 string (WzInAtom, [MS-ONE] 2.2.9; observed on
+/// every RichEditTextUnicode in the samples). Batch 5 showed OneNote refuses the page without
+/// the terminator (docs/onenote-write.md 16). The terminator is not part of the text read back.
+#[test]
+fn unicode_text_is_null_terminated() {
+    use notecraft_onenote::propset::PropValue;
+    use notecraft_onenote::write::carry::source_spaces;
+    use notecraft_onenote::write::layout::ObjBody;
+    let s = export(&[("Accents", 0, "caf\u{e9} na\u{ef}ve \u{4e2d}\u{6587}\n")]);
+    let w = write_section(&s, &WriteOptions::default()).unwrap();
+    let mut seen = 0;
+    for sp in source_spaces(&w.bytes).unwrap() {
+        for o in &sp.objects {
+            let ObjBody::Props(ps) = &o.body else {
+                continue;
+            };
+            for p in &ps.props {
+                if p.id == 0x1C22 {
+                    let PropValue::Bytes(b) = &p.value else {
+                        panic!()
+                    };
+                    assert!(b.len() >= 2 && b.len() % 2 == 0);
+                    assert_eq!(&b[b.len() - 2..], &[0, 0]);
+                    seen += 1;
+                }
+            }
+        }
+    }
+    assert!(seen > 0);
+    let back = read_section(&w.bytes, &NoFiles, &ReadOptions::default())
+        .unwrap()
+        .value;
+    let text = import_text(&back);
+    assert!(
+        text.contains("caf\u{e9} na\u{ef}ve \u{4e2d}\u{6587}"),
+        "{text}"
+    );
+    assert!(!text.contains('\0'));
+}

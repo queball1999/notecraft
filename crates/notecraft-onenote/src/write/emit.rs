@@ -438,7 +438,14 @@ impl PageWriter<'_, '_> {
                 PropValue::Bytes(text.clone().into_bytes()),
             );
         } else {
-            let b: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            // Null-terminated (WzInAtom, [MS-ONE] 2.2.5 and 2.2.9; observed: every value in
+            // the samples ends with one U+0000, outside the run index). Without it OneNote
+            // refuses the page (docs/onenote-write.md 16).
+            let b: Vec<u8> = text
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .flat_map(u16::to_le_bytes)
+                .collect();
             ps.put(pid::RICH_EDIT_TEXT_UNICODE, PropValue::Bytes(b));
         }
         // Text runs (2.2.76, 2.2.77): the CP where each run but the last ends, and one
