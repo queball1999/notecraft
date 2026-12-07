@@ -412,3 +412,20 @@ fn a_name_that_is_taken_gets_a_number_and_no_file_is_overwritten() {
     assert_eq!(fs::read(nb.join("Home.one")).unwrap(), home_before);
     assert!(!nb.join("Work.one").exists());
 }
+
+#[test]
+fn a_new_section_goes_before_the_groups_so_a_reopen_agrees() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (nb, mut session) = onenote_notebook(tmp.path());
+    run(
+        &mut session,
+        "section.group_new",
+        json!({ "name": "Folder" }),
+    )
+    .unwrap();
+    run(&mut session, "section.new", json!({ "name": "Late" })).unwrap();
+    let t = same_on_disk(&nb, &session);
+    let late = t.iter().position(|l| l.ends_with("S Late")).unwrap();
+    let folder = t.iter().position(|l| l.ends_with("G Folder")).unwrap();
+    assert!(late < folder, "{t:?}");
+}
