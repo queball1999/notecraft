@@ -25,7 +25,7 @@ use notecraft_onenote::write::carry::source_spaces;
 use notecraft_onenote::write::emit::{write_section_with, PageSource};
 use notecraft_onenote::write::strict;
 use notecraft_onenote::{read_section, WarnKind};
-use notecraft_onenote_export::{export_page, ExportPage, ExportReport, Media};
+use notecraft_onenote_export::{export_page_with, ExportPage, ExportReport, Media};
 use notecraft_onenote_import::{replace_tokens, ImportNode, ImportPage, ImportSection};
 use notecraft_storage::attachments::store_attachment_bytes;
 use notecraft_storage::{find_canvas_block, read_notebook_header};
@@ -105,6 +105,9 @@ pub struct OneNoteBook {
     pub errors: BTreeMap<String, String>,
     /// Fingerprint of the tree and texts the search index was last built from.
     pub indexed: Option<u64>,
+    /// The strokes and shapes each page had when it was read from its file or last written, by
+    /// page id: what a page is compared with to tell whether its ink was touched.
+    pub ink_base: BTreeMap<String, InkSnapshot>,
 }
 
 impl OneNoteBook {
@@ -324,6 +327,9 @@ impl Build<'_> {
         for p in &s.pages {
             let page_id = format!("{}/{dir}/{}", self.notebook, p.file);
             let text = extract(&media, p);
+            self.book
+                .ink_base
+                .insert(page_id.clone(), InkSnapshot::of_text(&text));
             self.book.texts.insert(page_id.clone(), text);
             pages.push(PageRef::new(page_id.clone(), p.title.clone(), p.level));
             state.push(OnePage {
@@ -634,7 +640,30 @@ pub(crate) fn keep_copy(root: &Path, file: &str, bytes: &[u8]) {
     }
 }
 
-fn export_page_of(page: &SavePage, base: Option<&Page>) -> ExportPage {
+/// The strokes and shapes a page shows, to tell whether they were touched since the file was
+/// read (docs/onenote-write.md 19.1).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct InkSnapshot {
+    pub strokes: Vec<notecraft_core::Stroke>,
+    pub shapes: Vec<notecraft_core::Shape>,
+}
+
+impl InkSnapshot {
+    /// The strokes and shapes of the canvas block in a page's text.
+    pub fn of_text(text: &str) -> Self {
+        let canvas = notecraft_storage::read_canvas(text);
+        Self {
+            strokes: canvas.strokes,
+            shapes: canvas.shapes,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.strokes.is_empty() && self.shapes.is_empty()
+    }
+}
+
+fn export_page_of(page: &SavePage, base: Option<&Page>, rewrite_ink: bool) -> ExportPage {
     let (title_fm, created, _) = match parse_frontmatter(&page.text) {
         Some(front) => (
             front.title().map(str::trim).map(str::to_owned),
@@ -652,19 +681,33 @@ fn export_page_of(page: &SavePage, base: Option<&Page>) -> ExportPage {
             .to_owned(),
         None => page.text.clone(),
     };
+    let canvas = notecraft_storage::read_canvas(&page.text);
+    let text_origin = crate::onenote_export::text_origin(&source, &canvas.containers);
+    // The ink a OneNote page has stays in the file (foreign objects are re-attached) unless the
+    // person drew, erased, or moved something: then the page's own strokes and shapes are
+    // written and the old containers are left behind.
+    let ink = if rewrite_ink {
+        crate::onenote_export::canvas_ink(&canvas.strokes, &canvas.shapes)
+    } else {
+        crate::onenote_export::CanvasInk::default()
+    };
     ExportPage {
         title: page.title.clone(),
         level: page.level.saturating_add(1).min(3),
         created: base.and_then(|b| b.created).or(created),
         modified: Some(unix_seconds()),
         source,
-        // The ink a OneNote page has stays in the file (foreign objects are re-attached);
-        // drawing new ink is blocked in this format.
-        ink: Vec::new(),
-        ink_textured: 0,
-        ..ExportPage::default()
+        ink: ink.ink,
+        ink_textured: ink.ink_textured,
+        shapes: ink.shapes,
+        shape_notes: ink.shape_notes,
+        text_origin,
     }
 }
+
+/// The first words of the line that asks before a page with shapes OneNote cannot draw as
+/// shapes is saved (docs/onenote-write.md 19.2).
+pub const SHAPE_WARNING: &str = "Shapes that OneNote cannot keep as shapes (turned, filled, or of a kind OneNote does not have) will be saved as plain ink outlines or without their fill, and cannot be edited as shapes afterwards";
 
 fn loss_lines(report: &ExportReport, base: Option<&Page>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -675,6 +718,10 @@ fn loss_lines(report: &ExportReport, base: Option<&Page>) -> Vec<String> {
             .find(|i| i.kind == kind)
             .map(|i| i.detail.clone())
             .unwrap_or_default();
+        if kind == notecraft_onenote_export::ReportKind::ShapeApproximated {
+            out.push(format!("{SHAPE_WARNING} ({n}): {}", clip(&first, 80)));
+            continue;
+        }
         let label = notecraft_onenote_export::kind_label(kind);
         out.push(if first.is_empty() {
             format!("{label} ({n})")
@@ -780,6 +827,14 @@ pub struct WritePlan {
     /// Copied pages whose place in the section list (their level) is set from
     /// [`SavePage::level`].
     pub relevel: BTreeSet<String>,
+    /// Pages in `regenerate` whose strokes or shapes were drawn, erased, or moved since the
+    /// file was read: their ink is written from the page and the old ink containers are not
+    /// kept. Any other regenerated page keeps the ink objects it has (docs/onenote-write.md
+    /// 19.1).
+    pub ink_changed: BTreeSet<String>,
+    /// The tag gallery the `#name` tags of the regenerated pages are looked up in (the
+    /// session's; the built-in gallery when left at the default).
+    pub tags: TagSet,
     /// Pages that come from another file, by page id (not in the file being replaced).
     pub incoming: BTreeMap<String, Incoming>,
 }
@@ -854,10 +909,12 @@ pub fn write_section_plan(
         let (Some(i), false) = (at, regenerate.contains(&sp.id)) else {
             let base_page = at.and_then(|i| base.pages.get(i));
             let mut report = ExportReport::default();
-            let mut mapped = export_page(
-                &export_page_of(sp, base_page),
+            let rewrite_ink = plan.ink_changed.contains(&sp.id);
+            let mut mapped = export_page_with(
+                &export_page_of(sp, base_page, rewrite_ink),
                 &sec.name,
                 &sec.dir,
+                &plan.tags,
                 &media,
                 &mut report,
             );
@@ -866,6 +923,7 @@ pub fn write_section_plan(
                 needs.insert(sp.id.clone(), lines);
             }
             let source = match at.and_then(|i| spaces.get(i)) {
+                Some(old) if rewrite_ink => PageSource::RegenerateNoInk(old.clone()),
                 Some(old) => PageSource::Regenerate(old.clone()),
                 None => PageSource::Fresh,
             };
@@ -1014,4 +1072,22 @@ pub fn outside_text(root: &Path, sec: &OneSection, page_id: &str) -> Option<Stri
         .into_iter()
         .find(|(g, _)| g.as_deref() == Some(guid.as_str()))
         .map(|(_, text)| text)
+}
+
+/// The strokes and shapes of every page of `sec` as its file has them now, by page id (the
+/// fallback for a page whose baseline was not kept).
+pub fn ink_baselines(root: &Path, sec: &OneSection) -> Option<BTreeMap<String, InkSnapshot>> {
+    let again = reread_section(root, sec)?;
+    let mut out = BTreeMap::new();
+    for (guid, text) in again.pages {
+        let Some(guid) = guid else { continue };
+        if let Some(page) = sec
+            .pages
+            .iter()
+            .find(|p| p.guid.as_deref() == Some(guid.as_str()))
+        {
+            out.insert(page.id.clone(), InkSnapshot::of_text(&text));
+        }
+    }
+    Some(out)
 }

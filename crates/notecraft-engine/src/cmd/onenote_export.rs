@@ -110,8 +110,8 @@ pub(super) fn export_onenote_section(
     let path = target_path(id, path, &["one"], "OneNote section")?;
     let (nb, root) = notebook_folder(session, id)?;
     let rel = section_rel(session, id, args, &nb)?;
-    let out =
-        crate::onenote_export::section_export(&root, &rel).map_err(|e| export_failed(id, e))?;
+    let out = crate::onenote_export::section_export(&root, &rel, Some(session.tags()))
+        .map_err(|e| export_failed(id, e))?;
     craft_atomic::atomic_write(Path::new(&path), &out.bytes)
         .map_err(|err| bad_for(id, format!("the OneNote file could not be saved: {err}")))?;
     let report = write_report(id, args, &out)?;
@@ -136,8 +136,8 @@ pub(super) fn export_onenote_package(
     let path = target_path(id, path, &["onepkg"], "OneNote package")?;
     let compress = bool_arg(args, id, "compress", true)?;
     let (_, root) = notebook_folder(session, id)?;
-    let out =
-        crate::onenote_export::package_export(&root, compress).map_err(|e| export_failed(id, e))?;
+    let out = crate::onenote_export::package_export(&root, compress, Some(session.tags()))
+        .map_err(|e| export_failed(id, e))?;
     craft_atomic::atomic_write(Path::new(&path), &out.bytes)
         .map_err(|err| bad_for(id, format!("the OneNote package could not be saved: {err}")))?;
     let report = write_report(id, args, &out)?;
@@ -187,7 +187,8 @@ pub(super) fn export_onenote_notebook(
         ));
     }
     let (_, root) = notebook_folder(session, id)?;
-    let out = crate::onenote_export::folder_export(&root).map_err(|e| export_failed(id, e))?;
+    let out = crate::onenote_export::folder_export(&root, Some(session.tags()))
+        .map_err(|e| export_failed(id, e))?;
     std::fs::create_dir_all(dir)
         .map_err(|err| bad_for(id, format!("the folder could not be made: {err}")))?;
     write_folder(dir, &out.files).map_err(|e| export_failed(id, e))?;

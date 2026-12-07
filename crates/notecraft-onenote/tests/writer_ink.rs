@@ -281,3 +281,40 @@ fn written_ink_is_deterministic() {
     let b = write_section(&s, &WriteOptions::default()).unwrap();
     assert_eq!(a.bytes, b.bytes);
 }
+
+#[test]
+fn regenerating_without_the_old_ink_writes_the_new_strokes_once() {
+    use notecraft_onenote::write::carry::source_spaces;
+    use notecraft_onenote::write::emit::{write_section_with, PageSource};
+    let old = section(vec![text_outline(), group(sample_strokes())]);
+    let (bytes, _) = write_and_read(&old);
+    let spaces = source_spaces(&bytes).unwrap();
+    // The new page has one stroke: the old four must not come back with it.
+    let new = section(vec![
+        text_outline(),
+        group(vec![stroke(&[(10, 10, Some(5)), (90, 40, Some(9))], red())]),
+    ]);
+    let opts = WriteOptions {
+        seed: 99,
+        ..WriteOptions::default()
+    };
+    // Keeping the old ink (the plain regenerate) draws all of it again.
+    let keep =
+        write_section_with(&new, &[PageSource::Regenerate(spaces[0].clone())], &opts).unwrap();
+    let kept = read_section(&keep.bytes, &NoFiles, &ReadOptions::default())
+        .unwrap()
+        .value;
+    assert_eq!(strokes_of(&kept).len(), 5);
+    // The no-ink variant leaves them behind.
+    let drop = write_section_with(
+        &new,
+        &[PageSource::RegenerateNoInk(spaces[0].clone())],
+        &opts,
+    )
+    .unwrap();
+    assert!(strict::check(&drop.bytes).is_empty());
+    let dropped = read_section(&drop.bytes, &NoFiles, &ReadOptions::default())
+        .unwrap()
+        .value;
+    assert_eq!(strokes_of(&dropped), strokes_of(&new));
+}

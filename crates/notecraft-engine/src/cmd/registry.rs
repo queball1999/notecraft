@@ -152,12 +152,6 @@ impl Registry {
             }
         };
         let args = check_args(spec, args)?;
-        if drawing_blocked(session, spec.id) {
-            return Err(CommandError::InvalidArgs {
-                id: spec.id,
-                reason: crate::session::DRAWING_BLOCKED.to_owned(),
-            });
-        }
         let before = session.selection().page.clone();
         guard::run_guarded(spec.id, session, |session| {
             let output = handler(session, &args)?;
@@ -171,28 +165,6 @@ impl Registry {
             Ok(output)
         })
     }
-}
-
-/// Whether `id` draws and the notebook shown is stored in OneNote format, where drawing is not
-/// available yet (docs/onenote-write.md 7.2a, decision 5).
-fn drawing_blocked(session: &Session, id: CommandId) -> bool {
-    use super::ids;
-    const DRAWING: &[CommandId] = &[
-        ids::DRAW_PEN,
-        ids::DRAW_HIGHLIGHTER,
-        ids::DRAW_ERASER,
-        ids::DRAW_LASSO,
-        ids::INK_ADD_STROKE,
-        ids::INK_ERASE,
-        ids::INK_TO_SHAPE,
-        ids::DRAW_INK_TO_SHAPE,
-        ids::DRAW_INK_TO_TEXT,
-        ids::DRAW_INK_TO_MATH,
-        ids::DRAW_SHAPE,
-        ids::SHAPE_INSERT,
-        ids::DRAW_RULER,
-    ];
-    session.current_is_onenote() && DRAWING.contains(&id)
 }
 
 /// Check `args` against the spec: an object (or null), no unknown names, every required

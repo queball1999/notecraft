@@ -30,6 +30,39 @@ fn key(name: &str) -> String {
     name.trim().to_lowercase()
 }
 
+/// The gallery icon that draws a OneNote NoteTagShape: the inverse of the export's table
+/// (docs/onenote-write.md 19.3). Shape 0 is "no icon" (a marker style tag when it has a
+/// highlight color), 36 is the plain dot. `None` for a shape the gallery has no icon for.
+pub(crate) fn icon_of_shape(shape: u16, highlighted: bool) -> Option<TagIcon> {
+    Some(match shape {
+        0 if highlighted => TagIcon::Marker,
+        0 | 36 => TagIcon::Dot,
+        3 => TagIcon::Checkbox,
+        13 => TagIcon::Star,
+        14 => TagIcon::Flag,
+        15 => TagIcon::Question,
+        17 => TagIcon::Alert,
+        18 => TagIcon::Person,
+        19 => TagIcon::Calendar,
+        21 => TagIcon::Bulb,
+        22 => TagIcon::Pin,
+        24 => TagIcon::Chat,
+        27 => TagIcon::Key,
+        106 => TagIcon::Mail,
+        109 => TagIcon::Phone,
+        110 => TagIcon::Callback,
+        118 => TagIcon::Briefcase,
+        121 => TagIcon::Note,
+        122 => TagIcon::Film,
+        123 => TagIcon::Quote,
+        124 => TagIcon::Globe,
+        132 => TagIcon::Book,
+        136 => TagIcon::Pencil,
+        142 => TagIcon::Heart,
+        _ => return None,
+    })
+}
+
 pub(crate) struct Tags {
     set: TagSet,
     added: Vec<String>,
@@ -104,17 +137,18 @@ impl Tags {
         } else {
             clip(label, MAX_TAG_NAME_CHARS)
         };
+        let mapped = icon_of_shape(tag.shape, tag.highlight.is_some());
         let icon = if tag.checkable {
             TagIcon::Checkbox
         } else {
-            TagIcon::Dot
+            mapped.unwrap_or(TagIcon::Dot)
         };
         let font = tag.text_color.map(rgb);
         let highlight = tag.highlight.map(rgb);
         match self.set.add_custom(&name, icon, font, highlight) {
             Ok(slug) => {
                 self.added.push(slug.clone());
-                if !tag.checkable {
+                if !tag.checkable && mapped.is_none() {
                     self.approximated.push(name);
                 }
                 Ok(Some(slug))
@@ -177,6 +211,18 @@ mod tests {
         let def = set.get("ship-it").unwrap();
         assert_eq!(def.font_color, Some(0x0011_2233));
         assert_eq!(def.highlight, Some(0x00FF_EE00));
+    }
+
+    #[test]
+    fn a_custom_tag_keeps_the_icon_its_shape_draws() {
+        let mut tags = Tags::new(TagSet::default());
+        let used = tags
+            .resolve(&tag("Pinned thing", 22, false, false))
+            .unwrap();
+        assert!(tags.take_approximated().is_empty());
+        let (set, _) = tags.finish();
+        let slug = used.slug.unwrap();
+        assert_eq!(set.get(&slug).unwrap().icon, TagIcon::Pin);
     }
 
     #[test]

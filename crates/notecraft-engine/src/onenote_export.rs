@@ -12,7 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use notecraft_core::{InkColor, InkTexture, InkTool, Shape, ShapeKind, Stroke};
-use notecraft_markdown::{parse, parse_frontmatter, split_containers};
+use notecraft_markdown::{parse, parse_frontmatter, split_containers, TagSet};
 use notecraft_onenote::observed::ink::Sample;
 use notecraft_onenote::observed::shape::{InkShape, InkShapeKind};
 use notecraft_onenote::tree::{InkPen, InkStroke, Rgb, UnixTime};
@@ -155,10 +155,12 @@ fn page_of(root: &Path, entry: &notecraft_storage::PageEntry) -> Result<ExportPa
         None => (None, None, None),
     };
     let canvas = read_canvas(&text);
-    let (mut ink, ink_textured) = onenote_ink(&canvas.strokes);
-    let (shapes, shape_ink, shape_notes) = onenote_shapes(&canvas.shapes);
-    // A shape OneNote has no kind for is its outline as ink, under the strokes drawn later.
-    ink.splice(0..0, shape_ink);
+    let CanvasInk {
+        ink,
+        ink_textured,
+        shapes,
+        shape_notes,
+    } = canvas_ink(&canvas.strokes, &canvas.shapes);
     // The canvas block holds positions and ink, never text.
     let source = match find_canvas_block(&text) {
         Some(block) => text.get(..block.block.start).unwrap_or(&text).to_owned(),
@@ -177,6 +179,29 @@ fn page_of(root: &Path, entry: &notecraft_storage::PageEntry) -> Result<ExportPa
         shape_notes,
         text_origin,
     })
+}
+
+/// The strokes and shapes of a canvas block as the OneNote writer takes them.
+#[derive(Debug, Default)]
+pub(crate) struct CanvasInk {
+    pub ink: Vec<InkStroke>,
+    pub ink_textured: usize,
+    pub shapes: Vec<ExportShape>,
+    pub shape_notes: Vec<String>,
+}
+
+/// Convert the strokes and shapes of a page's canvas block (docs/onenote-write.md 17.2, 18.2).
+pub(crate) fn canvas_ink(strokes: &[Stroke], shapes: &[Shape]) -> CanvasInk {
+    let (mut ink, ink_textured) = onenote_ink(strokes);
+    let (shapes, shape_ink, shape_notes) = onenote_shapes(shapes);
+    // A shape OneNote has no kind for is its outline as ink, under the strokes drawn later.
+    ink.splice(0..0, shape_ink);
+    CanvasInk {
+        ink,
+        ink_textured,
+        shapes,
+        shape_notes,
+    }
 }
 
 /// Where the text of a page starts, in page units: the place of its first container when the
@@ -337,6 +362,7 @@ pub(crate) fn onenote_ink(strokes: &[Stroke]) -> (Vec<InkStroke>, usize) {
 struct Walk<'a> {
     root: &'a Path,
     sections: usize,
+    tags: Option<TagSet>,
     pages: usize,
     unreadable: Vec<String>,
 }
@@ -363,7 +389,7 @@ impl Walk<'_> {
             scope: s.rel_path.clone(),
             color: s.color.map(rgb_of),
             pages,
-            tags: None,
+            tags: self.tags.clone(),
         })
     }
 
@@ -396,10 +422,21 @@ fn rgb_of(c: u32) -> (u8, u8, u8) {
 
 /// Read the notebook folder `root` for an export of `scope`.
 pub fn collect(root: &Path, scope: &ExportScope) -> Result<Collected, ExportError> {
+    collect_with(root, scope, None)
+}
+
+/// [`collect`] with the tag gallery of the session: the custom tags a page uses are written
+/// with their icon and colors (docs/onenote-write.md 19.3). `None` is the built-in gallery.
+pub fn collect_with(
+    root: &Path,
+    scope: &ExportScope,
+    tags: Option<&TagSet>,
+) -> Result<Collected, ExportError> {
     let tree = scan_notebook(root)
         .map_err(|err| ExportError(format!("The notebook folder could not be read: {err}")))?;
     let mut walk = Walk {
         root,
+        tags: tags.cloned(),
         sections: 0,
         pages: 0,
         unreadable: Vec::new(),
@@ -601,18 +638,26 @@ pub fn write_options() -> WriteOptions {
 }
 
 /// One section of the notebook folder `root` (`rel` is its folder path) as `.one` bytes.
-pub fn section_export(root: &Path, rel: &str) -> Result<Exported, ExportError> {
-    collect(root, &ExportScope::Section(rel.to_owned()))?.section_bytes(&write_options())
+pub fn section_export(
+    root: &Path,
+    rel: &str,
+    tags: Option<&TagSet>,
+) -> Result<Exported, ExportError> {
+    collect_with(root, &ExportScope::Section(rel.to_owned()), tags)?.section_bytes(&write_options())
 }
 
 /// The notebook folder `root` as `.onepkg` bytes.
-pub fn package_export(root: &Path, compress: bool) -> Result<Exported, ExportError> {
-    collect(root, &ExportScope::Notebook)?.package_bytes(&write_options(), compress)
+pub fn package_export(
+    root: &Path,
+    compress: bool,
+    tags: Option<&TagSet>,
+) -> Result<Exported, ExportError> {
+    collect_with(root, &ExportScope::Notebook, tags)?.package_bytes(&write_options(), compress)
 }
 
 /// The notebook folder `root` as the files of a OneNote notebook folder.
-pub fn folder_export(root: &Path) -> Result<Exported, ExportError> {
-    collect(root, &ExportScope::Notebook)?.folder_files(&write_options())
+pub fn folder_export(root: &Path, tags: Option<&TagSet>) -> Result<Exported, ExportError> {
+    collect_with(root, &ExportScope::Notebook, tags)?.folder_files(&write_options())
 }
 
 /// The strict check of the writer: a file that fails it is never handed out.
