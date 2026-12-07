@@ -981,7 +981,13 @@ impl Session {
             let Some(list) = children_mut(&mut nodes, parent, 0) else {
                 return fail("No section group with that id is open.");
             };
-            list.push(node);
+            // The reader lists a folder's sections before its groups, so a new section goes
+            // before the first group: memory, the table of contents, and a reopen agree.
+            let at = list
+                .iter()
+                .position(|n| matches!(n, SectionNode::Group(_)))
+                .unwrap_or(list.len());
+            list.insert(at, node);
         }
         if let Err(err) = Self::onenote_write_toc(&root, &nodes, &book, parent, &[]) {
             if !group {

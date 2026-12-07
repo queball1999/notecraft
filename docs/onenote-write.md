@@ -1,6 +1,6 @@
 # OneNote write: design for saving and exporting in OneNote's own format (PR 3.18 to 3.20)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-07. Change: Phase 3 close, docs part (PR 3.13): update notes added to the as-built text that batches 6 to 9 made stale (links written, ink and shapes written, drawing no longer blocked); earlier: 19.8 (new): batch 9 results, drawing in OneNote format and custom tags confirmed; earlier: section 19 (new): drawing unblocked in a notebook stored in OneNote format (maintainer decision of 2026-12-07), canvas strokes and shapes written on save without doubling, the shape warning, custom tag icons and colors from the session gallery, batch 9 (feat/onenote-drawing-tags); earlier: 18.9 (new): batch 8 results, shapes, page color, rule lines, and alignment confirmed in OneNote; earlier: section 18 (new): shapes, page color, rule lines written, NoteCraft shapes exported, the ink alignment checked and fixed, batch 8 (feat/onenote-write-shapes); earlier: 17.8 (new): batch 7 results, ink writing confirmed in OneNote; earlier: section 17 (new): ink is written (pen look decoded, one container per stroke, NoteCraft strokes exported), shapes are not, batch 7 (feat/onenote-write-ink); earlier: section 16 (new): batch 5 shows the refused pages come from non-ASCII text without its null terminator; fixed; batch 6; earlier: section 15 (new): the fourth hand check (batch 4): nesting fixed, the page node detail confirmed as the sync mark cause, R6 probably a collision, links still flagged, the link code review, and the batch 5 files (fix/onenote-writer-batch4); earlier: section 14 (new): the third hand check (batch 3): the link layout, nested bullets, and the red mark traced to the page sync (fix/onenote-writer-batch3); earlier: section 13 (new): structure changes, search, and the Recycle Bin in a notebook stored in OneNote format (feat/onenote-format-ops); earlier: section 12 (new): the second OneNote hand check (batch 2) and the fixes for the two rejected files, the warning marks, and the lost note tags (fix/onenote-writer-batch2); earlier: section 10.2 updated: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback are built (feat/notebook-properties); earlier: section 11 (new): the OneNote acceptance fix (fix/onenote-writer-accept), section 8 records the first rejection; earlier: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-07. Change: section 20 (new, test/onenote-structure-batch10): batch 10 asks OneNote to open a notebook changed by structure commands, a new section is placed before the groups so the table of contents and a reopen agree, the acceptance record gains the package and notebook folder rows and the pending checks; earlier: Phase 3 close, docs part (PR 3.13): update notes added to the as-built text that batches 6 to 9 made stale (links written, ink and shapes written, drawing no longer blocked); earlier: 19.8 (new): batch 9 results, drawing in OneNote format and custom tags confirmed; earlier: section 19 (new): drawing unblocked in a notebook stored in OneNote format (maintainer decision of 2026-12-07), canvas strokes and shapes written on save without doubling, the shape warning, custom tag icons and colors from the session gallery, batch 9 (feat/onenote-drawing-tags); earlier: 18.9 (new): batch 8 results, shapes, page color, rule lines, and alignment confirmed in OneNote; earlier: section 18 (new): shapes, page color, rule lines written, NoteCraft shapes exported, the ink alignment checked and fixed, batch 8 (feat/onenote-write-shapes); earlier: 17.8 (new): batch 7 results, ink writing confirmed in OneNote; earlier: section 17 (new): ink is written (pen look decoded, one container per stroke, NoteCraft strokes exported), shapes are not, batch 7 (feat/onenote-write-ink); earlier: section 16 (new): batch 5 shows the refused pages come from non-ASCII text without its null terminator; fixed; batch 6; earlier: section 15 (new): the fourth hand check (batch 4): nesting fixed, the page node detail confirmed as the sync mark cause, R6 probably a collision, links still flagged, the link code review, and the batch 5 files (fix/onenote-writer-batch4); earlier: section 14 (new): the third hand check (batch 3): the link layout, nested bullets, and the red mark traced to the page sync (fix/onenote-writer-batch3); earlier: section 13 (new): structure changes, search, and the Recycle Bin in a notebook stored in OneNote format (feat/onenote-format-ops); earlier: section 12 (new): the second OneNote hand check (batch 2) and the fixes for the two rejected files, the warning marks, and the lost note tags (fix/onenote-writer-batch2); earlier: section 10.2 updated: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback are built (feat/notebook-properties); earlier: section 11 (new): the OneNote acceptance fix (fix/onenote-writer-accept), section 8 records the first rejection; earlier: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
 
 This doc is the design review step of PR 3.18 to 3.20 (build_plan/05-phase-3-polish-parity.md). It answers decision 15 ("NoteCraft writes `.one` sections and `.onepkg` packages (File > Export, Save As), and a notebook can be stored in OneNote format. Markdown stays the default; the user can switch a notebook's format at any time. The maintainer confirms each writer output opens in OneNote."). PR 3.19 built the writer and the reverse mapping (section 9); the engine side (PR 3.20) is not built. Read docs/onenote-import.md sections 0, 9, 9b, 10, and 11 first: this doc uses their names (the reader `notecraft-onenote`, the mapping crate `notecraft-onenote-import`, "observed", the import report) without repeating them.
 
@@ -408,6 +408,8 @@ For each build that changes the writer, with files made by `cargo run -p notecra
 8. OneNote for the web, if the maintainer can: upload the `.one` to OneDrive and open; record the result. This is informational, not a gate (question 9).
 9. Record for each item the OneNote version, the file, and the exact wording of any prompt. The record goes into this doc (section 8) and decides the open acceptance questions of section 1.5.
 
+Status after batch 10 was written: items 1, 2, 4, and 5 are confirmed (section 8). Items 6 and 7 are pending, "maintainer, manual"; so is batch 10 (section 20).
+
 A writer PR is not done until items 1, 2, and 4 pass for the structures it adds. The maintainer says "passes" or sends the prompt text; the agent fixes and rebuilds the file.
 
 ## 7. Risks, open questions, estimate
@@ -485,6 +487,12 @@ Empty until the first hand check. Each entry: date, OneNote version, file, resul
 | 2026-12-05 | Microsoft 365 desktop, Windows | Batch 4: R2, R3, R5 (basic or identity only page node) | Red mark, "OneNote can't sync this page", error code 0xE000020C: the full page node detail is required, the identifier alone is not enough. Confirmed fixed by the default |
 | 2026-12-05 | Microsoft 365 desktop, Windows | Batch 4: R6 (the real section regenerated, full) | Red mark; open together with K1 (same page identifiers), so probably a collision, unconfirmed |
 | 2026-12-05 | Microsoft 365 desktop, Windows | Batch 4: F1-link, F2 | Open, but OneNote flags the pages (content warning); batch 5 isolates it (section 15) |
+| 2026-12-05 | Microsoft 365 desktop, Windows | Batch 2: C08 as a `.onepkg` | Opens; OneNote offers to unpack; sections in order |
+| 2026-12-05 | Microsoft 365 desktop, Windows | Later batches: C07 and C08 as `.onepkg` (MSZIP and stored), K3 (the styles package) | Open cleanly (the page-level problems of batches 2 and 3 were in the sections, not in the package) |
+| 2026-12-07 | Microsoft 365 desktop, Windows | Batch 9: E1, E2, E3 as notebook folders (File > Open Notebook on the `.onetoc2`) | Open cleanly; sections, colors, and pages as written |
+| pending | maintainer, manual | 6.6 item 6: the format switch with an edit made in OneNote, then back in NoteCraft | Not checked |
+| pending | maintainer, manual | 6.6 item 7: saving in NoteCraft while the section is open in OneNote | Not checked |
+| pending | maintainer, manual | Batch 10: a notebook changed by structure commands, opened in OneNote (section 20) | Not checked |
 
 OneNote rejected the first files. Section 11 lists the structural differences found against OneNote's own files and fixed; the cause is not yet known, so the bisect files in section 11.4 narrow it down.
 
@@ -1192,6 +1200,49 @@ Reading the results: E1 page 1 fails with page 2 passing, the ink objects writte
 
 Every item opens in OneNote with no error and no sync mark, and the maintainer reports all of them working: the notebook drawn and erased through the engine (E1, including its conversion report section), the real pen page edited (E2), the real ink-in-text page with a text edit (E3), the 22 custom tag icons (T1), the tag colors (T2), the real tags sample regenerated (T3), and the control. Drawing in a notebook stored in OneNote format and custom tags are confirmed.
 
+## 20. Batch 10: structure changes opened in OneNote (test/onenote-structure-batch10)
+
+Section 13 built the structure changes (move, rename, indent, add, delete, color) for a notebook stored in OneNote format, and 13.7 listed the hand check as open: a notebook changed in NoteCraft, opened in OneNote. Batch 10 is that check. It does not touch the writer.
+
+### 20.1 What it checks
+
+A notebook "B10 Structure" is made in Markdown with synthetic pages, converted with the real `notebook.convert` command, and then changed with the real commands, by stable id:
+
+| Step | Command | Arguments |
+|---|---|---|
+| Convert | `notebook.convert` | `to = onenote`, then again with `yes` |
+| Move section Beta into Group One | `section.move` | `id`, `parent` |
+| Move page "Alpha Parent" (with its subpage) to Gamma | `page.move` | `id`, `section` |
+| Rename Gamma | `section.rename` | `id`, `name = Gamma Renamed` |
+| Rename a page | `page.rename` | `id`, `name` |
+| Indent a page to subpage level | `page.set_level` | `id`, `level = 1` |
+| Add section Epsilon and a page | `section.new`, `page.new` | `name`; `section`, `title` |
+| Delete a page (to the NoteCraft Recycle Bin) | `page.delete` | `id` |
+| Change a section color | `section.set_color` | `id`, `color` |
+
+Before the conversion, the page "Alpha Ink" gets two strokes and a rectangle through `ink.add_stroke` and `shape.insert`, so a page with ink goes through every step. The generator asserts after steps 1 and 5 to 7 that a notebook reopened from the files shows what the session shows, and at the end that the tree is the expected one.
+
+The copies written for OneNote hold the `.one` files, the `Open Notebook.onetoc2` files, and the group folder. The `.notecraft` folder (index, Recycle Bin) and `notebook.toml` are left out: OneNote ignores them. `B10-before-notebook` is the notebook right after the conversion; `B10-structure-notebook` is the result. `CHECKLIST.txt` lists the expected structure (section order, group membership, page order and levels, titles, colors) and asks for red marks, missing or duplicated items, and wrong order.
+
+Expected result, top level in order: Alpha (purple, "Alpha Plain" and the subpage "Alpha Ink"), Gamma Renamed ("Alpha Parent" and its subpage "Alpha Child"), Conversion report, Epsilon ("Untitled Page" and "Epsilon One"), then the group Group One with Delta ("Delta One") and Beta ("Beta One", "Beta Two Renamed"). "Gamma One" is in the Recycle Bin.
+
+### 20.2 Generator command
+
+`NOTECRAFT_WRITER_OUT=<folder> cargo test -p notecraft-engine --test onenote_write_out10 -- --ignored` (the test is `#[ignore]` and does nothing without the variable). It writes `B10-before-notebook` and `B10-structure-notebook` into the folder. It needs no samples. The maintainer's `CHECKLIST.txt` is written by hand next to them and the folder is zipped as `writer-batch10.zip`.
+
+### 20.3 Found while making it
+
+- A section made at the top level of a notebook that has a section group was appended after the group in memory and in the table of contents, but the reader lists a folder's sections before its groups (it keeps the two lists apart), so a reopen showed the new section before the group. Fixed in `onenote_create_node`: a new section is inserted before the first group, so memory, the table of contents, and a reopen agree. Test: `a_new_section_goes_before_the_groups_so_a_reopen_agrees` in `onenote_structure.rs`.
+- The conversion puts the "Conversion report" section before the groups for the same reason, so a group listed last in `notebook.toml` is last, and sections and groups cannot be interleaved in a notebook stored in OneNote format. Not changed.
+- A new section starts with one "Untitled Page" (as in OneNote), so "Epsilon" has two pages after `page.new`.
+- No other command failed on a notebook in OneNote format.
+
+### 20.4 Pending, "maintainer, manual"
+
+- The format switch with an edit made in OneNote (6.6 item 6).
+- Saving in NoteCraft while the section is open in OneNote (6.6 item 7).
+- The OneNote result for batch 10 (this section).
+
 ## Revision history
 
 | Date | Phase | Change |
@@ -1216,3 +1267,4 @@ Every item opens in OneNote with no error and no sync mark, and the maintainer r
 | 2026-12-07 | 3 | Section 19 (new, feat/onenote-drawing-tags): drawing unblocked in a notebook stored in OneNote format (decision 7.2a changed), the store writes canvas strokes and shapes and drops the old ink containers only when the ink was touched, the warning for shapes OneNote cannot keep, the session's tag gallery passed to the export, custom tag icons and colors, batch 9. 3.4, 3.9, 7.2a, 12.4 updated. |
 | 2026-12-07 | 3 | 19.8 (new): batch 9 results: every item works; drawing in OneNote format and custom tags confirmed. |
 | 2026-12-07 | 3 | Phase 3 close, docs part (PR 3.13): update notes on the as-built text that later batches made stale (links, ink, shapes, drawing block). No design change. |
+| 2026-12-07 | 3 | Section 20 (new, test/onenote-structure-batch10): batch 10, structure changes opened in OneNote, the generator command, the new-section order fix, and the pending manual checks. Section 8 gains the package and notebook folder rows and the pending rows; 6.6 notes which items are confirmed. |
