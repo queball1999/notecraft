@@ -1639,4 +1639,3 @@ notebook-props-storage-markdown = A folder of Markdown pages.
 notebook-props-storage-onenote = OneNote format. Pages are saved in the notebook's OneNote section files (.one).
 notebook-props-storage-none = Not stored on disk.
 backstage-notebook-properties = Notebook Properties...
-ribbon-draw-blocked-tip = Drawing is not available in a notebook stored in OneNote format yet. Switch the notebook to a Markdown folder in File > Info to draw.

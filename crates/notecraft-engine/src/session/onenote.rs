@@ -14,14 +14,12 @@ use notecraft_storage::{PageEncoding, PageText};
 use super::saving::SaveOutcome;
 use super::Session;
 use crate::onenote_store::{
-    hash_bytes, write_section_file, Loaded, OneNoteBook, SaveError, SavePage, WriteOutcome,
+    hash_bytes, ink_baselines, write_section_plan, InkSnapshot, Loaded, OneNoteBook, SaveError,
+    SavePage, WriteOutcome, WritePlan,
 };
 
 /// Said when a structure change is asked of a notebook stored in OneNote format.
 pub const NOT_YET: &str = "This change is not available in a notebook stored in OneNote format yet. Switch the notebook to Markdown in Notebook Properties to make it.";
-
-/// Said when a drawing command is run in a notebook stored in OneNote format.
-pub const DRAWING_BLOCKED: &str = "Drawing is not available in a notebook stored in OneNote format yet. Switch the notebook to Markdown in Notebook Properties to draw.";
 
 impl Session {
     /// Whether notebook `id` is stored in OneNote format.
@@ -93,6 +91,15 @@ impl Session {
     /// same id.
     pub fn adopt_onenote(&mut self, mut loaded: Loaded) {
         let id = loaded.notebook.id.clone();
+        // The custom tags the files carry join the gallery (with their icon and colors), so a
+        // page that is written again names them as they were (docs/onenote-write.md 19.3).
+        for def in loaded.tags.custom() {
+            if self.tags.get(&def.slug).is_none() {
+                let _ = self
+                    .tags
+                    .add_custom(&def.name, def.icon, def.font_color, def.highlight);
+            }
+        }
         let texts = std::mem::take(&mut loaded.book.texts);
         let media = loaded.book.media_root();
         if let Err(err) = std::fs::create_dir_all(&media) {
@@ -215,7 +222,26 @@ impl Session {
         }
         // Pages the session has not shown are not in `page_sources`: they are copied.
         let regenerate: BTreeSet<String> = std::iter::once(page_id.to_owned()).collect();
-        let outcome = write_section_file(&root, &sec_snapshot, &pages, &regenerate, &confirmed);
+        // Strokes and shapes the person drew, erased, or moved are written from the page; ink
+        // that is as the file has it stays as the file has it (docs/onenote-write.md 19.1).
+        let now = InkSnapshot::of_text(
+            &self
+                .file_text(page_id)
+                .and_then(Result::ok)
+                .unwrap_or_default(),
+        );
+        let mut ink_changed: BTreeSet<String> = BTreeSet::new();
+        if self.onenote_ink_changed(&owner, &sec_snapshot, page_id, &now) {
+            ink_changed.insert(page_id.to_owned());
+        }
+        let plan = WritePlan {
+            regenerate,
+            confirmed,
+            ink_changed,
+            tags: self.tags().clone(),
+            ..WritePlan::default()
+        };
+        let outcome = write_section_plan(&root, &sec_snapshot, &pages, &plan);
         match outcome {
             Ok(WriteOutcome::NeedsConfirm(needs)) => {
                 if let Some(book) = self.onenote.get_mut(&owner) {
@@ -239,6 +265,9 @@ impl Session {
                             }
                         }
                     }
+                }
+                if let Some(book) = self.onenote.get_mut(&owner) {
+                    book.ink_base.insert(page_id.to_owned(), now);
                 }
                 self.saving.dirty.remove(page_id);
                 if let Some(Ok(text)) = self.file_text(page_id) {
@@ -265,6 +294,33 @@ impl Session {
                 tracing::warn!(page = %page_id, "cannot save to OneNote format: {why}");
                 SaveOutcome::Failed(why)
             }
+        }
+    }
+
+    /// Whether the strokes or shapes of `page_id` differ from what its file has (so the ink of
+    /// the page is written again and the file's ink containers are dropped).
+    fn onenote_ink_changed(
+        &mut self,
+        owner: &str,
+        sec: &crate::onenote_store::OneSection,
+        page_id: &str,
+        now: &InkSnapshot,
+    ) -> bool {
+        let Some(book) = self.onenote.get_mut(owner) else {
+            return false;
+        };
+        if !book.ink_base.contains_key(page_id) {
+            // No baseline (a page that moved in, or an outside change cleared it): read it
+            // from the file, which is the file the page was read from.
+            if let Some(found) = ink_baselines(&book.root, sec) {
+                for (id, snap) in found {
+                    book.ink_base.entry(id).or_insert(snap);
+                }
+            }
+        }
+        match book.ink_base.get(page_id) {
+            Some(base) => base != now,
+            None => !now.is_empty(),
         }
     }
 
@@ -310,6 +366,9 @@ impl Session {
             return;
         };
         if let Some(book) = self.onenote.get_mut(&owner) {
+            for page in &sec.pages {
+                book.ink_base.remove(&page.id);
+            }
             if let Some(slot) = book.section_mut(&sec.id) {
                 slot.hash = again.hash;
                 slot.ours = false;
@@ -378,6 +437,9 @@ impl Session {
             return false;
         }
         for id in pages {
+            for book in self.onenote.values_mut() {
+                book.ink_base.remove(&id);
+            }
             self.apply_outside_onenote(&id, path);
         }
         true

@@ -23,7 +23,7 @@ mod spell;
 mod url_links;
 mod windows;
 pub use encoding::Utf8Outcome;
-pub use onenote::{DRAWING_BLOCKED, NOT_YET};
+pub use onenote::NOT_YET;
 pub use rename_links::{LinkFixOffer, LinkUpdateReport};
 pub use save::{convert_warning, ConvertOutcome};
 pub use saving::{ReadPurpose, ReadRequest, RecoveryItem, SaveOutcome, SaveState};

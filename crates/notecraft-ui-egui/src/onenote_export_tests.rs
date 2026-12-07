@@ -175,26 +175,23 @@ fn the_info_page_switches_the_format_after_a_question_and_the_status_bar_says_so
 }
 
 #[test]
-fn the_draw_tab_is_off_with_a_reason_in_onenote_format() {
+fn the_draw_tab_works_in_onenote_format() {
     let mut s = setup();
     convert(&mut s);
     s.harness.run_steps(4);
     s.harness.get_by_label("Draw").click();
     s.harness.run_steps(4);
-    assert!(s
+    assert!(!s
         .harness
         .get_by_label("Eraser")
         .accesskit_node()
         .is_disabled());
-    // The commands refuse too, with the same reason.
-    let err = s
-        .harness
+    // The drawing commands run too.
+    s.harness
         .state_mut()
         .run_command(ids::DRAW_ERASER.as_str(), serde_json::Value::Null)
         .unwrap()
-        .unwrap_err()
-        .to_string();
-    assert!(err.contains("Drawing is not available"), "{err}");
+        .unwrap();
 }
 
 #[test]

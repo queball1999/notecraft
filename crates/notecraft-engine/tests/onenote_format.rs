@@ -197,21 +197,19 @@ fn a_section_changed_by_another_program_is_a_conflict_and_nothing_is_written() {
 }
 
 #[test]
-fn drawing_is_blocked_in_onenote_format_with_a_reason() {
+fn drawing_works_in_onenote_format() {
     let tmp = tempfile::tempdir().unwrap();
     let nb = tmp.path().join("nb");
     markdown_notebook(&nb);
     let mut session = open(&nb);
     convert_to_onenote(&mut session);
-    let err = run(
+    run(
         &mut session,
         "ink.add_stroke",
         json!({ "points": [[0.0, 0.0], [10.0, 10.0]] }),
     )
-    .unwrap_err();
-    assert!(err.contains("Drawing is not available"), "{err}");
-    let err = run(&mut session, "draw.pen", Value::Null).unwrap_err();
-    assert!(err.contains("OneNote format"), "{err}");
+    .unwrap();
+    run(&mut session, "draw.pen", Value::Null).unwrap();
 }
 
 #[test]

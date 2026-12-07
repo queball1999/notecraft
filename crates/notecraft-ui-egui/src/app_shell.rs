@@ -1399,7 +1399,6 @@ impl AppShell {
                     .notebook_root(&nb.id)
                     .map(|_| self.session.is_onenote_notebook(&nb.id))
             }),
-            drawing_blocked: self.session.current_is_onenote(),
             tags: &gallery_tags,
             shape: (self.session.ink().tool() == notecraft_engine::DrawTool::Shape)
                 .then(|| self.session.ink().shape_kind().id()),

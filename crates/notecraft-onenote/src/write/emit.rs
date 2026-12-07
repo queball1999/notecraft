@@ -1111,6 +1111,9 @@ pub enum PageSource {
     /// Written from the tree, with the foreign top-level objects of the old object space
     /// (ink, shapes, printouts) attached again.
     Regenerate(SpaceOut),
+    /// Like [`PageSource::Regenerate`], but the old ink and shape containers are not attached:
+    /// the tree page carries the ink to write (docs/onenote-write.md 19.1).
+    RegenerateNoInk(SpaceOut),
 }
 
 /// What makes a section different from another one: its name and the titles, levels, and text
@@ -1180,6 +1183,8 @@ pub fn write_section_with(
         let mut ps = write_page(p, &mut ids, &mut notes, opts.page_detail, opts.link_layout)?;
         if let Some(PageSource::Regenerate(old)) = sources.get(pi) {
             super::carry::reattach_foreign(old, &mut ps.space);
+        } else if let Some(PageSource::RegenerateNoInk(old)) = sources.get(pi) {
+            super::carry::reattach_foreign_with(old, &mut ps.space, true);
         }
         pages.push(ps);
     }

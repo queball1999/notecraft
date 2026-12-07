@@ -1,6 +1,6 @@
 # OneNote write: design for saving and exporting in OneNote's own format (PR 3.18 to 3.20)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-07. Change: 18.9 (new): batch 8 results, shapes, page color, rule lines, and alignment confirmed in OneNote; earlier: section 18 (new): shapes, page color, rule lines written, NoteCraft shapes exported, the ink alignment checked and fixed, batch 8 (feat/onenote-write-shapes); earlier: 17.8 (new): batch 7 results, ink writing confirmed in OneNote; earlier: section 17 (new): ink is written (pen look decoded, one container per stroke, NoteCraft strokes exported), shapes are not, batch 7 (feat/onenote-write-ink); earlier: section 16 (new): batch 5 shows the refused pages come from non-ASCII text without its null terminator; fixed; batch 6; earlier: section 15 (new): the fourth hand check (batch 4): nesting fixed, the page node detail confirmed as the sync mark cause, R6 probably a collision, links still flagged, the link code review, and the batch 5 files (fix/onenote-writer-batch4); earlier: section 14 (new): the third hand check (batch 3): the link layout, nested bullets, and the red mark traced to the page sync (fix/onenote-writer-batch3); earlier: section 13 (new): structure changes, search, and the Recycle Bin in a notebook stored in OneNote format (feat/onenote-format-ops); earlier: section 12 (new): the second OneNote hand check (batch 2) and the fixes for the two rejected files, the warning marks, and the lost note tags (fix/onenote-writer-batch2); earlier: section 10.2 updated: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback are built (feat/notebook-properties); earlier: section 11 (new): the OneNote acceptance fix (fix/onenote-writer-accept), section 8 records the first rejection; earlier: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-07. Change: section 19 (new): drawing unblocked in a notebook stored in OneNote format (maintainer decision of 2026-12-07), canvas strokes and shapes written on save without doubling, the shape warning, custom tag icons and colors from the session gallery, batch 9 (feat/onenote-drawing-tags); earlier: 18.9 (new): batch 8 results, shapes, page color, rule lines, and alignment confirmed in OneNote; earlier: section 18 (new): shapes, page color, rule lines written, NoteCraft shapes exported, the ink alignment checked and fixed, batch 8 (feat/onenote-write-shapes); earlier: 17.8 (new): batch 7 results, ink writing confirmed in OneNote; earlier: section 17 (new): ink is written (pen look decoded, one container per stroke, NoteCraft strokes exported), shapes are not, batch 7 (feat/onenote-write-ink); earlier: section 16 (new): batch 5 shows the refused pages come from non-ASCII text without its null terminator; fixed; batch 6; earlier: section 15 (new): the fourth hand check (batch 4): nesting fixed, the page node detail confirmed as the sync mark cause, R6 probably a collision, links still flagged, the link code review, and the batch 5 files (fix/onenote-writer-batch4); earlier: section 14 (new): the third hand check (batch 3): the link layout, nested bullets, and the red mark traced to the page sync (fix/onenote-writer-batch3); earlier: section 13 (new): structure changes, search, and the Recycle Bin in a notebook stored in OneNote format (feat/onenote-format-ops); earlier: section 12 (new): the second OneNote hand check (batch 2) and the fixes for the two rejected files, the warning marks, and the lost note tags (fix/onenote-writer-batch2); earlier: section 10.2 updated: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback are built (feat/notebook-properties); earlier: section 11 (new): the OneNote acceptance fix (fix/onenote-writer-accept), section 8 records the first rejection; earlier: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
 
 This doc is the design review step of PR 3.18 to 3.20 (build_plan/05-phase-3-polish-parity.md). It answers decision 15 ("NoteCraft writes `.one` sections and `.onepkg` packages (File > Export, Save As), and a notebook can be stored in OneNote format. Markdown stays the default; the user can switch a notebook's format at any time. The maintainer confirms each writer output opens in OneNote."). PR 3.19 built the writer and the reverse mapping (section 9); the engine side (PR 3.20) is not built. Read docs/onenote-import.md sections 0, 9, 9b, 10, and 11 first: this doc uses their names (the reader `notecraft-onenote`, the mapping crate `notecraft-onenote-import`, "observed", the import report) without repeating them.
 
@@ -242,7 +242,7 @@ My Notebook/                       <- the notebook root (maybe in OneDrive or a 
 
 1. The session marks the page dirty; the existing auto-save timer fires (1.5 s after the last edit, at most 30 s while typing, on focus loss, page change, quit). `save_page` sees the OneNote store and calls `OneNoteStore::save_section`.
 2. Conflict check first (section 3.5). If the section file on disk is not the one last read or written, nothing is written.
-3. Build the section tree: pages in order and level; a page whose text hash equals the hash at load or last write is carried unchanged (`PageSource::Copy`, the page keeps its object space, revisions, version pages, and author objects); a touched page is regenerated from its text through the export mapping (`PageSource::Regenerate`), which keeps its page GUID and re-attaches the foreign top level objects (section 2.2). Ink strokes are not written, so a regenerated page that has ink is a loss (below).
+3. Build the section tree: pages in order and level; a page whose text hash equals the hash at load or last write is carried unchanged (`PageSource::Copy`, the page keeps its object space, revisions, version pages, and author objects); a touched page is regenerated from its text through the export mapping (`PageSource::Regenerate`), which keeps its page GUID and re-attaches the foreign top level objects (section 2.2). A regenerated page keeps the ink OneNote has when its ink was not touched, and writes the page's own strokes and shapes when it was (section 19.1); shapes that OneNote cannot keep as shapes are a loss (below, section 19.2).
 4. Write the bytes in memory (bounded), run `write::strict::check` (always in debug builds and tests; in release builds it checks that the reader reads the page count back), write to a temp file next to the target and replace it through craft-atomic. A crash leaves the old section intact.
 5. Record the new file hash, size, and modified time; clear the dirty flag; the watcher echo of this write is ignored through the same `own_writes` list as markdown saves.
 6. A failed write (sharing violation because OneNote has the file open, no space, a read-only share) keeps the page dirty and raises the existing save failure toast and status line: "Cannot save to OneNote format: <reason>. Close the notebook in OneNote or switch to Markdown."
@@ -295,7 +295,7 @@ Switching back and forth is lossless for NoteCraft content in E (section 2.1) an
 
 | Feature | In OneNote format | How the UI says it |
 |---|---|---|
-| Drawing (the Draw tab: pens, highlighters, shapes, eraser, lasso as drawing tools, ink to shape and text) | **Blocked** until ink is written (maintainer decision 5; the writer does not write ink until PR 3.18's structures are written). The tools are disabled | Each disabled Draw tool has the tooltip "Drawing is not available in a notebook stored in OneNote format yet. Switch the notebook to Markdown in Notebook Properties." The command `draw.*` returns the same text as its error |
+| Drawing (the Draw tab: pens, highlighters, shapes, eraser, lasso as drawing tools, ink to shape and text) | Works since 2026-12-07 (decision 5 changed, section 19): strokes and shapes are written on save; turned, filled, and gallery-less shapes become ink outlines | The confirmation of section 3.4 names those shapes before the first save that changes them (19.2). Before 2026-12-07 the tools were disabled with a tooltip |
 | Editing page text in another editor | Not possible: pages are not files | Notebook Properties and File > Info say "Stored in OneNote format" |
 | Page frontmatter, unknown keys, HTML and other markdown constructs with no OneNote form | Not kept in the `.one` (written as text or dropped, section 1.8) | The confirmation of section 3.4 before the first overwrite of a page that would lose content; status bar item tooltip |
 | Page links | Written as text until a link structure is written | Status bar item tooltip |
@@ -446,9 +446,11 @@ A writer PR is not done until items 1, 2, and 4 pass for the structures it adds.
 |---:|---|
 | 1 | Edit `.one` files directly: option (a2), no working copy in the settings folder. Section 3.2's recommendation of option (a) is overruled; PR 3.20 step 1 rewrites section 3 for (a2) (the engine loads pages from the OneNote tree and saves each change back to the `.one` file through the writer, with craft-atomic, the crash journal, and outside edit detection), and re-estimates PR 3.20. |
 | 3 | Current Microsoft 365 desktop must open every file; OneNote 2016 and 2019 are best effort, results recorded in section 8. |
-| 5 | Drawing is blocked in a notebook stored in OneNote format until PR 3.18 observes ink and the writer writes it: the Draw tab tools are disabled there, with a tooltip that says why. |
+| 5 | Superseded on 2026-12-07 (see the note below the table): drawing is available in a notebook stored in OneNote format. It was: blocked until PR 3.18 observes ink and the writer writes it, with the Draw tab tools disabled and a tooltip. |
 | 6 | Preservation: the hybrid of section 2.2, with a confirmation before the first overwrite of a page that loses content. |
 | 2, 4, 7 to 14 | Not answered individually; the recommended answers in 7.2 apply until the maintainer says otherwise. |
+
+Change of 2026-12-07: the maintainer changed decision 5. Drawing is no longer blocked in a notebook stored in OneNote format: the Draw tab tools are enabled and the drawing commands run. Ink and shapes are written to the `.one` file on save (section 19). The reasons for the block (ink and shapes were not written) no longer hold after batches 7 and 8.
 
 ### 7.3 Estimates per PR
 
@@ -684,7 +686,7 @@ Export (`notecraft-onenote-export`):
 
 - Optional page properties are still fewer than OneNote's. A comparison of the regenerated sample section with the sample itself (property ids per object type) shows what OneNote writes on every object and the writer does not: on the page node an entity GUID, both authors, two time stamps and a set of margin and origin values; on outlines an indent distance array and alignments; on outline elements the creation time and both authors; on text objects a modified time and one flag (0x34DD, always true). B1 and C01 show that OneNote accepts files without them, so they are not added blind.
 - One transaction and one revision per object space (section 11.3) are unchanged.
-- The tag gallery of a session is not handed to the export by the engine yet (`ExportSection::tags` is `None` there), so custom tags are written with a plain dot icon and no colors until the engine passes the gallery.
+- The tag gallery of a session was not handed to the export by the engine (`ExportSection::tags` was `None`), so custom tags were written with a plain dot icon and no colors. Fixed in section 19.3.
 
 ### 12.5 Batch 3 (the hand check of this fix)
 
@@ -1096,6 +1098,96 @@ Still blocked (decision 7.2a; not changed here). What remains: the hand check of
 
 All ten files open in OneNote with no error and no sync mark, and the maintainer reports them working: the line and arrow (SH1), the closed shapes (SH2), the axes (SH3), colored and weighted shapes (SH4), the shapes sample and the ink-to-shape sample regenerated (SH5, SH6), page colors (PC1, so 0x1D2A is a COLORREF as read), rule line presets (RL1), the highlighter over a text line (AL1), and the control. Shapes, page color, rule lines, and the ink and text alignment are confirmed.
 
+## 19. Drawing in a notebook stored in OneNote format, and custom tags (feat/onenote-drawing-tags)
+
+The maintainer unblocked drawing in a notebook stored in OneNote format on 2026-12-07, after batches 7 and 8 confirmed ink, shapes, page color, rule lines, and alignment in OneNote. This section says what changed and what batch 9 asks of OneNote. Structure facts from the maintainer's own tags sample are marked (observed); nothing from the sample is recorded beyond ids and sets.
+
+### 19.1 What a save does with ink
+
+- The Draw tab and the drawing commands work in a OneNote-format notebook; the gate (`drawing_blocked` in the command registry, the disabled Draw tab, its tooltip, and `DRAWING_BLOCKED`) is gone.
+- The strokes and shapes of a page's canvas block are what the page shows. The store keeps, for each page, the strokes and shapes it had when it was read from its section file or last written (`OneNoteBook::ink_base`, `InkSnapshot`); a page moved in from another section gets its baseline from a re-read of the file.
+- On a save of a page, the page's strokes and shapes are compared with that baseline.
+  - Equal (ink untouched, for example a text edit): the page is written as before (`PageSource::Regenerate`), so the ink containers OneNote has stay as they are, with every property, also the ones NoteCraft does not know. No ink is passed to the writer.
+  - Different (a stroke drawn, erased, or moved, or a shape added, moved, or removed): the page is written with `PageSource::RegenerateNoInk`. The export passes the canvas strokes and shapes (`ExportPage::ink`, `ExportPage::shapes`, section 17.2 and 18.2), and `reattach_foreign_with(old, new, drop_ink = true)` leaves the old ink and shape containers, and the counters and summary that go with them, behind. Other foreign objects (printouts) are still attached. A page erased down to no ink gets none.
+  - A page that is not saved at all, or a page of the section that was not edited, stays `PageSource::Copy` (the object space is copied as read, byte for byte after decoding).
+- `reattach_foreign` keeps its signature (it calls `reattach_foreign_with(old, new, false)`). `PageSource` has the new variant `RegenerateNoInk`.
+- After a successful write the page's baseline is the strokes it now has; an outside change to the section file, or a page reloaded from it, clears the baseline.
+- The text outline is placed at the position of the page's first container (`text_origin`, section 18.4) when the page has a canvas block, as the export does.
+
+### 19.2 The warning
+
+A page whose ink is rewritten can contain shapes OneNote cannot keep as shapes: a turned shape, a shape with a fill, and a shape of a kind OneNote's gallery does not have (pentagon, stars, and so on). They are written as ink outlines (a fill is dropped). This is the existing hybrid confirmation (decision 6, section 3.4): the page is not saved yet and the question bar appears; Save anyway is `notebook.onenote_confirm_save`, Keep editing is `notebook.onenote_cancel_save` (stable ids since PR 3.20, no new command). The line the bar shows for these shapes:
+
+> Shapes that OneNote cannot keep as shapes (turned, filled, or of a kind OneNote does not have) will be saved as plain ink outlines or without their fill, and cannot be edited as shapes afterwards (N): <first example, for example "rectangle turned 30 degrees: written as ink">
+
+Ink textures (pencil, rainbow, and the like, which OneNote has no pen for) raise the existing line "Ink textures written as plain pens (N)" the same way. A page whose ink is untouched never asks about ink: its objects are kept. A shape OneNote drew is read back with its kind and box, so it is a shape again on the next save, with no warning.
+
+### 19.3 Custom tags
+
+- The engine passes the session's tag gallery to the export (`collect_with`, `section_export`, `package_export`, `folder_export`, and `WritePlan::tags` for a save), where it was `None` (the built-in gallery) before, so custom tags are no longer written as a plain dot with no colors.
+- A custom tag is written as a shared definition (JCID 0x00120043) with the observed set: ActionItemSchemaVersion (0x3473, 0), ActionItemType (0x3463; 30 and up for a custom tag, the place in the default gallery for a default one), NoteTagShape (0x3464), NoteTagPropertyStatus (0x3467), and the label (0x3468) (observed in the tags sample: the default tags have status 15 and a shape, a custom tag with a label and no icon has shape 0 and status 1). The text color (0x3466) and the highlight color (0x3465) are written as COLORREF when the tag has them, with status bits 1 (label), 2 (text color), 4 (highlight), 8 (icon) as the specification says; the sample has no custom tag with colors or an icon, so those two properties and the icon bit are written from the specification and confirmed only by batch 9 (T1, T2).
+- Session side: when a notebook is opened from OneNote files, its custom tags join the session's gallery with their icon and colors, so a page written again names them as they were.
+- Import side: a custom tag's shape now maps back to a gallery icon (the inverse of the table below); before, every custom tag came back as a dot.
+
+NoteTagShape per gallery icon (the shape numbers of [MS-ONE] 2.3.86). Observed in a real file (the tags sample): To Do 3, Important 13, Question 15, no icon 0.
+
+| Gallery icon | Shape | Gallery icon | Shape |
+|---|---:|---|---:|
+| checkbox | 3 (observed) | person | 18 |
+| star | 13 (observed) | pin | 22 |
+| question | 15 (observed) | phone | 109 |
+| marker | 0 with a highlight, else 13 | globe | 124 |
+| bulb | 21 | key | 27 |
+| alert | 17 | flag | 14 |
+| film | 122 | book | 132 |
+| note | 121 | quote | 123 |
+| pencil | 136 | chat | 24 |
+| mail | 106 | calendar | 19 |
+| callback | 110 | briefcase | 118 |
+| heart | 142 | dot | 36 |
+
+Not mapped, or not exact:
+- The icon color of a gallery tag (`TagDef::icon_color`): OneNote's definition has no property for it (it draws each icon itself), so it is not written.
+- The marker icon has no shape of its own: it is written as shape 0 (no icon) when the tag has a highlight color, which the import reads back as a marker, and as the star (13) otherwise, which the import reads back as a star.
+- Every shape other than 0, 3, 13, and 15 is taken from the published list and is not yet seen in a real file; batch 9 T1 shows the icon of each, and a wrong picture is fixed by changing one table entry.
+- A OneNote shape with no gallery icon reads back as a dot (reported as an approximated icon).
+- The default tags that have two entries in OneNote's own list (the To Do priority tags, the project tags) keep their special shapes; they are default tags and never custom.
+
+### 19.4 Tests
+
+- `crates/notecraft-engine/tests/onenote_drawing.rs`: drawing commands are not refused; strokes and a shape drawn through the commands survive a save and a re-open; an erase and a second save leave one stroke and the shape and fewer ink containers than before (nothing is written twice), and a text-only save keeps the same ink object ids; the untouched second page keeps its object space; a turned rectangle and a star ask before the save with the warning above and are strokes after Save anyway; a custom tag with icon and colors written by the engine is learned by a fresh session, and written again after a text edit.
+- `crates/notecraft-onenote/tests/writer_ink.rs`: `regenerating_without_the_old_ink_writes_the_new_strokes_once` (the plain regenerate draws old and new, the no-ink variant only the new).
+- `crates/notecraft-engine/tests/onenote_tags_roundtrip.rs`: `every_icon_survives_the_trip_into_an_empty_gallery` (22 icons, with colors, through the writer and the import); the import unit test for a pin.
+- `crates/notecraft-engine/tests/onenote_format.rs` and the UI test `the_draw_tab_works_in_onenote_format` replace the two tests that checked the block.
+- `crates/notecraft-engine/tests/onenote_write_out9.rs`: the synthetic items of batch 9 are strict clean and read back with the strokes, shapes, and distinct tag shapes.
+
+### 19.5 Decision 7.2a, item 5
+
+Changed by the maintainer on 2026-12-07: see the dated note under 7.2a. Section 3.9's drawing row and section 3.4 step 3 are updated; sections 17.4 and 18.7 keep their text as the record of what was open.
+
+### 19.6 Batch 9
+
+`NOTECRAFT_WRITER_OUT=<folder> [NOTECRAFT_ONENOTE_SAMPLES=<samples>] cargo test -p notecraft-engine --test onenote_write_out9 write_batch9 -- --ignored` writes seven items and a checklist. Close batches 5 to 8 first.
+
+| Item | What it isolates |
+|---|---|
+| B9-E1 engine drawn notebook (folder) | A markdown notebook converted to OneNote format, then drawn on through the commands: red, blue, and green strokes, a rectangle, a thick red ellipse, an arrow, the green stroke erased, saved twice (page 1); an untouched page (page 2); a turned rectangle and a star saved as ink after the warning (page 3). Ink after a draw and an erase; shapes after a rewrite; no doubled strokes |
+| B9-E2 real ink edited (folder, samples) | A real pen page opened in NoteCraft: a stroke and an ellipse added, one old stroke erased. Ink OneNote drew, rewritten by NoteCraft |
+| B9-E3 real ink text edit (folder, samples) | A real page with ink in text, a line of text added. Ink kept as it is when untouched |
+| B9-T1 custom tag icons | Twenty-two custom tags, one icon each (checkbox and marker left out), each in a font color |
+| B9-T2 custom tag colors | Text color only, highlight only, both, neither, and a dot with a text color |
+| B9-T3 real tags regenerated (samples) | The real tags sample imported with its gallery and exported again |
+| B9-C1 control | One plain text page |
+
+Reading the results: E1 page 1 fails with page 2 passing, the ink objects written after a draw and an erase; a doubled stroke, the old containers were kept; E2 or E3 fail with E1 passing, something real pages have that synthetic ones lack; T1 icons missing, the shape table of 19.3; T2 colors missing, the status bits or the two color properties; T3 alone, something in real tags.
+
+### 19.7 Not done
+
+- Shape fill and rotation as OneNote shapes (no property observed), so a turned or filled shape stays an ink outline.
+- A pen eraser or lasso over shapes OneNote drew is the same as over NoteCraft shapes; nothing OneNote-specific was added.
+- Custom tag icons other than 3, 13, 15, and 0 are unverified until batch 9 is checked.
+- Tags in the search index of a OneNote-format notebook (13.4) are still missing.
+
 ## Revision history
 
 | Date | Phase | Change |
@@ -1117,3 +1209,4 @@ All ten files open in OneNote with no error and no sync mark, and the maintainer
 | 2026-12-06 | 3 | 17.8 (new): batch 7 results: all ten ink files open; ink writing confirmed; the I7 offset is the test placement. |
 | 2026-12-06 | 3 | Section 18 (new, feat/onenote-write-shapes): shapes decoded and written, NoteCraft shapes exported, page color and rule lines written, ink alignment checked (mismatch found, fixed), batch 8; 17.3 and 17.7 point to it. |
 | 2026-12-07 | 3 | 18.9 (new): batch 8 results: all ten files work; shapes, page color, rule lines, and alignment confirmed. |
+| 2026-12-07 | 3 | Section 19 (new, feat/onenote-drawing-tags): drawing unblocked in a notebook stored in OneNote format (decision 7.2a changed), the store writes canvas strokes and shapes and drops the old ink containers only when the ink was touched, the warning for shapes OneNote cannot keep, the session's tag gallery passed to the export, custom tag icons and colors, batch 9. 3.4, 3.9, 7.2a, 12.4 updated. |

@@ -205,3 +205,48 @@ fn no_more_than_nine_tags_on_a_paragraph() {
     // The tenth stays text.
     assert!(t.contains("#movie"), "{t}");
 }
+
+#[test]
+fn every_icon_survives_the_trip_into_an_empty_gallery() {
+    for icon in TagIcon::ALL {
+        if matches!(icon, TagIcon::Checkbox | TagIcon::Marker) {
+            continue;
+        }
+        let mut set = TagSet::default();
+        let slug = set
+            .add_custom("Mine", icon, Some(0x12_3456), Some(0xAB_CDEF))
+            .unwrap();
+        let section = ExportSection {
+            name: "Tags".into(),
+            pages: vec![ExportPage {
+                title: "T".into(),
+                level: 1,
+                source: format!("#{slug} text\n"),
+                ..ExportPage::default()
+            }],
+            tags: Some(set),
+            ..ExportSection::default()
+        };
+        let s = export_section(&section, &NoMedia, &mut ExportReport::default());
+        // A fresh gallery has never heard of the tag: the import rebuilds it from the file.
+        let w = write_section(&s, &WriteOptions::default()).unwrap();
+        let back = read_section(&w.bytes, &NoFiles, &ReadOptions::default())
+            .unwrap()
+            .value;
+        let imp = import_section(
+            &back,
+            &[],
+            ImportOptions {
+                notebook_name: "Notes".into(),
+                source_name: "Notes.one".into(),
+                tags: TagSet::default(),
+                fallback_section_name: None,
+                report_page: false,
+            },
+        );
+        let def = imp.tags.get("mine").unwrap();
+        assert_eq!(def.icon, icon, "{icon:?}");
+        assert_eq!(def.font_color, Some(0x12_3456));
+        assert_eq!(def.highlight, Some(0xAB_CDEF));
+    }
+}

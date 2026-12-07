@@ -531,8 +531,12 @@ fn stage_files(
     };
     match to {
         StorageKind::OneNote => {
-            let mut collected = crate::onenote_export::collect(root, &ExportScope::Notebook)
-                .map_err(|e| e.to_string())?;
+            let mut collected = crate::onenote_export::collect_with(
+                root,
+                &ExportScope::Notebook,
+                Some(session.tags()),
+            )
+            .map_err(|e| e.to_string())?;
             let first = collected
                 .folder_files(&crate::onenote_export::write_options())
                 .map_err(|e| e.to_string())?;
@@ -586,7 +590,7 @@ fn preflight(
 ) -> Result<CommandOutput, CommandError> {
     let (report, sections, pages): (Vec<String>, usize, usize) = match target {
         StorageKind::OneNote => {
-            let out = crate::onenote_export::folder_export(root)
+            let out = crate::onenote_export::folder_export(root, Some(session.tags()))
                 .map_err(|err| bad_for(id, err.to_string()))?;
             (out.report_lines(), out.sections, out.pages)
         }

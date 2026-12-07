@@ -145,6 +145,15 @@ fn page_node(space: &SpaceOut) -> Option<usize> {
 /// everything they reference, and list them under the page node of `new`. Returns how many
 /// top-level objects were attached.
 pub fn reattach_foreign(old: &SpaceOut, new: &mut SpaceOut) -> usize {
+    reattach_foreign_with(old, new, false)
+}
+
+/// [`reattach_foreign`] with the option of docs/onenote-write.md 19.1: with `drop_ink` the ink
+/// containers (strokes and shapes, JCID 0x00060014) and the page counters and summary that go
+/// with them are left behind, because the caller writes the page's ink again from its own
+/// strokes and shapes and keeping the old containers would draw every stroke twice. Other
+/// foreign objects (printouts) are still attached.
+pub fn reattach_foreign_with(old: &SpaceOut, new: &mut SpaceOut, drop_ink: bool) -> usize {
     let Some(old_pn) = page_node(old) else {
         return 0;
     };
@@ -159,7 +168,7 @@ pub fn reattach_foreign(old: &SpaceOut, new: &mut SpaceOut) -> usize {
         matches!(
             j & jcid::MASK,
             jcid::OUTLINE_NODE | jcid::IMAGE_NODE | jcid::EMBEDDED_FILE_NODE
-        )
+        ) || (drop_ink && j & jcid::MASK == crate::observed::ids::jcid::INK_CONTAINER)
     };
     let tops: Vec<ExGuid> = ops
         .oids(prop::ELEMENT_CHILD_NODES)

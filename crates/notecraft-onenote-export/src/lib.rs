@@ -1008,7 +1008,19 @@ pub fn export_page(
     media: &dyn Media,
     report: &mut ExportReport,
 ) -> Page {
-    map_page(p, section, scope, &TagSet::default(), media, report)
+    export_page_with(p, section, scope, &TagSet::default(), media, report)
+}
+
+/// Map one page with the tag gallery its `#name` tags are looked up in.
+pub fn export_page_with(
+    p: &ExportPage,
+    section: &str,
+    scope: &str,
+    tags: &TagSet,
+    media: &dyn Media,
+    report: &mut ExportReport,
+) -> Page {
+    map_page(p, section, scope, tags, media, report)
 }
 
 /// Map one section.
