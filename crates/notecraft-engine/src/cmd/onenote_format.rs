@@ -83,6 +83,11 @@ fn copy_tree(src: &Path, dst: &Path, top: bool) -> std::io::Result<()> {
         if kind.is_symlink() {
             continue;
         }
+        // The format marker of a notebook in OneNote format is not copied: a copy gets its own
+        // (`onenote_meta::adopt_copy`).
+        if top && name_text == notecraft_storage::meta::MARKER_FILE_NAME {
+            continue;
+        }
         if kind.is_dir() {
             if top && name_text == ".notecraft" {
                 copy_notebook_dir(&from, &dst.join(&name))?;
@@ -212,6 +217,8 @@ pub(super) fn save_as(
             check_new_folder(id, dir)?;
             copy_tree(&root, dir, true)
                 .map_err(|err| io_err(id, "The notebook could not be copied", err))?;
+            crate::onenote_meta::adopt_copy(&root, dir)
+                .map_err(|err| io_err(id, "The notebook settings could not be saved", err))?;
             Ok(CommandOutput {
                 value: json!({ "path": path.trim(), "format": format, "findings": 0 }),
             })
@@ -409,12 +416,15 @@ pub(super) fn convert(
     // Two conversions in one second must not share a kept-aside folder.
     let mut tag = secs.to_string();
     let mut n = 1;
-    while root
-        .join(CONVERT_DIR)
-        .join(format!("{}-{tag}", now.id()))
-        .exists()
-        && n < 1000
-    {
+    let taken = |tag: &str| {
+        let name = format!("{}-{tag}", now.id());
+        root.join(CONVERT_DIR).join(&name).exists()
+            || notecraft_storage::meta::meta_path(&root, "history")
+                .join("convert")
+                .join(&name)
+                .exists()
+    };
+    while taken(&tag) && n < 1000 {
         n += 1;
         tag = format!("{secs}-{n}");
     }
@@ -431,7 +441,15 @@ pub(super) fn convert(
             Some(write_backup(&root, &primary, &fallback).map_err(|why| bad_for(id, why))?);
     }
     let backup_shown = backup_done.as_ref().map(|b| {
-        if b.fallback {
+        if b.fallback && target == StorageKind::OneNote {
+            // The zip is in the notebook's `.notecraft` folder while the conversion runs and in
+            // NoteCraft's data folder for the notebook afterwards.
+            let name = b.path.file_name().map(|n| n.to_string_lossy().into_owned());
+            format!(
+                "history/convert/{} in NoteCraft's data folder for this notebook",
+                name.unwrap_or_default()
+            )
+        } else if b.fallback {
             b.path
                 .strip_prefix(&root)
                 .unwrap_or(&b.path)
@@ -448,7 +466,7 @@ pub(super) fn convert(
         tag: &tag,
         backup: backup_shown.clone(),
     };
-    let aside_rel = swap.aside_rel();
+    let aside_rel = swap.aside_shown();
     let mut staged = Staged::default();
     let session_ref: &Session = session;
     let swapped = convert_files::run(
@@ -474,6 +492,16 @@ pub(super) fn convert(
         SwapError::Failed(why) => bad_for(id, why),
         SwapError::Crashed(at) => bad_for(id, format!("The conversion stopped at {at:?}.")),
     })?;
+    // The backup zip kept in the notebook moved with the rest of `.notecraft`.
+    if let Some(b) = backup_done.as_mut() {
+        if b.fallback && target == StorageKind::OneNote {
+            if let Some(name) = b.path.file_name() {
+                b.path = notecraft_storage::meta::meta_path(&root, "history")
+                    .join("convert")
+                    .join(name);
+            }
+        }
+    }
     // Show the notebook again, read in its new format.
     let index = session
         .notebooks()

@@ -1,6 +1,6 @@
 # OneNote write: design for saving and exporting in OneNote's own format (PR 3.18 to 3.20)
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-07. Change: section 20 (new, test/onenote-structure-batch10): batch 10 asks OneNote to open a notebook changed by structure commands, a new section is placed before the groups so the table of contents and a reopen agree, the acceptance record gains the package and notebook folder rows and the pending checks; earlier: Phase 3 close, docs part (PR 3.13): update notes added to the as-built text that batches 6 to 9 made stale (links written, ink and shapes written, drawing no longer blocked); earlier: 19.8 (new): batch 9 results, drawing in OneNote format and custom tags confirmed; earlier: section 19 (new): drawing unblocked in a notebook stored in OneNote format (maintainer decision of 2026-12-07), canvas strokes and shapes written on save without doubling, the shape warning, custom tag icons and colors from the session gallery, batch 9 (feat/onenote-drawing-tags); earlier: 18.9 (new): batch 8 results, shapes, page color, rule lines, and alignment confirmed in OneNote; earlier: section 18 (new): shapes, page color, rule lines written, NoteCraft shapes exported, the ink alignment checked and fixed, batch 8 (feat/onenote-write-shapes); earlier: 17.8 (new): batch 7 results, ink writing confirmed in OneNote; earlier: section 17 (new): ink is written (pen look decoded, one container per stroke, NoteCraft strokes exported), shapes are not, batch 7 (feat/onenote-write-ink); earlier: section 16 (new): batch 5 shows the refused pages come from non-ASCII text without its null terminator; fixed; batch 6; earlier: section 15 (new): the fourth hand check (batch 4): nesting fixed, the page node detail confirmed as the sync mark cause, R6 probably a collision, links still flagged, the link code review, and the batch 5 files (fix/onenote-writer-batch4); earlier: section 14 (new): the third hand check (batch 3): the link layout, nested bullets, and the red mark traced to the page sync (fix/onenote-writer-batch3); earlier: section 13 (new): structure changes, search, and the Recycle Bin in a notebook stored in OneNote format (feat/onenote-format-ops); earlier: section 12 (new): the second OneNote hand check (batch 2) and the fixes for the two rejected files, the warning marks, and the lost note tags (fix/onenote-writer-batch2); earlier: section 10.2 updated: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback are built (feat/notebook-properties); earlier: section 11 (new): the OneNote acceptance fix (fix/onenote-writer-accept), section 8 records the first rejection; earlier: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-12-04. Last updated: 2026-12-07. Change: section 21 (new, fix/onenote-sidecar-outside): a notebook in OneNote format keeps no `.notecraft` folder, only the marker `notecraft.toml`, and NoteCraft's data lives in the per-user data folder; 20.5 (new): batch 10 results; earlier: section 20 (new, test/onenote-structure-batch10): batch 10 asks OneNote to open a notebook changed by structure commands, a new section is placed before the groups so the table of contents and a reopen agree, the acceptance record gains the package and notebook folder rows and the pending checks; earlier: Phase 3 close, docs part (PR 3.13): update notes added to the as-built text that batches 6 to 9 made stale (links written, ink and shapes written, drawing no longer blocked); earlier: 19.8 (new): batch 9 results, drawing in OneNote format and custom tags confirmed; earlier: section 19 (new): drawing unblocked in a notebook stored in OneNote format (maintainer decision of 2026-12-07), canvas strokes and shapes written on save without doubling, the shape warning, custom tag icons and colors from the session gallery, batch 9 (feat/onenote-drawing-tags); earlier: 18.9 (new): batch 8 results, shapes, page color, rule lines, and alignment confirmed in OneNote; earlier: section 18 (new): shapes, page color, rule lines written, NoteCraft shapes exported, the ink alignment checked and fixed, batch 8 (feat/onenote-write-shapes); earlier: 17.8 (new): batch 7 results, ink writing confirmed in OneNote; earlier: section 17 (new): ink is written (pen look decoded, one container per stroke, NoteCraft strokes exported), shapes are not, batch 7 (feat/onenote-write-ink); earlier: section 16 (new): batch 5 shows the refused pages come from non-ASCII text without its null terminator; fixed; batch 6; earlier: section 15 (new): the fourth hand check (batch 4): nesting fixed, the page node detail confirmed as the sync mark cause, R6 probably a collision, links still flagged, the link code review, and the batch 5 files (fix/onenote-writer-batch4); earlier: section 14 (new): the third hand check (batch 3): the link layout, nested bullets, and the red mark traced to the page sync (fix/onenote-writer-batch3); earlier: section 13 (new): structure changes, search, and the Recycle Bin in a notebook stored in OneNote format (feat/onenote-format-ops); earlier: section 12 (new): the second OneNote hand check (batch 2) and the fixes for the two rejected files, the warning marks, and the lost note tags (fix/onenote-writer-batch2); earlier: section 10.2 updated: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback are built (feat/notebook-properties); earlier: section 11 (new): the OneNote acceptance fix (fix/onenote-writer-accept), section 8 records the first rejection; earlier: section 10 (new): PR 3.20 as built (feat/onenote-export); earlier: PR 3.20 step 1: section 3 rewritten for option (a2) (edit the `.one` files directly, no working copy), PR 3.20 re-estimated to 190-320 hours; earlier: PR 3.19 built (feat/onenote-writer): section 9 (new) says what landed, the spec corrections (CRC variants, node formats, header offsets, observed table of contents ids), and the hand check of the nine files; earlier: section 7.2a (new): maintainer decisions (edit `.one` directly, Microsoft 365 first, drawing blocked until ink is observed, hybrid preservation); earlier: created, the design for decision 15 of docs/onenote-import.md section 9b (branch docs/onenote-write-design), awaiting maintainer review before any crate code.
 
 This doc is the design review step of PR 3.18 to 3.20 (build_plan/05-phase-3-polish-parity.md). It answers decision 15 ("NoteCraft writes `.one` sections and `.onepkg` packages (File > Export, Save As), and a notebook can be stored in OneNote format. Markdown stays the default; the user can switch a notebook's format at any time. The maintainer confirms each writer output opens in OneNote."). PR 3.19 built the writer and the reverse mapping (section 9); the engine side (PR 3.20) is not built. Read docs/onenote-import.md sections 0, 9, 9b, 10, and 11 first: this doc uses their names (the reader `notecraft-onenote`, the mapping crate `notecraft-onenote-import`, "observed", the import report) without repeating them.
 
@@ -84,7 +84,7 @@ These are the places where a spec made file can be valid by the text and still b
 5. What the minimum a page needs is: which of the many optional page properties (page size, margins, author, `NotebookManagementEntityGuid`, the title's date and time outlines, `LastModifiedTime`) OneNote requires to show the page normally.
 6. Style ids ("Normal", "h1" to "h6", "code" and the rest): the spec says only that the id is a string (docs/onenote-import.md 5, Styles row). The strings OneNote itself uses are needed to make a heading look like a heading (observed, section 1.9, sample S17).
 7. Object GUID and object space id conventions (fresh random GUIDs are valid by the text), and whether OneNote requires `LastModifiedTime` and `CreationTimeStamp` to be consistent with the header.
-8. Whether OneNote opens a notebook folder that contains a `.notecraft` folder (section 3.7).
+8. Whether OneNote opens a notebook folder that contains a `.notecraft` folder (section 3.7). Answered: it opens, but shows `.notecraft` as a section group (section 21).
 9. Whether file data embedded in the `.one` (`<ifndf>`) is accepted for all sizes, or OneNote expects large files in the `_onefiles` folder (`<file>` references, 2.5.27).
 10. Whether OneNote for the web, and OneNote on OneDrive, accept a desktop layout section uploaded by the user (section 7, question 9).
 
@@ -207,7 +207,7 @@ What (a2) costs: every place that reads or writes a page by path must ask "which
 
 ### 3.3 The storage seam
 
-A notebook has a `storage` kind, `markdown` (default) or `onenote`, read from `.notecraft/notebook.toml` of its root (`storage = "onenote"`, and `format = 2` so an older NoteCraft opens it read-only with the existing "newer format" message, markdown.md 11). The session asks the kind at these points only:
+Update 2026-12-07 (section 21): for a notebook in OneNote format the marker is `notecraft.toml` at the root and NoteCraft's data is outside the notebook folder; the `.notecraft` paths in this section describe the layout before that change. A notebook has a `storage` kind, `markdown` (default) or `onenote`, read from `.notecraft/notebook.toml` of its root (`storage = "onenote"`, and `format = 2` so an older NoteCraft opens it read-only with the existing "newer format" message, markdown.md 11). The session asks the kind at these points only:
 
 | Storage operation | Markdown store (unchanged) | OneNote store (new, `onenote_store` in the engine) |
 |---|---|---|
@@ -310,7 +310,7 @@ The status bar shows an item "OneNote format" for such a notebook (hidden for Ma
 
 ### 3.10 Where the format marker lives, and the acceptance question
 
-Marker: `<root>/.notecraft/notebook.toml` (as every NoteCraft notebook has it; markdown.md 2.1). Fallback if the maintainer's hand check shows OneNote refuses or complains about a `.notecraft` folder inside a notebook folder: the marker moves to the settings folder, keyed by the guid of the root `.onetoc2`, and a folder with a `.onetoc2` and no marker opens as a "OneNote folder" with a prompt to import it (the PR 3.17 flow) or to open it in OneNote format.
+Update 2026-12-07: the hand check showed OneNote lists `.notecraft` as a section group, so the marker for a notebook in OneNote format is `<root>/notecraft.toml`, and the data is in the per-user data folder (section 21). Original text: marker `<root>/.notecraft/notebook.toml` (as every NoteCraft notebook has it; markdown.md 2.1). Fallback if the maintainer's hand check shows OneNote refuses or complains about a `.notecraft` folder inside a notebook folder: the marker moves to the settings folder, keyed by the guid of the root `.onetoc2`, and a folder with a `.onetoc2` and no marker opens as a "OneNote folder" with a prompt to import it (the PR 3.17 flow) or to open it in OneNote format.
 
 ### 3.11 Recommendation and the cost of (a2)
 
@@ -408,7 +408,7 @@ For each build that changes the writer, with files made by `cargo run -p notecra
 8. OneNote for the web, if the maintainer can: upload the `.one` to OneDrive and open; record the result. This is informational, not a gate (question 9).
 9. Record for each item the OneNote version, the file, and the exact wording of any prompt. The record goes into this doc (section 8) and decides the open acceptance questions of section 1.5.
 
-Status after batch 10 was written: items 1, 2, 4, and 5 are confirmed (section 8). Items 6 and 7 are pending, "maintainer, manual"; so is batch 10 (section 20).
+Status after batch 10 results: items 1, 2, 4, and 5 are confirmed (section 8), and batch 10 is confirmed (20.5). Item 6 is partly confirmed: a notebook made in NoteCraft, converted to OneNote format, and opened in OneNote worked, apart from the `.notecraft` section group that section 21 removes; the edit made in OneNote and the reopen in NoteCraft are pending, "maintainer, manual", and so is batch 11 (21.9). Item 7 is pending.
 
 A writer PR is not done until items 1, 2, and 4 pass for the structures it adds. The maintainer says "passes" or sends the prompt text; the agent fixes and rebuilds the file.
 
@@ -428,7 +428,7 @@ A writer PR is not done until items 1, 2, and 4 pass for the structures it adds.
 ### 7.2 Open questions for the maintainer, each with a recommended answer
 
 1. Working copy design. Is a notebook in OneNote format allowed to keep a rebuildable working copy in the settings folder (section 3.2, option (a)), instead of making the engine read and write `.one` files directly (option a2)? Recommended: yes, option (a); a2 only if the cache proves a problem after the beta.
-2. Where is the format marker kept: `<root>/.notecraft/notebook.toml` (recommended) or only in the settings folder? Decided by the hand check whether OneNote tolerates a `.notecraft` folder in the notebook folder (section 3.7). Recommended: try the folder first; fall back to the settings folder marker if OneNote complains.
+2. (Answered by section 21: a marker file at the notebook root, data in the per-user data folder.) Where is the format marker kept: `<root>/.notecraft/notebook.toml` (recommended) or only in the settings folder? Decided by the hand check whether OneNote tolerates a `.notecraft` folder in the notebook folder (section 3.7). Recommended: try the folder first; fall back to the settings folder marker if OneNote complains.
 3. Which OneNote versions must open the files: only the current Microsoft 365 desktop build, or also 2016 and 2019? Recommended: Microsoft 365 desktop first (what the maintainer has), 2016 and 2019 as best effort and recorded.
 4. Is an uncompressed `.onepkg` (Cabinet compression type none) acceptable if OneNote opens it, or must the package use the compression OneNote itself writes (LZX, which we would then have to write)? Recommended: uncompressed or MSZIP is acceptable if OneNote opens it; do not write LZX.
 5. Ink and shapes in a OneNote format notebook before they are observed: block drawing, allow it with a bar, or allow silently? Recommended: allow with a one time bar ("Ink is kept in NoteCraft only and is not saved in OneNote format yet") and an offer to switch to Markdown; write ink as soon as PR 3.18 observes it.
@@ -490,9 +490,11 @@ Empty until the first hand check. Each entry: date, OneNote version, file, resul
 | 2026-12-05 | Microsoft 365 desktop, Windows | Batch 2: C08 as a `.onepkg` | Opens; OneNote offers to unpack; sections in order |
 | 2026-12-05 | Microsoft 365 desktop, Windows | Batches 2 to 4: C07 and C08 as `.onepkg` (MSZIP and stored), K3 (the styles package) | All open and unpack; C07 (batches 2 and 3) and C08 (batch 3) showed the page sync mark of sections 12 and 14, caused by the page node detail inside the sections, not by the package; K3 (batch 4) opens with no mark |
 | 2026-12-07 | Microsoft 365 desktop, Windows | Batch 9: E1, E2, E3 as notebook folders (File > Open Notebook on the `.onetoc2`) | Open cleanly; sections, colors, and pages as written |
-| pending | maintainer, manual | 6.6 item 6: the format switch with an edit made in OneNote, then back in NoteCraft | Not checked |
+| 2026-12-07 | Microsoft 365 desktop, Windows | 6.6 item 6, first part: a notebook made in NoteCraft, converted to OneNote format with `notebook.convert`, opened in OneNote | Works, apart from a ".notecraft" section group (fixed in section 21) |
+| pending | maintainer, manual | 6.6 item 6, second part: an edit made in OneNote, then the notebook reopened in NoteCraft | Not checked |
 | pending | maintainer, manual | 6.6 item 7: saving in NoteCraft while the section is open in OneNote | Not checked |
-| pending | maintainer, manual | Batch 10: a notebook changed by structure commands, opened in OneNote (section 20) | Not checked |
+| 2026-12-07 | Microsoft 365 desktop, Windows | Batch 10: B10-before-notebook and B10-structure-notebook (section 20) | Open with all pages and the expected structure; working |
+| pending | maintainer, manual | Batch 11: a converted notebook and a migrated older-layout notebook have no ".notecraft" group (section 21.9) | Not checked |
 
 OneNote rejected the first files. Section 11 lists the structural differences found against OneNote's own files and fixed; the cause is not yet known, so the bisect files in section 11.4 narrow it down.
 
@@ -1243,6 +1245,124 @@ Expected result, top level in order: Alpha (purple, "Alpha Plain" and the subpag
 - Saving in NoteCraft while the section is open in OneNote (6.6 item 7).
 - The OneNote result for batch 10 (this section).
 
+### 20.5 Batch 10 results
+
+Both batch 10 notebooks open in OneNote desktop with all pages, and the maintainer reports them working: `B10-before-notebook` (the notebook right after the conversion) and `B10-structure-notebook` (after the structure commands). Structure changes in a notebook stored in OneNote format are confirmed.
+
+The maintainer also made a notebook in NoteCraft, converted it to OneNote format with `notebook.convert`, and opened it in OneNote. It worked, apart from one thing: OneNote showed a ".notecraft" section group (section 21). That counts as the first part of the format switch check (6.6 item 6). Editing the notebook in OneNote and reopening it in NoteCraft is still pending.
+
+## 21. NoteCraft's data outside the notebook folder (fix/onenote-sidecar-outside)
+
+Decision of the maintainer, 2026-12-07. The question 7.2 item 2 and the open question 8 of 1.5 ("does OneNote open a notebook folder that contains a `.notecraft` folder") are answered, and the answer is no.
+
+### 21.1 The bug
+
+A notebook stored in OneNote format kept NoteCraft's `.notecraft/` folder inside the notebook folder: `notebook.toml`, `index.sqlite`, `history/` (page copies, and `history/convert/markdown-<n>/`, the Markdown files kept aside by the conversion), `media/`, `trash/`, and the conversion journal. Confirmed in OneNote desktop:
+
+- OneNote treats `.notecraft` as a section group: the root `Open Notebook.onetoc2` listed ".notecraft".
+- OneNote wrote an `Open Notebook.onetoc2` into `.notecraft` and into every subfolder of it.
+- The person saw a ".notecraft" section group in OneNote.
+
+Section 3.10 had named this as the fallback to build if the hand check showed a complaint. It did.
+
+### 21.2 The decision
+
+For a notebook stored in OneNote format, NoteCraft's own data lives outside the notebook folder, in NoteCraft's per-user data folder, keyed by a stable notebook id. One small file stays in the notebook folder, because OneNote ignores loose files that are not `.one`. A notebook stored in Markdown format keeps `.notecraft/` as before (docs/markdown.md section 2).
+
+| | Markdown format | OneNote format |
+|---|---|---|
+| In the notebook folder | `.notecraft/` (settings, index, history, trash) | `notecraft.toml` only |
+| Format marker | `.notecraft/notebook.toml` | `notecraft.toml` at the notebook root |
+| NoteCraft's data | in `.notecraft/` | `<data>/onenote-notebooks/<uuid>/` |
+
+The marker, `notecraft.toml`, is a loose file at the notebook root:
+
+```
+storage = "onenote"
+format = 2
+uuid = "<lowercase hyphenated uuid>"
+```
+
+Its uuid names the data folder (the "sidecar"). The name is not a folder, not a dot name, and not `.one` or `.onetoc2`, so OneNote does not show it. `format = 2` keeps the rule that an older NoteCraft must not open a notebook in a newer format as if it were empty. A marker whose uuid is not a lowercase hyphenated uuid is ignored, so a damaged or hostile marker cannot point outside the data folder.
+
+`<data>` is the platform data folder from craft-settings (`paths::data_dir("notecraft")`, which uses the `dirs` crate the shared library already depends on; no new crate):
+
+| OS | Data folder |
+|---|---|
+| Linux | `~/.local/share/notecraft/onenote-notebooks/<uuid>/` (`$XDG_DATA_HOME` when set) |
+| macOS | `~/Library/Application Support/notecraft/onenote-notebooks/<uuid>/` |
+| Windows | `%LOCALAPPDATA%\notecraft\onenote-notebooks\<uuid>\` |
+
+The environment variable `NOTECRAFT_DATA_DIR` replaces `<data>` (used by the tests and by `cargo xtask ci`). With no data folder at all (no home folder), the system temp folder is used, so NoteCraft's data still stays out of the notebook.
+
+The sidecar holds: `notebook.toml` (name, color, id; format and storage keys), `location.toml` (the notebook folder it belongs to), `index.sqlite` (search, rebuildable), `history/` (`history/sections/` section file copies, `history/<key>/` page versions, `history/convert/` the kept-aside files of a conversion), `media/` (the media cache), `trash/` (the NoteCraft Recycle Bin of section 13.3), and anything else `.notecraft` held for such a notebook.
+
+### 21.3 One resolver
+
+Storage is in L1 (`notecraft-storage`, module `meta`), so engine crates and the command line share it, and nothing in it touches egui. `meta_dir(root)` is the one place that knows the storage kind: the sidecar folder when `root` has a valid marker, else `<root>/.notecraft`. These go through it: `index_path`, `trash_dir`, `history_dir` and the page version folders, the notebook settings file (`notebook_toml_path`, used by `scan_notebook`, `read_notebook_header`, and the OneNote notebook settings), the media cache and section history of the OneNote store (`media_dir`, `history_sections_dir`), and the trash slot in the OneNote Recycle Bin code. `read_storage_kind` reads the marker first and falls back to the `storage` key of `.notecraft/notebook.toml`, so a notebook of the older layout is still recognized until it is moved.
+
+The conversion working files are the exception: the journal, the staging folder, and the kept-aside files are always in `<root>/.notecraft` while a conversion runs (section 21.5), because that is the one place both formats can find after a crash.
+
+### 21.4 Moving an older notebook (migration)
+
+`notecraft_storage::sidecar::prepare` runs when a notebook is opened (`open_folder_for_navigation`, through `onenote_meta::prepare`). It does nothing for a Markdown notebook, and nothing while a conversion journal exists (the conversion recovery runs first). For a notebook of the older layout (`.notecraft/notebook.toml` says OneNote, no marker):
+
+1. A new uuid and its data folder are made, and the folder is recorded in `location.toml`.
+2. Everything in `.notecraft` is copied to it, each file through a `.part` file and verified by size. The `Open Notebook.onetoc2` files OneNote wrote inside `.notecraft` and its subfolders are not copied, nor is a stale `convert-staging` folder.
+3. The marker is written with craft-atomic.
+4. Only then is the inner `.notecraft` deleted, with the stray table of contents files in it.
+5. The `.notecraft` entry is removed from the root `.onetoc2` through the existing writer (`write_folder_toc` with the entry dropped; the other entries keep their GUIDs, colors, and order). If that fails, the reader ignores an entry with a dot name, and OneNote drops it itself.
+6. The open reports it once, in the warnings the open already returns (the bar the conversion recovery message uses): "NoteCraft moved its own data for this notebook (the .notecraft folder) out of the notebook folder, so OneNote no longer shows a .notecraft section group."
+
+A failure before step 3 deletes the new data folder and leaves the old layout whole; the notebook keeps working and the message says the move failed. A crash after step 3 leaves the marker and a leftover `.notecraft`; the next open merges what the data folder lacks (the data folder wins) and removes the leftover. A crash before step 3 leaves a stray empty-ish data folder with a uuid nothing names; it is harmless.
+
+### 21.5 Conversion
+
+- Markdown to OneNote: the journal, staging, and the kept-aside Markdown files are in `.notecraft` while it runs. The point of no return is `write_storage_kind(OneNote)`, which writes the data folder's `notebook.toml` and `location.toml` and then, last, the marker. The finish step removes the old Markdown index, removes the journal, and runs `prepare`, which moves what is left in `.notecraft` (the kept-aside `history/convert/markdown-<n>`, history, trash) to the data folder and deletes `.notecraft`. A crash before the marker rolls back; a crash after it finishes. The recovery reads the format from the marker, so the rule "still the old kind means roll back" is unchanged. The marker is never moved aside by the conversion.
+- OneNote to Markdown: `write_storage_kind(Markdown)` copies the data folder back into `.notecraft` (leaving out the index and the sidecar's own files), writes `.notecraft/notebook.toml`, removes the marker last, then deletes the data folder. `.notecraft/history/convert/onenote-<n>` holds the OneNote files kept aside, as before.
+- The result and the report page name where the kept-aside files are ("history/convert/markdown-<n> in NoteCraft's data folder for this notebook" for a notebook now in OneNote format). The backup zip beside the notebook is unchanged; when it cannot be written there, it goes into the data folder.
+- Save a copy as OneNote notebook: the marker is not copied; the copy gets its own marker, uuid, and settings (`onenote_meta::adopt_copy`).
+
+### 21.6 Moved and copied notebooks
+
+The sidecar records its notebook folder in `location.toml`. On open:
+
+- The marker's uuid has no data folder (the notebook came from another computer, or the data folder was cleared): a fresh one is made, the index is rebuilt on demand, the history is empty, and there is no error. One message.
+- The recorded folder is this one: nothing to do.
+- The recorded folder is another folder that still exists and has a marker with the same uuid (a copy on this computer): this folder gets a new uuid, a fresh data folder, and a rewritten marker; the first notebook keeps its data. One message.
+- The recorded folder is gone or has no such marker (the notebook was moved or renamed): the data folder follows it; `location.toml` is rewritten.
+
+### 21.7 The reader
+
+The OneNote folder scan (`DiskFolder`, the section file scan of the store, and the notebook reader in `notecraft-onenote`) skips every folder whose name starts with a dot, and `OneNote_RecycleBin`. A table of contents entry with such a name is ignored too, instead of becoming a "skipped section". So an older `.notecraft`, or a folder OneNote itself made, can never show as a section group in NoteCraft.
+
+### 21.8 Tests
+
+- `crates/notecraft-storage/src/meta.rs`, `sidecar.rs`, `storage_kind.rs`: uuid shape and validation, the marker round trip and bad markers, the resolver, the older layout moved (with stray `.onetoc2` files in `.notecraft` and in its subfolders), a leftover after the marker merged, a Markdown notebook left alone, a conversion in progress not disturbed, a notebook from another computer getting a fresh data folder, duplicate uuid detection (a copy on the same computer), and a moved notebook keeping its data.
+- `crates/notecraft-engine/src/convert_files_tests.rs`: the crash matrix still rolls back and finishes, now with the marker as the commit and no `.notecraft` left after a conversion to OneNote format.
+- `crates/notecraft-engine/tests/onenote_sidecar.rs`: a conversion through `notebook.convert` makes no `.notecraft` and one marker file; search, history, and the Recycle Bin work from the data folder; converting back restores `.notecraft`; an older layout (built from a converted notebook, with stray `.onetoc2` files and the `.notecraft` entry in the root table of contents) is moved when opened and the group never shows; a copy from another computer; a copy on the same computer; a hostile marker; dot folders and `OneNote_RecycleBin` never show as groups.
+- `crates/notecraft-onenote/tests/package.rs`: the reader skips dot folders, the recycle bin, and a table of contents entry named `.notecraft`.
+- Tests inject their own data folder (`meta::override_data_dir`); `cargo xtask ci` sets `NOTECRAFT_DATA_DIR` to a temporary folder for the test step, so the real user folder is not written.
+
+### 21.9 Batch 11
+
+`NOTECRAFT_WRITER_OUT=<folder> cargo test -p notecraft-engine --test onenote_write_out11 -- --ignored` writes the files for the hand check from synthetic text, with the data folder in a temporary folder:
+
+| Folder | What it is | Expected in OneNote |
+|---|---|---|
+| `B11-converted-notebook` | A notebook converted through the engine (`notebook.convert`), copied as it is | Sections Alpha, Beta, Conversion report, and the group Group One with Delta; no ".notecraft" group; `notecraft.toml` is the only extra file |
+| `B11-migrated-notebook` | An older-layout notebook after NoteCraft opened it (migrated) | The same, no ".notecraft" group |
+| `B11-old-layout-control` | The older layout before the move: `.notecraft` with `Open Notebook.onetoc2` files, listed in the root table of contents | The control: OneNote shows the ".notecraft" group, as the maintainer saw it |
+
+`CHECKLIST.txt` is written by hand next to them, and the folder is zipped as `writer-batch11.zip`.
+
+### 21.10 Not done
+
+- A notebook of the older layout opened only by the command line (`notecraft-cli info`) is read where it is; the move happens when the app opens it.
+- The sidecar of a notebook that is deleted is not removed (NoteCraft cannot tell it was deleted). It can be deleted by hand from the data folder.
+- Zip export of a OneNote-format notebook packs the notebook folder only (no history, no Recycle Bin).
+- Whether OneNote ever drops the leftover `.notecraft` entry on its own is not needed: the move removes it.
+
 ## Revision history
 
 | Date | Phase | Change |
@@ -1268,3 +1388,4 @@ Expected result, top level in order: Alpha (purple, "Alpha Plain" and the subpag
 | 2026-12-07 | 3 | 19.8 (new): batch 9 results: every item works; drawing in OneNote format and custom tags confirmed. |
 | 2026-12-07 | 3 | Phase 3 close, docs part (PR 3.13): update notes on the as-built text that later batches made stale (links, ink, shapes, drawing block). No design change. |
 | 2026-12-07 | 3 | Section 20 (new, test/onenote-structure-batch10): batch 10, structure changes opened in OneNote, the generator command, the new-section order fix, and the pending manual checks. Section 8 gains the package and notebook folder rows and the pending rows; 6.6 notes which items are confirmed. |
+| 2026-12-07 | 3 | Section 21 and 20.5 (new, fix/onenote-sidecar-outside): maintainer decision, a notebook in OneNote format keeps no `.notecraft` folder: the marker `notecraft.toml`, the per-user sidecar folder, the one resolver, migration of the older layout, conversion, moved and copied notebooks, the reader skipping dot folders, tests, batch 11; 3.3, 3.10, 7.2, 1.5 and 6.6 point to it; section 8 records batch 10 and the first part of the format switch check. |

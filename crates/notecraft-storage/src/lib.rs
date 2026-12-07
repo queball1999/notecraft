@@ -16,6 +16,7 @@ pub mod attachments;
 pub mod canvas_block;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod index;
+pub mod meta;
 pub mod notebook_dir;
 pub mod notebook_toml;
 pub mod page_file;
@@ -25,6 +26,7 @@ pub mod paths;
 pub mod reader;
 pub mod recovery;
 pub mod section_toml;
+pub mod sidecar;
 pub mod storage_kind;
 pub mod structure;
 pub mod trash;

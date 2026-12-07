@@ -8,10 +8,18 @@
 //! still the old kind means roll back (put the old files back, drop the new ones), already the
 //! new kind means finish (clean up). Either way the notebook is whole again and the message says
 //! what happened. Nothing here touches the session.
+//!
+//! The working files (journal, staging folder, the kept-aside files) are always in the
+//! notebook's own `.notecraft` folder, whichever format the notebook has at that moment: it is
+//! the one place both formats can find after a crash. A notebook stored in OneNote format keeps
+//! no `.notecraft` folder (docs/onenote-write.md section 21), so a conversion to OneNote format
+//! ends by moving what is left in it to the notebook's data folder and deleting it, and a
+//! conversion to Markdown starts by making it. The marker file is the commit of the format.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use notecraft_storage::meta::{meta_dir, MARKER_FILE_NAME};
 use notecraft_storage::notebook_dir::NOTEBOOK_DIR_NAME;
 use notecraft_storage::{read_storage_kind, write_storage_kind, StorageKind};
 use serde_json::{json, Value};
@@ -69,9 +77,35 @@ pub struct Swap<'a> {
 }
 
 impl Swap<'_> {
-    /// The kept-aside folder, from the notebook folder.
+    /// The kept-aside folder while the conversion runs, from the notebook folder.
     pub fn aside_rel(&self) -> String {
         format!("{CONVERT_DIR}/{}-{}", self.from.id(), self.tag)
+    }
+
+    /// Where the kept-aside files are when the conversion is done: a notebook stored in
+    /// OneNote format keeps them in its data folder, not in the notebook folder.
+    pub fn aside_final(&self) -> PathBuf {
+        if self.to == StorageKind::OneNote {
+            meta_dir(self.root)
+                .join("history")
+                .join("convert")
+                .join(format!("{}-{}", self.from.id(), self.tag))
+        } else {
+            self.root.join(self.aside_rel())
+        }
+    }
+
+    /// The kept-aside folder as the report page and the messages name it.
+    pub fn aside_shown(&self) -> String {
+        if self.to == StorageKind::OneNote {
+            format!(
+                "history/convert/{}-{} in NoteCraft's data folder for this notebook",
+                self.from.id(),
+                self.tag
+            )
+        } else {
+            self.aside_rel()
+        }
     }
 }
 
@@ -167,12 +201,13 @@ fn write_journal(root: &Path, journal: &Journal) -> Result<(), String> {
         .map_err(|e| format!("The conversion journal could not be written: {e}"))
 }
 
-/// The names of the top-level entries of `dir` except `.notecraft`, sorted.
+/// The names of the top-level entries of `dir` except `.notecraft` and the format marker (the
+/// marker is written and removed by `write_storage_kind`, never moved aside), sorted.
 fn entries_of(dir: &Path) -> std::io::Result<Vec<String>> {
     let mut names = Vec::new();
     for entry in fs::read_dir(dir)? {
         let name = entry?.file_name().to_string_lossy().into_owned();
-        if name != NOTEBOOK_DIR_NAME && safe_name(&name) {
+        if name != NOTEBOOK_DIR_NAME && name != MARKER_FILE_NAME && safe_name(&name) {
             names.push(name);
         }
         if names.len() > MAX_ENTRIES {
@@ -310,7 +345,9 @@ pub fn run(
         return Err(SwapError::Crashed(CrashAt::AfterKind));
     }
     finish(root, &journal);
-    Ok(Swapped { aside })
+    Ok(Swapped {
+        aside: swap.aside_final(),
+    })
 }
 
 /// Put everything back and report why.
@@ -333,10 +370,27 @@ fn finish(root: &Path, journal: &Journal) {
     }
     let _ = fs::remove_dir_all(&staging);
     if journal.to == StorageKind::Markdown {
-        let _ = fs::remove_dir_all(root.join(crate::onenote_store::MEDIA_DIR));
-        let _ = fs::remove_dir_all(root.join(crate::onenote_store::HISTORY_DIR));
+        let _ = fs::remove_dir_all(crate::onenote_store::media_dir(root));
+        let _ = fs::remove_dir_all(crate::onenote_store::history_sections_dir(root));
+    }
+    // The search index of the old format is stale in the new one; it is rebuilt on demand.
+    if let Ok(read) = fs::read_dir(root.join(NOTEBOOK_DIR_NAME)) {
+        for entry in read.flatten() {
+            if entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("index.sqlite")
+            {
+                let _ = fs::remove_file(entry.path());
+            }
+        }
     }
     let _ = fs::remove_file(journal_path(root));
+    if journal.to == StorageKind::OneNote {
+        // What is left in `.notecraft` (the kept-aside Markdown files, the history, the
+        // Recycle Bin) moves to the data folder and the folder goes.
+        let _ = notecraft_storage::sidecar::prepare(root);
+    }
 }
 
 /// Undo a conversion that stopped before the point of no return.
@@ -404,8 +458,13 @@ impl Recovered {
                 from.id()
             ),
             Self::Completed { to } => format!(
-                "A conversion to {} format was interrupted at the very end. NoteCraft finished it; the old files are kept in .notecraft/history/convert.",
-                to.id()
+                "A conversion to {} format was interrupted at the very end. NoteCraft finished it; the old files are kept in {}.",
+                to.id(),
+                if *to == StorageKind::OneNote {
+                    "history/convert in NoteCraft's data folder for this notebook"
+                } else {
+                    ".notecraft/history/convert"
+                }
             ),
             Self::Unreadable => "A conversion was interrupted and its journal could not be read. The notebook was left as it is; the old files may be in .notecraft/history/convert.".to_owned(),
         }

@@ -43,6 +43,7 @@ pub fn locate(explicit: Option<&str>) -> Result<PathBuf, Failure> {
         .join(NOTEBOOK_DIR_NAME)
         .join(NOTEBOOK_FILE_NAME)
         .is_file()
+        || notecraft_storage::meta::read_marker(&here).is_some()
     {
         return Ok(here);
     }

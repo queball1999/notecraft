@@ -327,7 +327,7 @@ const NOTEBOOK_CONVERT_ARGS: &[ArgSpec] = &[
     ArgSpec::optional(
         "backup",
         ArgKind::Bool,
-        "Make a backup first (true by default; the zip goes beside the notebook, or into .notecraft/history/convert when that cannot be written; the conversion stops when neither works).",
+        "Make a backup first (true by default; the zip goes beside the notebook, or into the notebook's NoteCraft data folder (history/convert) when that cannot be written; the conversion stops when neither works).",
     ),
     ArgSpec::optional(
         "report_page",

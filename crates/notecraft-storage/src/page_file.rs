@@ -277,10 +277,7 @@ pub fn keep_original_bytes(
                     }
                 })
                 .collect();
-            let dir = root
-                .join(crate::notebook_dir::NOTEBOOK_DIR_NAME)
-                .join("history")
-                .join(folder);
+            let dir = crate::meta::meta_path(root, "history").join(folder);
             std::fs::create_dir_all(&dir)?;
             dir.join(format!("original-{hash}.bak"))
         }

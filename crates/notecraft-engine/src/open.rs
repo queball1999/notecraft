@@ -25,6 +25,7 @@ pub fn find_notebook_root(file: &Path) -> Option<std::path::PathBuf> {
         .find(|dir| {
             dir.join(notecraft_storage::notebook_dir::NOTEBOOK_DIR_NAME)
                 .is_dir()
+                || notecraft_storage::meta::read_marker(dir).is_some()
         })
         .map(Path::to_path_buf)
 }
@@ -83,9 +84,14 @@ pub fn open_folder_for_navigation(path: &Path) -> Result<NavOpened, ScanError> {
     // A conversion a crash interrupted is repaired before the folder is read; the message goes
     // first in the warnings.
     let repaired = crate::convert_files::recover(path).map(|r| r.message());
+    // A notebook in OneNote format keeps NoteCraft's data outside its folder: an older layout is
+    // moved, a copy from another computer gets a fresh data folder, a copy on this computer gets
+    // its own identity. The messages show once.
+    let mut notes: Vec<String> = repaired.into_iter().collect();
+    notes.extend(crate::onenote_meta::prepare(path));
     let mut opened = open_folder_for_navigation_repaired(path)?;
-    if let Some(message) = repaired {
-        opened.opened.warnings.insert(0, message);
+    for (at, message) in notes.into_iter().enumerate() {
+        opened.opened.warnings.insert(at, message);
     }
     Ok(opened)
 }

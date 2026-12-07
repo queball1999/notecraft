@@ -258,8 +258,7 @@ pub fn scan_notebook_with(root: &Path, limits: ScanLimits) -> Result<NotebookTre
         path: root.to_path_buf(),
         message: "the folder could not be listed".to_owned(),
     })?;
-    let (config, outcome) =
-        read_notebook_config(&root.join(NOTEBOOK_DIR_NAME).join(NOTEBOOK_FILE_NAME));
+    let (config, outcome) = read_notebook_config(&crate::meta::notebook_toml_path(root));
     if outcome == ReadOutcome::Bad {
         scanner.warn(
             &format!("{NOTEBOOK_DIR_NAME}/{NOTEBOOK_FILE_NAME}"),
@@ -290,7 +289,7 @@ pub struct NotebookHeader {
 /// Read just the notebook id, name, and color, without listing the folder. A missing or bad
 /// `notebook.toml` gives the same defaults [`scan_notebook`] uses.
 pub fn read_notebook_header(root: &Path) -> NotebookHeader {
-    let (config, _) = read_notebook_config(&root.join(NOTEBOOK_DIR_NAME).join(NOTEBOOK_FILE_NAME));
+    let (config, _) = read_notebook_config(&crate::meta::notebook_toml_path(root));
     NotebookHeader {
         id: config.id.clone().unwrap_or_else(|| derived_id(root)),
         name: config.name.clone().unwrap_or_else(|| folder_name(root)),
@@ -298,9 +297,10 @@ pub fn read_notebook_header(root: &Path) -> NotebookHeader {
     }
 }
 
-/// The notebook index database inside a notebook folder.
+/// The notebook index database of a notebook: inside the notebook folder for a Markdown
+/// notebook, in the sidecar folder for one stored in OneNote format.
 pub fn index_path(root: &Path) -> PathBuf {
-    root.join(NOTEBOOK_DIR_NAME).join("index.sqlite")
+    crate::meta::meta_path(root, "index.sqlite")
 }
 
 /// The notebook id used when `notebook.toml` has none: `dir-` and 16 hex digits of an

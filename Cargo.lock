@@ -3476,6 +3476,7 @@ name = "notecraft-storage"
 version = "0.0.3"
 dependencies = [
  "craft-atomic",
+ "craft-settings",
  "criterion",
  "notecraft-core",
  "notecraft-i18n",

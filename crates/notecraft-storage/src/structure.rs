@@ -43,7 +43,7 @@ impl fmt::Display for StructureError {
 
 impl std::error::Error for StructureError {}
 
-fn io_error(path: &Path, err: &io::Error) -> StructureError {
+pub(crate) fn io_error(path: &Path, err: &io::Error) -> StructureError {
     match err.kind() {
         io::ErrorKind::AlreadyExists => StructureError::Exists(show(path)),
         io::ErrorKind::NotFound => StructureError::Missing(show(path)),

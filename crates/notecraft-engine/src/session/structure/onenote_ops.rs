@@ -15,7 +15,6 @@ use std::path::{Path, PathBuf};
 use notecraft_model::{PageRef, Section, SectionGroup, SectionNode};
 use notecraft_storage::paths::{page_file_name, unique_file_name};
 use notecraft_storage::section_toml::PageListing;
-use notecraft_storage::structure::TRASH_DIR;
 use notecraft_storage::trash::{purge_slot, TrashItem, TrashKind};
 
 use super::{
@@ -1471,7 +1470,7 @@ impl Session {
         let Some(book) = self.onenote.get(notebook) else {
             return fail("That notebook is not open.");
         };
-        let path = book.root.join(".notecraft").join("notebook.toml");
+        let path = notecraft_storage::meta::notebook_toml_path(&book.root);
         let (mut config, _) = notecraft_storage::notebook_toml::read_notebook_config(&path);
         if let Some(name) = name {
             config.name = Some(name.to_owned());
@@ -1506,7 +1505,7 @@ impl Session {
             return fail("That notebook is not open.");
         };
         let root = book.root.clone();
-        let slot_dir = root.join(TRASH_DIR).join(&item.slot);
+        let slot_dir = notecraft_storage::trash::trash_dir(&root).join(&item.slot);
         let restored = match item.kind {
             TrashKind::Page => self.onenote_restore_page(notebook, item, &slot_dir)?,
             TrashKind::Section => self.onenote_restore_section(notebook, item, &slot_dir)?,

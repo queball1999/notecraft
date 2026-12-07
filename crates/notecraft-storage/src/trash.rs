@@ -16,8 +16,6 @@ use std::path::{Path, PathBuf};
 
 use toml::Table;
 
-use crate::notebook_dir::NOTEBOOK_DIR_NAME;
-
 /// Deleted items older than this many days are removed when a notebook opens (OneNote keeps
 /// them for 60 days).
 pub const KEEP_DAYS: u64 = 60;
@@ -105,7 +103,7 @@ impl TrashItem {
 
 /// The trash folder of the notebook at `root`.
 pub fn trash_dir(root: &Path) -> PathBuf {
-    root.join(NOTEBOOK_DIR_NAME).join("trash")
+    crate::meta::meta_path(root, "trash")
 }
 
 /// True when `slot` looks like a slot name this program makes: `<seconds>` or `<seconds>-<n>`.
