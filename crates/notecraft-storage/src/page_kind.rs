@@ -221,10 +221,7 @@ fn keep_snapshot(root: &Path, rel: &Path, text: &str, label: &str) -> io::Result
             }
         })
         .collect();
-    let dir = root
-        .join(crate::notebook_dir::NOTEBOOK_DIR_NAME)
-        .join("history")
-        .join(folder);
+    let dir = crate::meta::meta_path(root, "history").join(folder);
     let path = dir.join(format!("{label}-{}.notecraft", content_hash(text)));
     if path.is_file() {
         return Ok(path);

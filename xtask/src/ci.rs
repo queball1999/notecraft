@@ -24,9 +24,15 @@ fn clippy() -> Result<(), String> {
 }
 
 fn test() -> Result<(), String> {
+    // Tests that make a notebook in OneNote format write its data folder; keep that out of the
+    // real per-user folder.
+    let data = std::env::temp_dir().join(format!("notecraft-ci-data-{}", std::process::id()));
     let mut c = cargo();
     c.args(["test", "--workspace"]);
-    run(c, "cargo test --workspace")
+    c.env("NOTECRAFT_DATA_DIR", &data);
+    let result = run(c, "cargo test --workspace");
+    let _ = std::fs::remove_dir_all(&data);
+    result
 }
 
 /// The gates, in the order AGENTS.md section 7 lists them.

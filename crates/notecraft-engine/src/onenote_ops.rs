@@ -30,7 +30,7 @@ use notecraft_onenote::write::toc::write_toc;
 use notecraft_onenote::{read_section, read_toc, ReadOptions};
 use notecraft_onenote_export::{export_page, ExportPage, ExportReport, NoMedia};
 use notecraft_storage::paths::{sanitize_file_name, unique_file_name};
-use notecraft_storage::structure::{render_trash_note, TRASH_DIR};
+use notecraft_storage::structure::render_trash_note;
 
 use crate::onenote_export::write_options;
 use crate::onenote_store::{
@@ -467,7 +467,7 @@ fn file_name_of(path: &str) -> &str {
 
 /// A slot folder in the trash, made fresh.
 fn new_slot(root: &Path, now: u64) -> Result<(String, PathBuf), String> {
-    let base = root.join(TRASH_DIR);
+    let base = notecraft_storage::trash::trash_dir(root);
     fs::create_dir_all(&base).map_err(|e| format!("the Recycle Bin cannot be made: {e}"))?;
     for n in 0..10_000u32 {
         let name = format!("{now}-{n}");

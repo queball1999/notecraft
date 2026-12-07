@@ -1,5 +1,13 @@
 use super::*;
+use notecraft_storage::meta::{marker_path, meta_dir, override_data_dir, DataDirGuard};
 use notecraft_storage::write_storage_kind;
+
+/// An injected data folder, so no test touches the real user folder.
+fn data() -> (tempfile::TempDir, DataDirGuard) {
+    let dir = tempfile::tempdir().unwrap();
+    let guard = override_data_dir(dir.path());
+    (dir, guard)
+}
 
 fn notebook(dir: &Path) {
     fs::create_dir_all(dir.join("Work")).unwrap();
@@ -55,7 +63,11 @@ fn assert_converted(root: &Path) {
     assert!(!root.join(STAGING_DIR).exists());
     assert!(!journal_path(root).exists());
     assert_eq!(read_storage_kind(root), StorageKind::OneNote);
-    let aside = root.join(CONVERT_DIR).join("markdown-100");
+    // No `.notecraft` folder: the marker is the one file NoteCraft leaves in the notebook, and
+    // the kept-aside files are in the data folder.
+    assert!(!root.join(".notecraft").exists());
+    assert!(marker_path(root).is_file());
+    let aside = meta_dir(root).join("history/convert/markdown-100");
     assert_eq!(
         fs::read_to_string(aside.join("Work/Plan.md")).unwrap(),
         "plan\n"
@@ -68,17 +80,20 @@ fn assert_converted(root: &Path) {
 
 #[test]
 fn a_conversion_without_a_crash_leaves_no_journal() {
+    let _data = data();
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     notebook(root);
     let done = run(&swap(root), stage_onenote, None).unwrap();
     assert!(done.aside.ends_with("markdown-100"));
+    assert!(done.aside.starts_with(_data.0.path()), "the data folder");
     assert_converted(root);
     assert_eq!(recover(root), None);
 }
 
 #[test]
 fn a_crash_before_the_kind_is_written_rolls_back_at_every_step() {
+    let _data = data();
     let points = [
         CrashAt::AfterJournal,
         CrashAt::AfterStaging,
@@ -118,6 +133,7 @@ fn a_crash_before_the_kind_is_written_rolls_back_at_every_step() {
 
 #[test]
 fn a_crash_after_the_kind_is_written_is_finished() {
+    let _data = data();
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     notebook(root);
@@ -136,6 +152,7 @@ fn a_crash_after_the_kind_is_written_is_finished() {
 
 #[test]
 fn a_crash_while_converting_back_is_repaired_too() {
+    let _data = data();
     // OneNote to Markdown: the old entries are .one files, the new ones a folder.
     for point in [
         CrashAt::MidAside(1),
@@ -148,7 +165,7 @@ fn a_crash_while_converting_back_is_repaired_too() {
         fs::write(root.join("Work.one"), b"one").unwrap();
         fs::write(root.join("Open Notebook.onetoc2"), b"toc").unwrap();
         write_storage_kind(root, StorageKind::OneNote).unwrap();
-        fs::create_dir_all(root.join(".notecraft/media")).unwrap();
+        fs::create_dir_all(notecraft_storage::meta::meta_path(root, "media")).unwrap();
         let back = Swap {
             root,
             from: StorageKind::OneNote,
@@ -170,6 +187,8 @@ fn a_crash_while_converting_back_is_repaired_too() {
             assert!(root.join("Work/Plan.md").is_file());
             assert!(!root.join("Work.one").exists());
             assert!(!root.join(".notecraft/media").exists());
+            assert!(!marker_path(root).exists());
+            assert!(root.join(".notecraft/notebook.toml").is_file());
         } else {
             assert_eq!(read_storage_kind(root), StorageKind::OneNote, "{point:?}");
             assert_eq!(fs::read(root.join("Work.one")).unwrap(), b"one");
@@ -181,6 +200,7 @@ fn a_crash_while_converting_back_is_repaired_too() {
 
 #[test]
 fn a_failure_while_staging_puts_everything_back_with_a_message() {
+    let _data = data();
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     notebook(root);

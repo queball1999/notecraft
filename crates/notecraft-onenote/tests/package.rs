@@ -337,3 +337,39 @@ fn a_section_without_a_display_name_takes_its_file_name() {
     assert_eq!(names(&r.value.entries), ["A", "B"]);
     assert!(r.warnings.iter().any(|w| w.kind == WarnKind::Other));
 }
+
+#[test]
+fn dot_folders_and_the_recycle_bin_are_never_section_groups() {
+    // An older NoteCraft kept `.notecraft` in the notebook, OneNote wrote a table of contents
+    // into it and listed it in the notebook's table of contents (docs/onenote-write.md 21).
+    let mut m = Mem::default();
+    let toc = build_store(&toc_spec(&["A.one", ".notecraft"]));
+    m.0.insert("Notebook.onetoc2".into(), toc.clone());
+    m.0.insert("A.one".into(), section_with_title("A"));
+    m.0.insert(
+        ".notecraft/Open Notebook.onetoc2".into(),
+        build_store(&toc_spec(&[])),
+    );
+    m.0.insert(
+        ".notecraft/history/Open Notebook.onetoc2".into(),
+        build_store(&toc_spec(&[])),
+    );
+    m.0.insert(".notecraft/index.sqlite".into(), b"x".to_vec());
+    m.0.insert(
+        "OneNote_RecycleBin/OneNote_RecycleBin.onetoc2".into(),
+        build_store(&toc_spec(&[])),
+    );
+    m.0.insert(
+        "OneNote_RecycleBin/Old.one".into(),
+        section_with_title("Old"),
+    );
+    m.0.insert(
+        "Real/Real.onetoc2".into(),
+        build_store(&toc_spec(&["R1.one"])),
+    );
+    m.0.insert("Real/R1.one".into(), section_with_title("R1"));
+    let r = read_notebook(&toc, &m, &ReadOptions::default()).unwrap();
+    assert_eq!(names(&r.value.entries), vec!["A"], "no skipped dot entry");
+    let g: Vec<&str> = r.value.groups.iter().map(|g| g.name.as_str()).collect();
+    assert_eq!(g, vec!["Real"]);
+}

@@ -118,6 +118,11 @@ impl DiskFolder {
                 format!("{rel}/{name}")
             };
             if is_dir {
+                // Never a section group: a dot folder (an older `.notecraft`) and OneNote's
+                // own recycle bin.
+                if crate::onenote_store::is_hidden_folder(&name) {
+                    continue;
+                }
                 self.walk(&dir.join(&name), &path, depth + 1, out);
             } else {
                 out.push(path);

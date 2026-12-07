@@ -16,8 +16,6 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::notebook_dir::NOTEBOOK_DIR_NAME;
-
 /// Snapshots kept per page unless the caller says otherwise (OneNote keeps versions for a
 /// limited time; NoteCraft counts them).
 pub const DEFAULT_KEEP: usize = 50;
@@ -151,7 +149,7 @@ pub fn history_key(id: Option<&str>, rel: &str) -> String {
 
 /// The folder holding the snapshots of the page with `key`.
 pub fn history_dir(root: &Path, key: &str) -> PathBuf {
-    root.join(NOTEBOOK_DIR_NAME).join("history").join(key)
+    crate::meta::meta_path(root, "history").join(key)
 }
 
 /// True when `key` is a folder name [`history_key`] could have made.

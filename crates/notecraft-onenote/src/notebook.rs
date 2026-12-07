@@ -219,6 +219,12 @@ pub fn read_notebook(
     })
 }
 
+/// A folder name that is never a section group: a dot folder and OneNote's own recycle bin
+/// (`OneNote_RecycleBin`). A table of contents entry with such a name is ignored too.
+fn hidden_name(name: &str) -> bool {
+    name.starts_with('.') || name.eq_ignore_ascii_case("OneNote_RecycleBin")
+}
+
 /// Sections of one folder (in table of contents order, then any others by name) and its
 /// section groups (subfolders with their own table of contents, ordered by name).
 fn assemble(
@@ -245,7 +251,7 @@ fn assemble(
     let mut entries = Vec::new();
     let mut group_colors: BTreeMap<String, Option<crate::tree::Rgb>> = BTreeMap::new();
     if let Some(toc) = toc {
-        for s in &toc.sections {
+        for s in toc.sections.iter().filter(|s| !hidden_name(&s.file_name)) {
             let candidates = [s.file_name.clone(), format!("{}.one", s.file_name)];
             let found = candidates
                 .iter()
@@ -304,7 +310,10 @@ fn assemble(
                 continue;
             };
             if let Some((first, tail)) = rest.split_once('/') {
-                if !tail.contains('/') && tail.to_lowercase().ends_with(".onetoc2") {
+                if !hidden_name(first)
+                    && !tail.contains('/')
+                    && tail.to_lowercase().ends_with(".onetoc2")
+                {
                     subdirs.insert(first.to_string(), ());
                 }
             }

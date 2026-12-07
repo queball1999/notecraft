@@ -34,11 +34,17 @@ use crate::onenote_export::{parse_stamp, write_options};
 use crate::onenote_import::{map_file_with, ImportError};
 use crate::open::DEFAULT_SECTION_COLORS;
 
-/// The media cache, from the notebook folder: pictures and files of the open sections, named by
-/// content. A cache: it is rebuilt every time the notebook is opened.
-pub const MEDIA_DIR: &str = ".notecraft/media";
-/// Where copies of section files that were replaced go, from the notebook folder.
-pub const HISTORY_DIR: &str = ".notecraft/history/sections";
+/// The media cache: pictures and files of the open sections, named by content. A cache: it is
+/// rebuilt every time the notebook is opened. It lives in NoteCraft's data folder for the
+/// notebook, never in the notebook folder (docs/onenote-write.md section 21).
+pub fn media_dir(root: &Path) -> PathBuf {
+    notecraft_storage::meta::meta_path(root, "media")
+}
+
+/// Where copies of section files that were replaced go (the data folder of the notebook).
+pub fn history_sections_dir(root: &Path) -> PathBuf {
+    notecraft_storage::meta::meta_path(root, "history").join("sections")
+}
 /// The table of contents of a notebook folder.
 pub const TOC_NAME: &str = "Open Notebook.onetoc2";
 /// Copies kept per section file.
@@ -113,7 +119,7 @@ pub struct OneNoteBook {
 impl OneNoteBook {
     /// The folder the session reads page paths and attachments from.
     pub fn media_root(&self) -> PathBuf {
-        self.root.join(MEDIA_DIR)
+        media_dir(&self.root)
     }
 
     pub fn section_of_page(&self, page_id: &str) -> Option<&OneSection> {
@@ -211,7 +217,7 @@ pub(crate) fn section_files(root: &Path) -> HashMap<String, String> {
                 format!("{rel}/{name}")
             };
             if is_dir {
-                if depth < 16 && name != ".notecraft" && !name.ends_with("_onefiles") {
+                if depth < 16 && !is_hidden_folder(&name) && !name.ends_with("_onefiles") {
                     stack.push((dir.join(&name), path, depth + 1));
                 }
             } else if name.to_ascii_lowercase().ends_with(".one") {
@@ -222,6 +228,12 @@ pub(crate) fn section_files(root: &Path) -> HashMap<String, String> {
         }
     }
     out
+}
+
+/// A folder the reader never lists as a section group: a dot folder (such as an older
+/// `.notecraft`) and OneNote's own `OneNote_RecycleBin`.
+pub(crate) fn is_hidden_folder(name: &str) -> bool {
+    name.starts_with('.') || name.eq_ignore_ascii_case("OneNote_RecycleBin")
 }
 
 /// `guidFile` of a revision store file (header bytes 16 to 32).
@@ -609,7 +621,7 @@ pub(crate) fn unix_seconds() -> i64 {
 
 /// Keep a copy of `bytes` in the history folder, newest [`KEEP_COPIES`] per section file.
 pub(crate) fn keep_copy(root: &Path, file: &str, bytes: &[u8]) {
-    let dir = root.join(HISTORY_DIR);
+    let dir = history_sections_dir(root);
     if fs::create_dir_all(&dir).is_err() {
         return;
     }
@@ -874,7 +886,7 @@ pub fn write_section_plan(
         .filter_map(|(i, p)| Some((p.guid.as_deref()?, i)))
         .collect();
     let media = CacheMedia {
-        root: root.join(MEDIA_DIR),
+        root: media_dir(root),
     };
     // Plan every page first: what is copied, what is written, and what would be lost.
     struct Planned {
@@ -1052,7 +1064,7 @@ pub fn reread_section(root: &Path, sec: &OneSection) -> Option<Reread> {
     let toc = find_toc(root)?;
     let imported = map_file_with(&toc, &TagSet::default(), false).ok()?;
     let found = find_section(&imported.nodes, guid)?;
-    let media = root.join(MEDIA_DIR).join(&sec.dir);
+    let media = media_dir(root).join(&sec.dir);
     Some(Reread {
         hash: hash_bytes(&bytes),
         pages: found
