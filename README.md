@@ -4,9 +4,9 @@ NoteCraft is a free, open-source note-taking app with the freeform canvas and in
 
 NoteCraft is a related but independent project. It follows the patterns of the ArtCraft apps ([WordCraft](https://github.com/storytold/wordcraft), [DeckCraft](https://github.com/storytold/deckcraft), [GridCraft](https://github.com/storytold/gridcraft)) and uses their shared libraries (craft-libs) and CI workflows (craft-common-actions), but it is developed separately and is not an official ArtCraft app.
 
-> Status: pre-alpha. No code has landed yet. The repo holds the spec, the docs, and the build plan. See [ROADMAP.md](ROADMAP.md) for where things stand.
+> Status: pre-alpha. NoteCraft opens, edits, and saves real notebooks, with ink, links, search, note tags, and OneNote import and export. Features that are not wired up yet show a "Coming Soon" badge. See [ROADMAP.md](ROADMAP.md) for where things stand, [CHANGELOG.md](CHANGELOG.md) for what each release holds, and the Unreleased section there for the v0.0.4 beta work (not released).
 
-## What it will do
+## What it does and will do
 
 - A freeform canvas per page: place text, ink, images, and attachments anywhere, then pan and zoom.
 - Pen, highlighter, eraser, shapes, and text boxes, with pressure-sensitive ink.
@@ -14,7 +14,7 @@ NoteCraft is a related but independent project. It follows the patterns of the A
 - Plain `.md` files on disk, plus a richer `.notecraft` file that stores canvas layout and ink next to the markdown.
 - Page links (`[[Page Name]]`), search across notebooks, and OneNote's note tags with Find Tags.
 - Four theme presets (2016, 2019, 2021, Microsoft 365), each in light and dark.
-- Print, PDF, and HTML export; import of OneNote files (`.one`, `.onex`, `.onetoc2`, `.onepkg`); recycle bin and page versions; and, later, handwriting recognition and recording.
+- Print, PDF, and HTML export; import of OneNote files (`.one`, `.onetoc2`, `.onepkg`) and saving or exporting in OneNote's format; recycle bin and page versions; and, later, handwriting recognition and recording.
 
 Features that are not wired up yet show a "Coming Soon" badge in the app. The goal is OneNote parity first; extras OneNote does not have are listed in [docs/post-parity.md](docs/post-parity.md) for later.
 
@@ -45,7 +45,6 @@ cargo run -p notecraft-cli -- --version
 cargo xtask ci              # everything CI runs
 ```
 
-These commands work once Phase -1 of the [build plan](build_plan/README.md) lands.
 
 ## Installing
 
