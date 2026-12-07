@@ -1,9 +1,9 @@
 # Phase 3: polish and parity
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-12-07. Change: PR 3.13 status (docs part done, remaining items listed; Phase 3 not closed, v0.0.4 not released) and update notes for PR 3.19 and 3.20 that batches 2 to 9 made stale; earlier: PR 3.20 follow-up note: structure changes, search, and the Recycle Bin in a notebook stored in OneNote format (feat/onenote-format-ops, docs/onenote-write.md section 13); earlier: OneNote import follow-up (feat/onenote-import-more): merged cells, equation LaTeX, file printouts, style ids; earlier: PR 3.20 follow-up note: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback (feat/notebook-properties); earlier: the OneNote acceptance fix (fix/onenote-writer-accept): OneNote rejected the first files, the writer now matches OneNote's structure more closely; earlier: PR 3.20 Notes (landed): OneNote export, Save As, and the format switch (feat/onenote-export); earlier: PR 3.19 Notes (landed): the OneNote writer (feat/onenote-writer); earlier: PR 3.18 Notes (landed); earlier: PR 3.17 follow-up note: the first real OneNote files (fix/onenote-real-files); earlier: PR 3.18 to 3.20 added (observed OneNote structures, the OneNote writer, export and the notebook format switch; design in docs/onenote-write.md, decision 15), Phase 3 estimate 984-1,686 hours; earlier: PR 3.17 Notes (landed): the OneNote import (feat/onenote-import); earlier: PR 3.16 Notes (landed): the OneNote file reader (feat/onenote-reader); earlier: OneNote import decisions recorded under PR 3.16 (maintainer); earlier: PR 3.16 design doc drafted (docs/onenote-import.md); earlier: follow-up notes for PR 3.2, 3.9, and 3.11 (fix/phase3-finish); earlier: PR 3.2 notes: the recognizer and replay follow-up (fix/ink-shape-more); earlier: PR 3.3 follow-up note (fix/canvas-zorder); earlier: PR 3.9 follow-up note (fix/single-instance); earlier: PR 3.5 follow-up notes (fix/versions-templates); earlier: PR 3.6 and 3.8 follow-up notes (fix/export-attachments); earlier: PR 3.12 landed (performance targets), Notes (landed) added; earlier: ribbon groups collapse to fit the window width (fix/ribbon-fit, follow-up to PR 3.11); earlier: PR 3.11 landed (localization plumbing), Notes (landed) added; earlier: PR 3.15 notes (landed); earlier: PR 3.10 landed (touch and palm rejection), Notes (landed) added; earlier: PR 3.14 notes (landed); earlier: PR 3.8 notes (landed); earlier: PR 3.9 landed (Notes (landed) added); earlier: PR 3.7 landed (printing through craft-print), Notes (landed) added; earlier: PR 3.4 landed (tables and spell check), Notes (landed) added; earlier: PR 3.3 landed: Notes (landed) added (feat/selection-tools); earlier: PR 3.2 landed (Notes (landed) added); earlier: PR 3.6 landed (PDF export engine, EX-02); earlier: PR 3.1 landed: Notes (landed) added (feat/shapes); earlier: PR 3.5 landed (Notes (landed) added); earlier: release numbering stays on 0.0.x until the plan is complete (v0.1.0; maintainer decision); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: Phase 3 estimate 664-1,126 hours with OneNote import; OneNote import of every OneNote file type (`.one`, `.onex`, `.onetoc2`, `.onepkg`) moved into Phase 3 with full fidelity (PR 3.16, 3.17; maintainer decision, 2026-10-16); Ink Replay scheduled in PR 3.2 (maintainer decision, 2026-10-15); Phase 3 estimate 404-686 hours.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-12-07. Change: PR 3.21 added (OneNote format as the native format, markdown as import and export; maintainer decision, 2026-12-07), Phase 3 estimate 1,248-2,138 hours; earlier: PR 3.13 status (docs part done, remaining items listed; Phase 3 not closed, v0.0.4 not released) and update notes for PR 3.19 and 3.20 that batches 2 to 9 made stale; earlier: PR 3.20 follow-up note: structure changes, search, and the Recycle Bin in a notebook stored in OneNote format (feat/onenote-format-ops, docs/onenote-write.md section 13); earlier: OneNote import follow-up (feat/onenote-import-more): merged cells, equation LaTeX, file printouts, style ids; earlier: PR 3.20 follow-up note: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback (feat/notebook-properties); earlier: the OneNote acceptance fix (fix/onenote-writer-accept): OneNote rejected the first files, the writer now matches OneNote's structure more closely; earlier: PR 3.20 Notes (landed): OneNote export, Save As, and the format switch (feat/onenote-export); earlier: PR 3.19 Notes (landed): the OneNote writer (feat/onenote-writer); earlier: PR 3.18 Notes (landed); earlier: PR 3.17 follow-up note: the first real OneNote files (fix/onenote-real-files); earlier: PR 3.18 to 3.20 added (observed OneNote structures, the OneNote writer, export and the notebook format switch; design in docs/onenote-write.md, decision 15), Phase 3 estimate 984-1,686 hours; earlier: PR 3.17 Notes (landed): the OneNote import (feat/onenote-import); earlier: PR 3.16 Notes (landed): the OneNote file reader (feat/onenote-reader); earlier: OneNote import decisions recorded under PR 3.16 (maintainer); earlier: PR 3.16 design doc drafted (docs/onenote-import.md); earlier: follow-up notes for PR 3.2, 3.9, and 3.11 (fix/phase3-finish); earlier: PR 3.2 notes: the recognizer and replay follow-up (fix/ink-shape-more); earlier: PR 3.3 follow-up note (fix/canvas-zorder); earlier: PR 3.9 follow-up note (fix/single-instance); earlier: PR 3.5 follow-up notes (fix/versions-templates); earlier: PR 3.6 and 3.8 follow-up notes (fix/export-attachments); earlier: PR 3.12 landed (performance targets), Notes (landed) added; earlier: ribbon groups collapse to fit the window width (fix/ribbon-fit, follow-up to PR 3.11); earlier: PR 3.11 landed (localization plumbing), Notes (landed) added; earlier: PR 3.15 notes (landed); earlier: PR 3.10 landed (touch and palm rejection), Notes (landed) added; earlier: PR 3.14 notes (landed); earlier: PR 3.8 notes (landed); earlier: PR 3.9 landed (Notes (landed) added); earlier: PR 3.7 landed (printing through craft-print), Notes (landed) added; earlier: PR 3.4 landed (tables and spell check), Notes (landed) added; earlier: PR 3.3 landed: Notes (landed) added (feat/selection-tools); earlier: PR 3.2 landed (Notes (landed) added); earlier: PR 3.6 landed (PDF export engine, EX-02); earlier: PR 3.1 landed: Notes (landed) added (feat/shapes); earlier: PR 3.5 landed (Notes (landed) added); earlier: release numbering stays on 0.0.x until the plan is complete (v0.1.0; maintainer decision); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: Phase 3 estimate 664-1,126 hours with OneNote import; OneNote import of every OneNote file type (`.one`, `.onex`, `.onetoc2`, `.onepkg`) moved into Phase 3 with full fidelity (PR 3.16, 3.17; maintainer decision, 2026-10-16); Ink Replay scheduled in PR 3.2 (maintainer decision, 2026-10-15); Phase 3 estimate 404-686 hours.
 
 
-Goal: close the gap to OneNote for everyday use. Shapes, ink to shape, selection tools, table editing, spell check, trash and page versions, templates, print and PDF, HTML export, copy link to page, new window, Quick Access Toolbar, touch, localization plumbing, performance, and import of OneNote's own files (`.one`, `.onex`, `.onetoc2`, `.onepkg`). Ends with the v0.0.4 beta.
+Goal: close the gap to OneNote for everyday use. Shapes, ink to shape, selection tools, table editing, spell check, trash and page versions, templates, print and PDF, HTML export, copy link to page, new window, Quick Access Toolbar, touch, localization plumbing, performance, and import of OneNote's own files (`.one`, `.onex`, `.onetoc2`, `.onepkg`), and, by the maintainer decision of 2026-12-07, OneNote's own format as the native storage format with markdown as an import and export format (PR 3.21). Ends with the v0.0.4 beta.
 
 The full control channel, MCP server, full CLI, and plugins are not OneNote features and are not in this plan (docs/post-parity.md).
 
@@ -11,7 +11,7 @@ The full control channel, MCP server, full CLI, and plugins are not OneNote feat
 |---|---|
 | Phase branch | `phase/3-polish-parity` |
 | Hours | see "Estimate" |
-| Checklist rows | IN-07 to IN-10, CV-07 to CV-12, TX-07, TX-12, ST-09 to ST-11, AT-06, LK-04, EX-01 to EX-04, FM-09, FM-10, SH-16, SH-21, FM-12, FM-13 |
+| Checklist rows | IN-07 to IN-10, CV-07 to CV-12, TX-07, TX-12, ST-09 to ST-11, AT-06, LK-04, EX-01 to EX-04, FM-09, FM-10, SH-16, SH-21, FM-12, FM-13 (PR 3.21 extends FM-12 and FM-13) |
 
 ## Entry criteria
 
@@ -539,6 +539,123 @@ Follow-up (`feat/notebook-properties`, the parts that do not depend on OneNote a
 
 Follow-up (hand check batches 2 to 9, fix/onenote-writer-accept, batch2, batch3, batch4, feat/onenote-write-ink, feat/onenote-write-shapes, feat/onenote-drawing-tags): OneNote rejected the first files; each batch of the maintainer's checks in OneNote desktop (Microsoft 365, Windows) found a cause and the writer was fixed (docs/onenote-write.md sections 11 to 19). Confirmed in OneNote: text, lists and nesting, tables, pictures, attachments, links, non-ASCII text (the page text needs its null terminator, section 16), note tags, custom tags with their icon shape and colors, ink with its pen look, shapes, page color, rule lines, and ink over text. Since 2026-12-07 drawing works in a notebook stored in OneNote format (decision 7.2a, item 5 changed): a save writes the page strokes and shapes, and a page with shapes OneNote cannot keep as shapes asks first. Not done: shape fill and rotation as OneNote shapes, page versions, OneNote's own recycle bin, tags, attachments, and links in the search index, undo of structure changes, and the rest of the checks in 6.6 (see PR 3.13).
 
+## PR 3.21: OneNote format as the native format
+
+| | |
+|---|---|
+| Branch | `feat/onenote-native` off `phase/3-polish-parity`, with one branch per step below (a: `fix/onenote-sidecar-outside`) |
+| Hours | 174-302 |
+| Depends on | 3.17 to 3.20 |
+| Rows | FM-12, FM-13 (FM-01 to FM-04 keep their scores: markdown read and write stay as the import and export path) |
+
+Maintainer decision (2026-12-07): NoteCraft's native storage format becomes OneNote's own (`.one`, `.onetoc2`, `.onepkg`); markdown becomes an import, export, and interchange format. New notebooks are created in OneNote format. Opening or importing a markdown notebook or file asks once, converts it to OneNote format, and keeps a backup of the markdown. Any notebook, section, or page can be saved as or exported to markdown. The maintainer wants this inside Phase 3, alongside the other work. Docs: SCRD.md section 4.9, docs/architecture.md section 25, docs/markdown.md (status note), docs/onenote-write.md.
+
+Order matters: the default flips only at step e, and only after steps a to d close every gap that would lose data or features. Until step e, `storage = "markdown"` stays the default for new notebooks and nothing in this PR changes what a user gets by default. Each step ends with `cargo xtask ci` green and its own PR into `phase/3-polish-parity`.
+
+### Step a: the sidecar outside the notebook folder (in progress)
+
+Hours: 16-28. Branch: `fix/onenote-sidecar-outside` (another session is implementing it; this plan only records the target).
+
+NoteCraft's own data for a OneNote-format notebook (the search index, page history, the media cache, the Recycle Bin, convert staging and backups) moves out of the notebook folder to the per-user app data dir, keyed by notebook id. Only a small root marker file stays in the notebook folder. The folder then holds nothing but OneNote files and the marker, so OneNote and file sync services see a clean notebook.
+
+Acceptance:
+
+- A notebook opened in OneNote format makes no `.notecraft/` directory in its folder; the marker file is the only NoteCraft file there.
+- The index, history, media cache, trash, and conversion journal paths resolve through one app data dir function, and a notebook folder moved or copied to another machine opens and rebuilds its sidecar.
+- A notebook already holding an old `.notecraft/` sidecar is migrated on open (moved, journaled, crash safe), and the old folder is removed only after the new location is verified.
+- Markdown notebooks keep `.notecraft/` in the folder (it is part of that format, docs/markdown.md 2.1) and are unchanged.
+- Tests: open, save, close, and reopen on a temp folder with a read-only notebook folder except the marker; migration with a crash at each step; the file watcher ignores the marker.
+
+### Step b: close the gaps: markdown constructs, equations, CLI and MCP
+
+Hours: 40-70. Branch: `feat/onenote-native-gaps`.
+
+- Markdown-only constructs are emulated so a save in OneNote format keeps them and a markdown export brings them back: footnotes, definition lists, HTML blocks, and thematic breaks. The emulation uses OneNote structures the reader and writer already handle (for example a footnote as a superscript reference plus a paragraph in a marked outline, a thematic break as a line of a fixed text style), with a marker that only NoteCraft reads. OneNote shows readable content for each. The loss question of docs/onenote-write.md 3.4 no longer lists these.
+- Equation structure: equations are written and read as OneNote math structure (not only as text), including fractions, scripts, roots, and matrices that the page's LaTeX uses; a round trip keeps the LaTeX.
+- CLI and MCP: `notecraft-cli` commands (`info`, `text`, `check`, `search`, `index`, `render`, `export`, `print`, `run`) and the MCP server open, read, and edit OneNote-format notebooks; `convert` and `import` take the new default; the MCP guard rules of docs/onenote-write.md 4.5 are updated for the new default. docs/cli.md and docs/mcp.md are updated.
+
+Acceptance:
+
+- For each of the four constructs, a test page saved in OneNote format and read back gives the same markdown, and the page opens in OneNote with readable text (maintainer hand check in step f).
+- An equation page round-trips byte-stable in the canonical form; the property test of docs/onenote-write.md 2.1 covers equations.
+- Every CLI command in the list above has a test on a OneNote-format temp notebook; the MCP server lists, reads, and edits its pages; no CLI path writes markdown into a OneNote-format notebook.
+- `cargo xtask ci` is green, including the fuzz twins for the new parse paths.
+
+### Step c: templates, structure undo, tag and attachment search
+
+Hours: 30-50. Branch: `feat/onenote-native-structure`.
+
+- Page templates and a section's default template work in a OneNote-format notebook (docs/onenote-write.md 13.7): New Page from Template, Save Current Page as Template, and the default template, through the same commands.
+- Structure undo: `edit.undo` and `edit.redo` reverse page and section add, rename, move, indent, and delete in a OneNote-format notebook. A step is a pair of file-set snapshots (the changed `.one` files and the `.onetoc2`) kept in the sidecar, applied with the same write order and craft-atomic rules as docs/onenote-write.md 13.2.
+- Search by tag and by attachment name and text works in a OneNote-format notebook: the index built from the in-memory tree gains the tag, link, and attachment tables (docs/onenote-write.md 13.4), so Find Tags, the Tags Summary page, and attachment search match a markdown notebook.
+
+Acceptance:
+
+- A template round trip: save a page as a template, make a page from it in a OneNote-format notebook, and the new page matches.
+- Undo and redo of each structure command restore the tree and every `.one` file to the byte level of the earlier state (test with hashes), and a crash between steps leaves a notebook that opens.
+- Find Tags and attachment search return the same hits for a notebook in markdown and in OneNote format (a shared test fixture).
+
+### Step d: the remaining lossy items
+
+Hours: 50-90. Branch: `feat/onenote-native-lossless`.
+
+- Rotated and filled shapes: written as OneNote shapes with rotation and fill. Needs a new observed sample from the maintainer (docs/onenote-write.md 19.7); until then they stay ink outlines with the warning. If no sample arrives, the item ends as a documented limit and the warning stays (see exit rule below).
+- Dotted rule lines (a preset OneNote's file does not have, section 18.8): written as a NoteCraft marker the reader restores, shown as the nearest OneNote preset in OneNote.
+- Ink textures (pencil, rainbow and the like): the texture name is kept as a NoteCraft marker next to the plain pen, so reopening in NoteCraft restores it; OneNote shows the plain pen.
+- Tag icon color for gallery tags and the marker tag: written and read back (docs/onenote-write.md 19.3 and 19.7).
+- NoteCraft page history: page versions are stored in the app data dir sidecar (step a) as section copies, shown in History > Page Versions for OneNote-format pages (docs/onenote-write.md 13.5), with the author and interval settings of docs/markdown.md section 10. OneNote's own version pages stay in the file.
+
+Exit rule for this step: an item that OneNote's files cannot carry and that no observed sample can settle stays in the loss question and the export report, and is listed in docs/gaps.md with its reason. The flip in step e is allowed with such items only when the maintainer says so in writing.
+
+Acceptance:
+
+- Each item has a round-trip test (NoteCraft to OneNote format and back keeps shape rotation and fill, dotted rule lines, textures, tag icon color, the marker tag, and page versions) or a gaps.md entry with the reason.
+- The loss question and the export report list only what is still not kept, and say so in one line each.
+
+### Step e: flip the default, ask-once conversion, Save As and Export to Markdown
+
+Hours: 30-50. Branch: `feat/onenote-native-default`.
+
+- New notebooks are created in OneNote format (`file.new_notebook`, the Start page, `notecraft-cli`); the `storage` default and the Notebook Properties format row follow.
+- Opening or importing a markdown notebook, section folder, or loose `.md` or `.notecraft` page (File > Open, drag and drop, `notecraft <path>`, the recent list) asks once: "Convert to OneNote format? The markdown is kept as a backup." Convert runs the existing journaled `notebook.convert` with the backup (zip beside the notebook, or in the app data dir when that place is not writable). Keep as markdown opens it in the markdown store and does not ask again for that notebook (the choice is stored in the notebook marker). The answer is a setting for each notebook, and a "do not ask again, always convert" option is in Settings.
+- Save As and Export to Markdown for a notebook, a section, and a single page: `file.save_as` formats `markdown` (notebook folder) plus `markdown-section` and `markdown-page`, and File > Export gets the same three items. The export report names what markdown cannot carry (shapes, ink textures, tag icons, OneNote version pages) and what it emulates (footnotes and the other step b constructs come back as markdown). Attachments are written to an `attachments/` folder as docs/markdown.md specifies.
+- docs/markdown.md, docs/onenote-write.md, docs/cli.md, the File backstage text, and the install and release notes name OneNote as the native format.
+
+Acceptance:
+
+- A fresh install creates a OneNote-format notebook, and the `.one` and `.onetoc2` files open in OneNote (hand check, step f).
+- Opening each of the sample markdown notebooks in `testdata/` shows the question once, converts with a backup, and the backup is verified by reading it back; declining keeps the notebook as markdown and does not ask again. A crash at each conversion point is rolled back or finished (the existing journal tests, run for the new entry points).
+- Markdown export of a notebook, a section, and a page, re-imported, gives pages equal to the originals for every construct that markdown and OneNote format share, and the report lists the rest. A markdown notebook exported from a OneNote-format notebook opens, converts, and exports again without growing.
+- `cargo xtask ci`, `cargo xtask text`, and `cargo xtask parity --check` are green.
+
+### Step f: hand checks
+
+Hours: 8-14. Done by the maintainer, with Claude preparing the files (docs/onenote-write.md batch format).
+
+- Every structure from steps b and d written into a batch of files and opened in current Microsoft 365 desktop OneNote: the four markdown constructs, equations, rotated and filled shapes, dotted rule lines, ink textures, tag icon color, the marker tag.
+- The default flow on a clean profile: new notebook, edit, close, open in OneNote, edit there, reopen in NoteCraft.
+- Open and convert a markdown notebook, check the backup, export to markdown, and open the export in a text editor.
+- The pending checks of docs/onenote-write.md 6.6 and section 20 (the format switch with an edit made in OneNote, saving in NoteCraft while the section is open in OneNote, structure changes opened in OneNote).
+
+Acceptance: each result is recorded in docs/onenote-write.md section 8 and the evidence cells of FM-12 and FM-13. FM-12 and FM-13 become D only when the 6.6 checks pass (Exit criteria below).
+
+Commits (one group per step):
+
+1. `fix(storage): keep the index, history, media cache, and trash outside a OneNote notebook folder`
+2. `feat(onenote): emulate footnotes, definition lists, HTML blocks, and thematic breaks`
+3. `feat(onenote): write and read equation structure`
+4. `feat(cli): open, read, and edit OneNote-format notebooks from the command line and MCP`
+5. `feat(engine): templates, structure undo, and tag and attachment search in OneNote format`
+6. `feat(onenote): keep shape rotation and fill, dotted rule lines, ink textures, tag icon color, and the marker tag`
+7. `feat(engine): keep page history for OneNote-format pages in the sidecar`
+8. `feat(engine): create notebooks in OneNote format and convert markdown on open after one question`
+9. `feat(engine): save and export a notebook, section, or page as markdown`
+10. `docs(onenote): record the native format decision, the hand checks, and the new defaults`
+
+PR title: `feat(onenote): make OneNote format the native format, markdown import and export`.
+
+Risks: the flip changes what every new user gets, so it is last and behind the closed gaps. A gap that cannot be closed without a new OneNote sample (step d) can hold the flip; the exit rule above says what happens. NoteCraft's own data outside the folder means a notebook copied without the app data dir loses history and the Recycle Bin (the files and the pages are intact); the migration and the Notebook Properties dialog say so.
+
 ## PR 3.13: close Phase 3 and ship the beta
 
 Follow 00-conventions.md section 6; release v0.0.4.
@@ -557,9 +674,10 @@ What remains before Phase 3 can close:
 1. The maintainer's hand checks, steps 21 to 32 of the hands-on checklist in docs/roadmap.md (links, search, tags, Find Tags, equations, highlight and stamps, shapes, the ruler, touch, Ink to Shape and replay speed, Quick Access Toolbar and the string table). Record each result in the evidence cell of its rows and re-score (LK-01 to LK-08, TX-09, TX-10, TX-13, IN-07 to IN-10, IN-13, SH-16, SH-21).
 2. The remaining OneNote hand checks of docs/onenote-write.md 6.6 that the acceptance record does not show: a `.onepkg` and a notebook folder opened in OneNote, the format switch with an edit made in OneNote, saving in NoteCraft while the section is open in OneNote, and a notebook changed in NoteCraft (a section moved into a group, a page moved, a section renamed) opened in OneNote (13.7). FM-12 and FM-13 become D only when 6.6 passes for every structure the writer writes (see Exit criteria).
 3. Samples S3, S15, and S18 (optional): pressure and paper size, the baseline files, and the layout; they only widen what the import reports.
-4. The version bump and the release (`cargo xtask version set 0.0.4`, a WHATS_NEW.md section, the CHANGELOG heading with a date, the stage lines), pending the maintainer's approval; code signing (issue #5) is meant to land before the beta.
-5. The PR from `phase/3-polish-parity` into `main`, after items 1 to 4, with `cargo xtask ci` green.
-6. At the phase end, review every doc in `docs/` and bump "Last reviewed" (AGENTS.md section 8).
+4. PR 3.21 (OneNote format as the native format), including its hand checks (step f). The maintainer wants it inside Phase 3.
+5. The version bump and the release (`cargo xtask version set 0.0.4`, a WHATS_NEW.md section, the CHANGELOG heading with a date, the stage lines), pending the maintainer's approval; code signing (issue #5) is meant to land before the beta.
+6. The PR from `phase/3-polish-parity` into `main`, after items 1 to 4, with `cargo xtask ci` green.
+7. At the phase end, review every doc in `docs/` and bump "Last reviewed" (AGENTS.md section 8).
 
 ## Beta hardening
 
@@ -594,7 +712,8 @@ Not new features. Between v0.0.4 and v0.0.5, work only from docs/gaps.md: beta b
 | 3.18 observed OneNote structures | 60-110 |
 | 3.19 OneNote writer | 160-280 |
 | 3.20 OneNote export, Save As, format switch | 190-320 |
-| Total | 1,074-1,836 |
+| 3.21 OneNote format as the native format | 174-302 |
+| Total | 1,248-2,138 |
 
 Beta hardening (section above) adds 80-160 hours outside the phase.
 
@@ -602,6 +721,7 @@ Beta hardening (section above) adds 80-160 hours outside the phase.
 
 - Every row listed at the top scored D (AT-06 may stay P, see PR 3.8). FM-12 and FM-13 are D only when the maintainer's hand checks (docs/onenote-write.md section 6.6) pass in OneNote desktop for every structure the writer writes.
 - NoteCraft writes `.one` sections and `.onepkg` packages, a notebook can be stored in OneNote format and switched back, and every export says what it left out (decision 15).
+- OneNote format is the native format (PR 3.21, maintainer decision of 2026-12-07): new notebooks are created in it, opening a markdown notebook asks once and converts with a backup, any notebook, section, or page can be saved as markdown, and the gaps that lose data are closed or listed in docs/gaps.md first.
 - The beta is followed by the hardening work above, ending in v0.0.5.
 - Overall parity about 70% (docs/target-app-parity.md).
 - v0.0.4 published.
@@ -649,3 +769,4 @@ Beta hardening (section above) adds 80-160 hours outside the phase.
 | 2026-12-05 | 3 | PR 3.20 follow-up note: Notebook Properties dialog, conversion journal, Conversion report page, backup fallback (feat/notebook-properties). |
 | 2026-12-05 | 3 | PR 3.20 follow-up note: structure changes, search, and the Recycle Bin in OneNote format (feat/onenote-format-ops). |
 | 2026-12-07 | 3 | PR 3.13 status: docs part done (CHANGELOG Unreleased section, draft release notes, status docs); remaining items listed (hand checks steps 21 to 32, optional samples S3, S15, S18, the version bump and release pending approval, the PR into main). Update notes for the OneNote follow-ups (batches 2 to 9). Phase 3 not closed. |
+| 2026-12-07 | 3 | PR 3.21 added: OneNote format becomes the native storage format and markdown becomes import and export (maintainer decision), in six steps (sidecar outside the folder, gap closing, templates and structure undo and search, remaining lossy items, the default flip with ask-once conversion and Save As or Export to Markdown, hand checks); 174-302 hours; Phase 3 estimate 1,248-2,138 hours. |

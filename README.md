@@ -1,6 +1,6 @@
 # NoteCraft
 
-NoteCraft is a free, open-source note-taking app with the freeform canvas and ink of OneNote (2020-era look), backed by a markdown-first, folder-based file format you can open and edit in any text editor. It is written in pure Rust with egui and wgpu, and it runs on Windows, macOS, and Linux.
+NoteCraft is a free, open-source note-taking app with the freeform canvas and ink of OneNote (2020-era look), stored in OneNote's own file format, so a NoteCraft notebook opens in OneNote and the other way round, with markdown as an import and export format. It is written in pure Rust with egui and wgpu, and it runs on Windows, macOS, and Linux.
 
 NoteCraft is a related but independent project. It follows the patterns of the ArtCraft apps ([WordCraft](https://github.com/storytold/wordcraft), [DeckCraft](https://github.com/storytold/deckcraft), [GridCraft](https://github.com/storytold/gridcraft)) and uses their shared libraries (craft-libs) and CI workflows (craft-common-actions), but it is developed separately and is not an official ArtCraft app.
 
@@ -11,7 +11,7 @@ NoteCraft is a related but independent project. It follows the patterns of the A
 - A freeform canvas per page: place text, ink, images, and attachments anywhere, then pan and zoom.
 - Pen, highlighter, eraser, shapes, and text boxes, with pressure-sensitive ink.
 - Notebooks, section groups, sections, and pages, in the familiar OneNote layout.
-- Plain `.md` files on disk, plus a richer `.notecraft` file that stores canvas layout and ink next to the markdown.
+- OneNote's own file format on disk (`.one` sections, `.onetoc2`, `.onepkg`), with markdown import and export: open a markdown notebook and it is converted (once asked, with a backup), and any notebook, section, or page can be saved as markdown.
 - Page links (`[[Page Name]]`), search across notebooks, and OneNote's note tags with Find Tags.
 - Four theme presets (2016, 2019, 2021, Microsoft 365), each in light and dark.
 - Print, PDF, and HTML export; import of OneNote files (`.one`, `.onetoc2`, `.onepkg`) and saving or exporting in OneNote's format; recycle bin and page versions; and, later, handwriting recognition and recording.
@@ -20,19 +20,16 @@ Features that are not wired up yet show a "Coming Soon" badge in the app. The go
 
 ## Notes are just files
 
-A notebook is a folder. A section is a subfolder. A page is one file: a plain `.md` file for text-only pages, or a `.notecraft` file (still markdown, with a canvas block at the end) for pages with ink or free layout. You can sync the folder with any tool, edit pages in any editor, and keep them under version control. See [docs/markdown.md](docs/markdown.md) for the full format.
+A notebook is a folder with a `.onetoc2` table of contents. A section is a `.one` file, and section groups are subfolders. This is OneNote's own format, so you can sync the folder with any tool and open it in OneNote (maintainer decision, 2026-12-07; the switch of the default is PR 3.21 in [build_plan/05](build_plan/05-phase-3-polish-parity.md)). Markdown is the import and export format: a notebook of plain `.md` files, or `.notecraft` files (markdown with a canvas block), opens after a one-time conversion that keeps a backup, and any notebook, section, or page can be saved as markdown. See [docs/onenote-write.md](docs/onenote-write.md) for the native format and [docs/markdown.md](docs/markdown.md) for the markdown format.
 
 ```text
 My Notebook/
-|-- .notecraft/              <- notebook settings, search index, history, trash
-|-- Work/
-|   |-- .section.toml
-|   |-- Meeting notes.notecraft
-|   |-- Reading list.md
-|   `-- attachments/
-`-- Projects/           <- section group
-    |-- Alpha/
-    `-- Beta/
+|-- Open Notebook.onetoc2    <- table of contents
+|-- Work.one                 <- a section: its pages, ink, pictures, files
+|-- Reading list.one
+`-- Projects/                <- section group
+    |-- Alpha.one
+    `-- Beta.one
 ```
 
 ## Building

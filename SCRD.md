@@ -1,7 +1,7 @@
 # SCRD: System Combined Resource Document
 
-Target: NoteCraft, a one-to-one remake of OneNote with a markdown-first, folder-based file format
-Prepared: 2026-10-13. Revised: 2026-11-05 (release numbering stays on 0.0.x until the plan is complete, v0.1.0; earlier, 2026-10-15: command line and MCP server added to the build plan; estimates updated)
+Target: NoteCraft, a one-to-one remake of OneNote that stores notebooks in OneNote's own file format, with markdown as an import and export format
+Prepared: 2026-10-13. Revised: 2026-12-07 (native storage format changed to OneNote's own, markdown becomes import and export, PR 3.21; earlier, 2026-11-05: release numbering stays on 0.0.x until the plan is complete, v0.1.0; earlier, 2026-10-15: command line and MCP server added to the build plan; estimates updated)
 Stack: Rust + egui (ArtCraft pattern)
 Platforms: Windows, macOS, Linux (FreeBSD built by CI; browser in Phase 4)
 
@@ -9,11 +9,11 @@ Platforms: Windows, macOS, Linux (FreeBSD built by CI; browser in Phase 4)
 
 ## 1. Executive summary
 
-NoteCraft is a free, open-source, clean-room note-taking application that remakes the freeform canvas experience of Microsoft OneNote (2020-era look and feel), backed by a markdown-first, folder-based file format that is easy to manage and edit in any text editor. Built in pure Rust with egui on the GPU, it targets macOS, Windows, and Linux.
+NoteCraft is a free, open-source, clean-room note-taking application that remakes the freeform canvas experience of Microsoft OneNote (2020-era look and feel), whose native file format is OneNote's own (`.one` sections, `.onetoc2` table of contents, `.onepkg` packages), so a NoteCraft notebook opens in OneNote and a OneNote notebook opens in NoteCraft. Markdown is the import, export, and interchange format: a markdown notebook or file can be opened (it is converted once, with a backup) and any notebook, section, or page can be saved or exported as markdown. Built in pure Rust with egui on the GPU, it targets macOS, Windows, and Linux.
 
 Each page is a freeform canvas where users can:
 
-- write text in note containers placed anywhere, stored as plain markdown files in a local folder;
+- write text in note containers placed anywhere, stored in the notebook's OneNote files in a local folder;
 - draw freely with pen, highlighter, eraser, and shapes;
 - embed pictures and files of any type;
 - link pages with `[[Page]]` links, search across notebooks, and tag notes with OneNote's note tags;
@@ -36,11 +36,13 @@ Scope rule: the build plan covers OneNote features only. The one exception is th
 | UI framework | egui + eframe + wgpu, with craft-ui components |
 | Graphics backend | wgpu (DirectX 12 on Windows, Metal on macOS, Vulkan on Linux) |
 | Windowing | winit (through eframe) |
-| Document format | Markdown: `.md` (text-only pages) and `.notecraft` (markdown plus a canvas block), in a local folder (docs/markdown.md) |
-| Attachment storage | Files in each section's `attachments/` folder, referenced by markdown links |
-| Index | SQLite (`.notecraft/index.sqlite`), a rebuildable cache for structure, links, tags, and search |
+| Document format | OneNote's own: `.one` sections, `.onetoc2` table of contents, and `.onepkg` packages, in a local folder (docs/onenote-write.md). Markdown (`.md` pages and `.notecraft` pages, docs/markdown.md) is an import and export format, not the native store (maintainer decision, 2026-12-07) |
+| Attachment storage | Embedded in the `.one` file data store; a media cache in the per-user app data dir holds extracted copies for display |
+| Index | SQLite in the per-user app data dir, keyed by notebook id: a rebuildable cache for structure, links, tags, and search. It is never kept inside a OneNote-format notebook folder |
+| NoteCraft's own data for a notebook | Page history, Recycle Bin, media cache, and index live in the per-user app data dir (the same place as the settings folder). Only a small root marker file stays in the notebook folder |
 | Rendering | Custom canvas renderer (ink, text, shapes, images, attachments) |
-| Markdown engine | comrak, wrapped by `notecraft-markdown` |
+| Markdown engine | comrak, wrapped by `notecraft-markdown`; used for the page text model, markdown import and export |
+| OneNote format | `notecraft-onenote` (reader and writer), `notecraft-onenote-import` and `notecraft-onenote-export` (mapping), written from the published [MS-ONESTORE] and [MS-ONE] specifications plus structure observed from the maintainer's sample files |
 | Page links | Custom parser for OneNote-style `[[Page]]` links |
 | Crash-safe writes | craft-atomic |
 | Settings | craft-settings (`config.toml`) |
@@ -82,6 +84,8 @@ NoteCraft follows the ArtCraft layered architecture: engine crates are UI-agnost
 +-----------------------------------------------------------------------------+
 ```
 
+The OneNote format crates sit beside these layers (the reader and writer at L2, the import and export mapping at L4), and the engine's OneNote store (L5) is the default storage behind the page and section operations. `notecraft-storage` and `notecraft-markdown` keep the markdown reader and writer for import, export, and interchange.
+
 Details: [docs/architecture.md](docs/architecture.md).
 
 ---
@@ -119,7 +123,7 @@ All features start as "Coming Soon". The phase column says when each lands; chec
 
 ### 4.3 Text and markdown
 
-Pages are plain markdown (CommonMark plus GFM). The canvas shows rendered text with live editing.
+Page text is edited as markdown (CommonMark plus GFM) in the session and shown rendered on the canvas with live editing. On disk it is written as OneNote objects (outlines, rich text, lists, tables, tags, equations) in the notebook's `.one` files. Constructs that markdown has and OneNote lacks (footnotes, definition lists, HTML blocks, thematic breaks) are emulated with OneNote structures so nothing is lost on a save (PR 3.21).
 
 | Feature | Phase | Notes |
 |---|---|---|
@@ -127,7 +131,7 @@ Pages are plain markdown (CommonMark plus GFM). The canvas shows rendered text w
 | Headings and styles, lists, indent | 1 | |
 | To Do checkboxes | 1 | GFM task lists |
 | Tables | 1 (render), 3 (tools) | GFM tables |
-| Frontmatter (title, dates, page id, paper, color) | 1 | bounded YAML subset |
+| Frontmatter (title, dates, page id, paper, color) | 1 | bounded YAML subset; in a OneNote-format notebook these are page properties of the `.one` file, and frontmatter is read and written only by markdown import and export |
 | Equations | 2 | LaTeX math |
 | Text highlight | 2 | `==text==` |
 | Date and time stamps | 2 | Alt+Shift+D, T, F |
@@ -148,21 +152,23 @@ Pages are plain markdown (CommonMark plus GFM). The canvas shows rendered text w
 ### 4.5 Notebook structure
 
 ```text
-Notebook (folder)
- `-- Section group (folder of sections, optional)
-      `-- Section (folder)
-           `-- Page (.md or .notecraft file), with optional subpages
+Notebook (folder, with a .onetoc2 table of contents)
+ `-- Section group (folder of sections, optional, with its own .onetoc2)
+      `-- Section (a .one file)
+           `-- Page, with optional subpages (stored inside the section file)
 ```
+
+A markdown notebook (a folder of sections, each a folder of `.md` and `.notecraft` pages, docs/markdown.md) is the import and export form of the same tree.
 
 | Feature | Phase | Notes |
 |---|---|---|
-| Open a folder as a notebook | 1 | |
+| Open a folder as a notebook | 1 | a OneNote-format folder opens as is; a markdown folder is converted on open (section 4.9) |
 | Create, rename, delete notebooks, sections, groups, pages | 1 | undoable |
 | Section colors, subpages, drag to reorder and move | 1 | |
 | Undo and redo | 1 | |
-| Notebook Recycle Bin | 3 | `.notecraft/trash/` |
-| Page Versions | 3 | `.notecraft/history/` |
-| Page templates | 3 | |
+| Notebook Recycle Bin | 3 | NoteCraft's own store in the per-user app data dir, outside the notebook folder |
+| Page Versions | 3 | NoteCraft page history in the per-user app data dir; OneNote's own version pages stay in the file |
+| Page templates | 3 | PR 3.21 makes them work in OneNote-format notebooks |
 | Password-protected sections | 4 | encrypted at rest |
 
 ### 4.6 Ribbon and chrome (OneNote 2020 look)
@@ -206,16 +212,36 @@ Each theme defines ribbon, navigation, and canvas colors; button style; corner r
 
 ### 4.9 File format
 
+Maintainer decision (2026-12-07): NoteCraft's native storage format is OneNote's own. Markdown is an import, export, and interchange format.
+
+The format is OneNote's: `.one` sections, `.onetoc2` table of contents files, and `.onepkg` packages. It is written and read from Microsoft's published [MS-ONESTORE] and [MS-ONE] specifications plus structure observed from the maintainer's own sample files. Clean-room rules are unchanged: no other program's code, notes, or output descriptions are read, code comments cite spec sections, the maintainer's real files stay private, and committed tests use files the writer builds. Details: [docs/onenote-write.md](docs/onenote-write.md) (writer, store, hand checks) and [docs/onenote-import.md](docs/onenote-import.md) (reader and mapping).
+
 | Feature | Phase | Notes |
 |---|---|---|
-| Read and write `.md` with minimal diffs | 1 | outside edits keep their formatting |
-| Read and write `.notecraft` | 1 | markdown with container markers and one `notecraft-canvas` block |
-| Auto-save (every 30 s and on focus loss) | 1 | |
-| Crash recovery, outside edit detection | 1 | |
+| Read and write `.one` sections, `.onetoc2`, `.onepkg` | 3 | the writer and reader exist (PR 3.16 to 3.20) |
+| New notebooks are created in OneNote format | 3 | PR 3.21 flips the default; until then a notebook's `storage` setting decides |
+| Edit a OneNote-format notebook directly | 3 | the session holds pages; a save rewrites the section file through the writer with a hash check, craft-atomic, and a kept copy of the replaced file |
+| Open or import a markdown notebook or file | 3 | asks once, then converts to OneNote format and keeps a backup of the markdown (a zip beside the notebook, or in the app data dir when that place is not writable); the conversion is journaled and crash safe |
+| Save As or Export to Markdown | 3 | any notebook, section, or page, with an export report that names what markdown cannot carry |
 | Export to PDF, HTML, notebook zip | 3 | |
-| Import OneNote sections (`.one`, `.onex`) and notebooks (`.onetoc2`, `.onepkg`) | 3 | full fidelity, from Microsoft's published specs; password-protected sections, recordings, and recognized text in Phase 4 |
+| Import OneNote sections (`.one`, `.onex`) and notebooks (`.onetoc2`, `.onepkg`) | 3 | full fidelity; password-protected sections, recordings, and recognized text in Phase 4 |
+| Auto-save (1.5 s after the last edit, at most 30 s while typing, and on focus loss) | 1 | the same timer for both formats |
+| Crash recovery, outside edit detection | 1 | outside edits to a `.one` file reload a clean page or raise the conflict bar |
+| NoteCraft data outside the notebook folder | 3 | index, page history, media cache, and Recycle Bin live in the per-user app data dir; a small root marker file is the only NoteCraft file in the notebook folder, so the folder stays clean for OneNote and sync services (branch `fix/onenote-sidecar-outside`) |
 
-Full spec: [docs/markdown.md](docs/markdown.md).
+What a markdown notebook is now: an import and export form. Opening a markdown notebook or a loose `.md` or `.notecraft` page asks once ("Convert to OneNote format?"), converts it, and keeps the markdown as a backup. The backup and a conversion report page say what changed. Saving or exporting as markdown writes the same folder layout and page syntax that docs/markdown.md specifies, so a notebook can leave NoteCraft as plain text and come back.
+
+Before the default flips (PR 3.21), the gaps that would lose data or features are closed first:
+
+- markdown-only constructs: footnotes, definition lists, HTML blocks, thematic breaks (emulated with OneNote structures);
+- equation structure;
+- rotated and filled shapes, dotted rule lines, ink textures;
+- tag icon color and the marker tag;
+- NoteCraft page history;
+- templates, structure undo, and tag and attachment search in OneNote-format notebooks;
+- CLI and MCP support for OneNote-format notebooks.
+
+Full specs: [docs/onenote-write.md](docs/onenote-write.md) (native format) and [docs/markdown.md](docs/markdown.md) (import, export, and interchange).
 
 ### 4.10 Automation
 
@@ -231,7 +257,7 @@ Every action is a command with a stable id, used by the ribbon, shortcuts, and a
 | Canvas | Pan and zoom on an empty page, rule lines and grid |
 | Navigation | Notebook list, section tabs, and page list from a real folder |
 | Theme switching | Switching between the 2016, 2019, 2021, and M365 presets updates colors |
-| Markdown read | Open a `.md` file and render it on the canvas |
+| Markdown read | Open a `.md` file and render it on the canvas (v0.0.2 stored markdown; markdown is import and export since 2026-12-07) |
 | Markdown write | Type plain text in a container and save to `.md` |
 | Open dialog | Open a notebook folder, `.md`, or `.notecraft` |
 | Auto-save | Save the current page every 30 seconds |
@@ -252,11 +278,11 @@ Hours are summed bottom-up from every PR in [build_plan/](build_plan/README.md);
 | 0 | UI shell | 284-474 | 9-16 weeks | internal 0.0.1 |
 | 1 | Core engine | 456-776 | 15-26 weeks | v0.0.2 alpha |
 | 2 | Page links, search, note tags | 134-230 | 4-8 weeks | v0.0.3 |
-| 3 | Polish and parity | 1,074-1,836 | 36-61 weeks | v0.0.4 beta |
+| 3 | Polish and parity | 1,248-2,138 | 42-71 weeks | v0.0.4 beta |
 | Hardening | Beta hardening | 80-160 | 3-6 weeks | v0.0.5 |
 | 4 | Remaining parity | 508-952 | 17-32 weeks | full OneNote parity, v0.1.0 (plan complete) |
-| Total to hardening (v0.0.5) | | 2,083-3,574 | 69-119 weeks | |
-| Total to full parity (v0.1.0) | | 2,591-4,526 | 86-151 weeks | |
+| Total to hardening (v0.0.5) | | 2,257-3,876 | 75-129 weeks | |
+| Total to full parity (v0.1.0) | | 2,765-4,828 | 92-161 weeks | |
 
 ### Phase -1: scaffolding and CI/CD
 
@@ -276,7 +302,7 @@ Notebook folder reader and index; markdown read and minimal-diff write; live tex
 
 ### Phase 3: polish and parity
 
-Shapes and ruler; ink to shape; selection, arrange, snap, Insert Space; table tools and spell check; recycle bin, page versions, templates; PDF export; printing through craft-print; HTML and zip export, file printouts; copy link to page, new window, Quick Access Toolbar; touch; string table; performance; import of OneNote files (`.one`, `.onex`, `.onetoc2`, `.onepkg`). Ends with the beta, then hardening to v0.0.5.
+Shapes and ruler; ink to shape; selection, arrange, snap, Insert Space; table tools and spell check; recycle bin, page versions, templates; PDF export; printing through craft-print; HTML and zip export, file printouts; copy link to page, new window, Quick Access Toolbar; touch; string table; performance; import of OneNote files (`.one`, `.onex`, `.onetoc2`, `.onepkg`); OneNote's own format as the native storage format (PR 3.18 to 3.21: writer, store, export, then the default flip with markdown import and export). Ends with the beta, then hardening to v0.0.5.
 
 ### Phase 4: remaining parity (post-1.0)
 
@@ -383,7 +409,7 @@ Phase 4 takes each area to full parity.
 | Theme switching, four presets, dark mode | P0 | 0 |
 | Navigation (notebook, section, page) | P0 | 0 |
 | Open dialog, recent files | P0 | 0 |
-| Markdown read and write | P0 | 1 |
+| Markdown read and write (since 2026-12-07 also import and export) | P0 | 1 |
 | Auto-save | P0 | 1 |
 | Pen, highlighter, eraser | P1 | 1 |
 | Pictures and attachments | P1 | 1 |
@@ -400,6 +426,7 @@ Phase 4 takes each area to full parity.
 | Quick Access Toolbar, new window, copy link to page | P2 | 3 |
 | Handwriting recognition, ink search | P3 | 4 |
 | OneNote file import (`.one`, `.onex`, `.onetoc2`, `.onepkg`) | P2 | 3 |
+| OneNote format as the native format, markdown import and export (PR 3.21) | P1 | 3 |
 | Audio and video recording | P3 | 4 |
 | Password-protected sections | P3 | 4 |
 | OCR, docked window, translations, RTL, browser build | P3 | 4 |
@@ -461,7 +488,20 @@ Microsoft, OneNote, and Microsoft 365 are trademarks of Microsoft Corporation. N
 | [wgpu](https://github.com/gfx-rs/wgpu) | Graphics API for Rust |
 | [comrak](https://github.com/kivikakk/comrak) | CommonMark and GFM parser |
 | [Microsoft OneNote](https://www.onenote.com) | The application NoteCraft remakes |
+| [MS-ONESTORE](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-onestore/) | Published OneNote revision store file format; the basis of NoteCraft's native format |
+| [MS-ONE](https://learn.microsoft.com/en-us/openspecs/office_file_formats/ms-one/) | Published OneNote file format (objects and properties); the basis of NoteCraft's native format |
 
 ---
 
 This SCRD is a living document. Features marked "Coming Soon" are updated as implementation progresses. See [ROADMAP.md](ROADMAP.md) for stage estimates and the progress log.
+
+---
+
+## Revision history
+
+| Date | Phase | Change |
+|---|---|---|
+| 2026-10-13 | -1 | Created. |
+| 2026-10-15 | 0 | Command line and MCP server added to the build plan (maintainer decision); estimates updated. |
+| 2026-11-05 | 2 | Release numbering stays on 0.0.x until the plan is complete (v0.1.0). |
+| 2026-12-07 | 3 | Maintainer decision: NoteCraft's native storage format becomes OneNote's own (`.one`, `.onetoc2`, `.onepkg`). Markdown becomes an import, export, and interchange format. New notebooks are created in OneNote format; opening or importing markdown asks once, converts, and keeps a backup; any notebook, section, or page can be saved or exported as markdown. The gaps that would lose data are closed first (PR 3.21). Target line, summary, sections 2, 3, 4.3, 4.5, 4.9, 6, 10, and 14 rewritten; Phase 3 estimate 1,248-2,138 hours. |
