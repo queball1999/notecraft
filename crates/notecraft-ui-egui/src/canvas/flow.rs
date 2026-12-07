@@ -313,6 +313,12 @@ struct Layout<'a> {
     owner_log: Vec<(usize, Option<ObjectRef>)>,
 }
 
+/// Whether the caret or selection touches the content of `run`.
+fn caret_in(cursor: TextCursor, run: &ContainerRun) -> bool {
+    let range = cursor.range();
+    range.start <= run.content.end && range.end >= run.content.start
+}
+
 /// Lay out the page's containers at `zoom` (1.0 is 100%). Containers without a position stack
 /// top to bottom (docs/markdown.md section 3.5); the others sit where they were put. The part
 /// of a container holding the caret or selection shows as raw markdown. Pictures come from
@@ -362,6 +368,11 @@ pub(super) fn layout(
     for (index, run) in input.runs.iter().enumerate() {
         if ctx.full() {
             break;
+        }
+        // An empty page has a blank implicit container in the model. It is drawn, and takes
+        // room, only while the caret is in it; otherwise the canvas under the title is empty.
+        if run.is_blank_implicit(input.text) && !input.cursor.is_some_and(|c| caret_in(c, run)) {
+            continue;
         }
         let geometry = input
             .geometry
@@ -2571,6 +2582,22 @@ In the second find container
             let flow = layout(painter, &input, 1.0, &tokens, &mut NoPictures);
             assert!(flow.width >= 3240.0, "width {}", flow.width);
             assert!(flow.height >= 4000.0, "height {}", flow.height);
+        });
+    }
+
+    #[test]
+    fn a_blank_implicit_container_is_laid_out_only_while_the_caret_is_in_it() {
+        let tokens = tokens();
+        with_painter(|painter| {
+            let none = lay(painter, "", 1.0, &tokens, None);
+            assert!(none.containers.is_empty());
+            assert!(none.caret.is_none());
+            let with = lay(painter, "", 1.0, &tokens, Some(TextCursor::caret(0)));
+            assert_eq!(with.containers.len(), 1);
+            assert!(with.caret.is_some());
+            // Text makes it a container as before, with or without the caret.
+            let text = lay(painter, "a\n", 1.0, &tokens, None);
+            assert_eq!(text.containers.len(), 1);
         });
     }
 

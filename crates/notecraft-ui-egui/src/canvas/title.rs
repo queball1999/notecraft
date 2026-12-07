@@ -67,6 +67,9 @@ fn title_rect(painter: &Painter, map: PageToScreen, title: &str) -> egui::Rect {
 /// The title of page `page`, which a click (with the Type tool) edits in place, as in
 /// OneNote. Enter or clicking away renames the page (`page.rename`); Esc puts the name
 /// back. A page that cannot be edited keeps its title. Draws the whole title area.
+/// Enter or Down also moves the caret into the body (`text.set_caret`), as in OneNote, and the
+/// return value is true then, so the canvas can take the keyboard focus. On a page with no
+/// body text that makes the implicit container at the flow origin.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn show(
     ui: &mut egui::Ui,
@@ -77,14 +80,14 @@ pub(super) fn show(
     created: (&str, &str),
     tokens: &ThemeTokens,
     clicked: &mut Vec<crate::ribbon::Clicked>,
-) {
+) -> bool {
     if edit.as_ref().is_some_and(|e| e.page != page) || !editable {
         *edit = None;
     }
     let Some(editing) = edit.as_mut() else {
         draw(ui.painter(), map, title, created, tokens);
         if !editable {
-            return;
+            return false;
         }
         let rect = title_rect(ui.painter(), map, title);
         let response = ui.interact(rect, ui.id().with("page-title"), egui::Sense::click());
@@ -104,7 +107,7 @@ pub(super) fn show(
             });
             ui.ctx().request_repaint();
         }
-        return;
+        return false;
     };
     draw(ui.painter(), map, "", created, tokens);
     let rect = title_rect(ui.painter(), map, &editing.text);
@@ -120,30 +123,41 @@ pub(super) fn show(
     if !editing.focused {
         response.request_focus();
         editing.focused = true;
-        return;
+        return false;
     }
     if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         *edit = None;
-        return;
+        return false;
     }
     let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
-    if !(enter || response.lost_focus()) {
-        return;
+    let down = ui.input(|i| i.key_pressed(egui::Key::ArrowDown));
+    let into_body = enter || down;
+    if !(into_body || response.lost_focus()) {
+        return false;
     }
     let Some(done) = edit.take() else {
-        return;
+        return false;
     };
     let name = done.text.trim();
-    if name.is_empty() || name == done.original.trim() {
-        return;
+    if !name.is_empty() && name != done.original.trim() {
+        let mut args = notecraft_engine::cmd::Map::new();
+        args.insert("id".to_owned(), done.page.as_str().into());
+        args.insert("name".to_owned(), name.into());
+        clicked.push(crate::ribbon::Clicked {
+            command: notecraft_engine::cmd::ids::PAGE_RENAME,
+            args: notecraft_engine::cmd::Value::Object(args),
+        });
     }
-    let mut args = notecraft_engine::cmd::Map::new();
-    args.insert("id".to_owned(), done.page.as_str().into());
-    args.insert("name".to_owned(), name.into());
-    clicked.push(crate::ribbon::Clicked {
-        command: notecraft_engine::cmd::ids::PAGE_RENAME,
-        args: notecraft_engine::cmd::Value::Object(args),
-    });
+    if into_body {
+        // Offset 0 snaps to the start of the body: the text of the first container.
+        let mut args = notecraft_engine::cmd::Map::new();
+        args.insert("at".to_owned(), 0.into());
+        clicked.push(crate::ribbon::Clicked {
+            command: notecraft_engine::cmd::ids::TEXT_SET_CARET,
+            args: notecraft_engine::cmd::Value::Object(args),
+        });
+    }
+    into_body
 }
 
 /// Draw the title area for a page titled `title`, created at `date` and `time`.

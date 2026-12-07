@@ -575,3 +575,10 @@ fn mime_types_are_found_from_the_first_bytes() {
 
 /// The room the writer keeps for the closing markup; tests add their own budget to it.
 const RESERVE_FOR_TESTS: usize = 16 * 1024;
+
+#[test]
+fn an_empty_page_exports_no_container_box() {
+    let out = export(&[page("nb/e.md", "Empty", "")]);
+    assert!(out.html.contains("<h1>Empty</h1>"));
+    assert!(!out.html.contains("<p>"), "{}", out.html);
+}

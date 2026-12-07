@@ -29,6 +29,13 @@ impl ContainerRun {
     pub fn is_blank(&self, source: &str) -> bool {
         self.content.slice(source).trim().is_empty()
     }
+
+    /// True for the implicit container (no marker) when it has no text. A new, empty page has
+    /// one in the model so the caret has a place to go; the canvas draws it only while the
+    /// caret is in it (docs/markdown.md section 3.3).
+    pub fn is_blank_implicit(&self, source: &str) -> bool {
+        self.marker.is_none() && self.is_blank(source)
+    }
 }
 
 /// The end of the line that contains `at` (just after its `\n`, or the end of the text).
@@ -120,6 +127,21 @@ mod tests {
 
     fn runs(text: &str) -> Vec<ContainerRun> {
         split_containers(text, &parse(text))
+    }
+
+    #[test]
+    fn an_empty_page_has_a_blank_implicit_container_the_canvas_may_hide() {
+        for text in ["", "\n\n", "  \n"] {
+            let r = runs(text);
+            assert_eq!(r.len(), 1, "{text:?}");
+            assert!(r[0].is_blank_implicit(text), "{text:?}");
+        }
+        let text = "hi\n";
+        assert!(!runs(text)[0].is_blank_implicit(text));
+        let text = "<!-- notecraft:container id=c1 -->\n";
+        let r = runs(text);
+        assert_eq!(r.len(), 1);
+        assert!(!r[0].is_blank_implicit(text));
     }
 
     #[test]
