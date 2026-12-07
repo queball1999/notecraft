@@ -488,7 +488,7 @@ Empty until the first hand check. Each entry: date, OneNote version, file, resul
 | 2026-12-05 | Microsoft 365 desktop, Windows | Batch 4: R6 (the real section regenerated, full) | Red mark; open together with K1 (same page identifiers), so probably a collision, unconfirmed |
 | 2026-12-05 | Microsoft 365 desktop, Windows | Batch 4: F1-link, F2 | Open, but OneNote flags the pages (content warning); batch 5 isolates it (section 15) |
 | 2026-12-05 | Microsoft 365 desktop, Windows | Batch 2: C08 as a `.onepkg` | Opens; OneNote offers to unpack; sections in order |
-| 2026-12-05 | Microsoft 365 desktop, Windows | Later batches: C07 and C08 as `.onepkg` (MSZIP and stored), K3 (the styles package) | Open cleanly (the page-level problems of batches 2 and 3 were in the sections, not in the package) |
+| 2026-12-05 | Microsoft 365 desktop, Windows | Batches 2 to 4: C07 and C08 as `.onepkg` (MSZIP and stored), K3 (the styles package) | All open and unpack; C07 (batches 2 and 3) and C08 (batch 3) showed the page sync mark of sections 12 and 14, caused by the page node detail inside the sections, not by the package; K3 (batch 4) opens with no mark |
 | 2026-12-07 | Microsoft 365 desktop, Windows | Batch 9: E1, E2, E3 as notebook folders (File > Open Notebook on the `.onetoc2`) | Open cleanly; sections, colors, and pages as written |
 | pending | maintainer, manual | 6.6 item 6: the format switch with an edit made in OneNote, then back in NoteCraft | Not checked |
 | pending | maintainer, manual | 6.6 item 7: saving in NoteCraft while the section is open in OneNote | Not checked |
