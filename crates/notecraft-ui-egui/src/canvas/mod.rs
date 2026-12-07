@@ -7,6 +7,8 @@
 mod editing;
 #[cfg(test)]
 mod editing_tests;
+#[cfg(test)]
+mod empty_page_tests;
 mod flow;
 #[cfg(test)]
 mod formatting_tests;

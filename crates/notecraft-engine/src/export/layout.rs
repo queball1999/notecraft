@@ -143,6 +143,9 @@ pub fn lay_page(env: &Env<'_>, faces: &mut FaceSet, page: &PdfPage) -> Laid {
         if layout.full() {
             break;
         }
+        if run.is_blank_implicit(&page.text) {
+            continue;
+        }
         let default = Container::flow(&run.id);
         let c = geometry.get(run.id.as_str()).copied().unwrap_or(&default);
         let (x, top) = match c.pos {

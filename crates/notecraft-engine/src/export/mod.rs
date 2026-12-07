@@ -146,6 +146,8 @@ fn build(input: &PdfInput<'_>) -> Result<PdfOutput, PdfError> {
 }
 
 #[cfg(test)]
+mod empty_tests;
+#[cfg(test)]
 mod fonts_tests;
 #[cfg(test)]
 mod html_tests;

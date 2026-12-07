@@ -261,7 +261,7 @@ pub fn show(
                 if let Some(page) = session.current_page() {
                     let editable = session.page_is_editable(&page.id)
                         && session.ink().tool() == DrawTool::Type;
-                    title::show(
+                    let into_body = title::show(
                         ui,
                         map,
                         (&page.id, &page.title),
@@ -271,6 +271,11 @@ pub fn show(
                         tokens,
                         clicked,
                     );
+                    if into_body {
+                        // Enter or Down in the title: the caret goes to the body, which
+                        // takes the keyboard.
+                        response.request_focus();
+                    }
                 }
                 if let Some((page_id, text, parsed, flow)) = &page {
                     paint_find(ui.painter(), map, &find, tokens);
