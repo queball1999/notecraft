@@ -1295,7 +1295,7 @@ pub fn write_section_with(
     if section.color.is_some() {
         notes.push(WriteNote {
             kind: NoteKind::Dropped,
-            where_: String::new(),
+            where_: section.display_name.clone().unwrap_or_default(),
             detail: "the section color is stored in the table of contents".into(),
         });
     }

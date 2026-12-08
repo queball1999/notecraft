@@ -55,19 +55,24 @@ COMMANDS:
   notecraft-cli check                       find unreadable pages, broken links, missing files
   notecraft-cli search <query> [--tag <t>]... [--limit <n>] [--scope <s> --in <path>] [<folder>]
                                             ranked hits (page path, title, snippet); with
-                                            --tag only pages carrying that note tag; a bare
-                                            --tag and an empty query lists tagged items
+                                            --tag <t> only pages carrying that note tag;
+                                            with no query, the items tagged <t>; a bare
+                                            --tag (no name) means any tag, so with no
+                                            query it lists every tagged item
   notecraft-cli index [--rebuild] [<folder>]
                                             update (or delete and rebuild) the search index
   notecraft-cli render <page> --format pdf|html|png [--out <file>] [--paper <p>] [--orientation <o>]
                                             one page to a file (html prints to stdout without
                                             --out; pdf and png need --out; png is page one)
-  notecraft-cli export [<folder>] --format zip|html|pdf|onenote-section|onenote-package|
-                    onenote-notebook [--section <path>] [--out <path>]
+  notecraft-cli export [<folder>] --format zip|html|pdf|markdown|onenote-section|
+                    onenote-package|onenote-notebook [--page <page>] [--section <path>]
+                    [--out <path>] [--report <file>]
                                             the notebook as a zip, or html/pdf per section
-                                            (a folder of files, or one file with --section), or
-                                            as OneNote files (a section .one, a package .onepkg,
-                                            or a folder); lists what OneNote cannot hold
+                                            (a folder of files, or one file with --section), as
+                                            Markdown, or as OneNote files (a section .one, a
+                                            package .onepkg, or a folder); lists what the format
+                                            cannot hold, and --report also writes that list to
+                                            a text file
   notecraft-cli export-onenote [<folder>] [--format onenote-package] [--out <path>]
                                             the same as export, OneNote package by default
   notecraft-cli convert [<folder>] --to markdown|onenote [--yes] [--no-backup]

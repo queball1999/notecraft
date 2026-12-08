@@ -24,10 +24,28 @@ pub const MAX_TAGS: usize = 32;
 pub struct Request {
     pub query: String,
     pub tags: Vec<String>,
+    /// A bare `--tag` (no tag name): any note tag counts.
+    pub any_tag: bool,
     pub limit: usize,
     pub scope: Option<String>,
     pub within: Option<String>,
     pub folder: Option<String>,
+}
+
+impl Request {
+    /// Whether hits are limited to tagged pages (named tags or a bare `--tag`).
+    pub fn filters_tags(&self) -> bool {
+        self.any_tag || !self.tags.is_empty()
+    }
+
+    /// The tags to match; empty means any tag (a bare `--tag`).
+    pub fn tag_filter(&self) -> &[String] {
+        if self.any_tag {
+            &[]
+        } else {
+            &self.tags
+        }
+    }
 }
 
 /// A note tag as typed: without the `#`, lowercase.
@@ -47,6 +65,17 @@ fn parse(rest: &[String]) -> Result<Request, String> {
             Some((name, value)) if name.starts_with("--") => (name, Some(value.to_owned())),
             _ => (arg.as_str(), None),
         };
+        // A bare `--tag` (last, or followed by another option) means any note tag.
+        if name == "--tag" && inline.is_none() {
+            let next_is_value = args
+                .clone()
+                .next()
+                .is_some_and(|next| !next.starts_with("--"));
+            if !next_is_value {
+                request.any_tag = true;
+                continue;
+            }
+        }
         match name {
             "--tag" | "--limit" | "--scope" | "--in" => {
                 let Some(value) = inline.or_else(|| args.next().cloned()) else {
@@ -93,7 +122,7 @@ fn parse(rest: &[String]) -> Result<Request, String> {
         .map(|q| (*q).to_owned())
         .unwrap_or_default();
     request.folder = positional.get(1).map(|f| (*f).to_owned());
-    if request.query.trim().is_empty() && request.tags.is_empty() {
+    if request.query.trim().is_empty() && request.tags.is_empty() && !request.any_tag {
         return Err("search needs a query or at least one --tag".to_owned());
     }
     Ok(request)
@@ -277,8 +306,8 @@ fn ranked(request: &Request, place: &Where, notebook: &Notebook) -> Result<Ranke
     let mut truncated = results.truncated;
     // With --tag, only pages that carry one of the tags stay, with the tags they carry.
     let mut carried: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    if !request.tags.is_empty() {
-        let rows = tagged(notebook, &TagScope::Notebook, &request.tags)
+    if request.filters_tags() {
+        let rows = tagged(notebook, &TagScope::Notebook, request.tag_filter())
             .map_err(|m| Failure::new(code::ERROR, format!("cannot read tags: {m}")))?;
         for row in rows {
             let list = carried.entry(row.page_id).or_default();
@@ -291,7 +320,7 @@ fn ranked(request: &Request, place: &Where, notebook: &Notebook) -> Result<Ranke
         .hits
         .into_iter()
         .filter(|hit| {
-            request.tags.is_empty()
+            !request.filters_tags()
                 || (hit.kind == HitKind::Page && carried.contains_key(&hit.page_id))
         })
         .collect();
@@ -391,7 +420,7 @@ fn tagged_only(
     place: &Where,
     notebook: &Notebook,
 ) -> Result<TaggedOut, Failure> {
-    let mut rows = tagged(notebook, &place.tags, &request.tags)
+    let mut rows = tagged(notebook, &place.tags, request.tag_filter())
         .map_err(|m| Failure::new(code::ERROR, format!("cannot read tags: {m}")))?;
     let truncated = rows.len() > request.limit;
     rows.truncate(request.limit);
@@ -488,6 +517,13 @@ mod tests {
         let r = parse(&args(&["--tag", "todo"])).unwrap_or_default();
         assert!(r.query.is_empty());
         assert_eq!(r.limit, DEFAULT_LIMIT);
+        // A bare --tag lists every tagged item (the help text): last, or before an option.
+        let r = parse(&args(&["--tag"])).unwrap_or_default();
+        assert!(r.any_tag && r.tags.is_empty() && r.query.is_empty());
+        assert!(r.filters_tags() && r.tag_filter().is_empty());
+        let r = parse(&args(&["--tag", "--limit", "3"])).unwrap_or_default();
+        assert!(r.any_tag);
+        assert_eq!(r.limit, 3);
         let r = parse(&args(&["x", "--limit", "99999"])).unwrap_or_default();
         assert_eq!(r.limit, MAX_RESULTS);
     }
@@ -498,8 +534,8 @@ mod tests {
             &["--limit", "3"][..],
             &["x", "--limit", "0"],
             &["x", "--limit", "many"],
-            &["x", "--tag"],
             &["x", "--tag", "#"],
+            &["x", "--tag="],
             &["x", "--nope"],
             &["a", "b", "c"],
         ] {

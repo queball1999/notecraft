@@ -251,3 +251,85 @@ fn bad_combinations_are_exit_2_and_a_missing_section_or_page_is_exit_3() {
     }
     assert!(!out.exists());
 }
+
+#[test]
+fn report_writes_the_report_file_and_names_it_and_without_it_there_is_none() {
+    let tmp = tempfile::tempdir().unwrap();
+    let data = tmp.path().join("data");
+    let nb = tmp.path().join("nb");
+    notebook(&nb);
+    let nb_arg = nb.to_str().unwrap();
+    // A Markdown page loses nothing: the file is still written, and says so.
+    let page = tmp.path().join("Notes.md");
+    let report = tmp.path().join("report.txt");
+    let value = json_of(&cli_in(
+        &data,
+        &[
+            "--json",
+            "export",
+            nb_arg,
+            "--format",
+            "markdown",
+            "--page",
+            "Notes",
+            "--out",
+            page.to_str().unwrap(),
+            "--report",
+            report.to_str().unwrap(),
+        ],
+    ));
+    assert_eq!(
+        value["files"][0]["report_path"],
+        serde_json::json!(report.to_str().unwrap())
+    );
+    assert_eq!(
+        std::fs::read_to_string(&report).unwrap(),
+        "Nothing was left out.\n"
+    );
+    // Without --report: no file, and report_path is null.
+    let other = tmp.path().join("Other.md");
+    let value = json_of(&cli_in(
+        &data,
+        &[
+            "--json",
+            "export",
+            nb_arg,
+            "--format",
+            "markdown",
+            "--page",
+            "Notes",
+            "--out",
+            other.to_str().unwrap(),
+        ],
+    ));
+    assert!(value["files"][0]["report_path"].is_null());
+    // The OneNote formats take it too; zip, html, and pdf do not.
+    let one = tmp.path().join("Work.one");
+    let one_report = tmp.path().join("one-report.txt");
+    let value = json_of(&cli_in(
+        &data,
+        &[
+            "--json",
+            "export",
+            nb_arg,
+            "--format",
+            "onenote-section",
+            "--section",
+            "Work",
+            "--out",
+            one.to_str().unwrap(),
+            "--report",
+            one_report.to_str().unwrap(),
+        ],
+    ));
+    assert_eq!(
+        value["files"][0]["report_path"],
+        serde_json::json!(one_report.to_str().unwrap())
+    );
+    assert!(one_report.is_file());
+    let run = cli_in(
+        &data,
+        &["export", nb_arg, "--format", "zip", "--report", "r.txt"],
+    );
+    assert_eq!(run.status.code(), Some(2));
+}

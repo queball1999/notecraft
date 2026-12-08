@@ -222,21 +222,35 @@ impl ExportReport {
         self.items.is_empty()
     }
 
-    /// Plain text lines for a report page: one line per kind with the count, then the pages.
+    /// Plain text lines for a report page: one line per kind with the count, then each item by
+    /// name (the page, section, or `(notebook)`) and what it is, so a count is never left
+    /// unexplained. Identical items are listed once.
     pub fn lines(&self) -> Vec<String> {
         let mut out = Vec::new();
         for (k, n) in self.counts() {
             out.push(format!("{}: {n}", kind_text(k)));
-            let mut pages: Vec<&str> = self
+            let mut items: Vec<String> = self
                 .items
                 .iter()
                 .filter(|i| i.kind == k)
-                .map(|i| i.page.as_str())
+                .map(|i| {
+                    let name = if i.page.is_empty() {
+                        "(notebook)"
+                    } else {
+                        i.page.as_str()
+                    };
+                    let detail = i.detail.trim();
+                    if detail.is_empty() {
+                        name.to_owned()
+                    } else {
+                        format!("{name}: {detail}")
+                    }
+                })
                 .collect();
-            pages.sort_unstable();
-            pages.dedup();
-            for p in pages.into_iter().take(50) {
-                out.push(format!("  {}", if p.is_empty() { "(notebook)" } else { p }));
+            items.sort_unstable();
+            items.dedup();
+            for item in items.into_iter().take(50) {
+                out.push(format!("  {item}"));
             }
         }
         out
@@ -519,11 +533,12 @@ impl Mapper<'_> {
                             format,
                             data: Some(Arc::new(d)),
                             alt_text: Some(r.text.clone()).filter(|t| !t.is_empty()),
-                            file_name: r
-                                .link
-                                .as_deref()
-                                .and_then(|t| t.rsplit('/').next())
-                                .map(str::to_owned),
+                            // The name without the store's content-hash prefix, as the
+                            // picture was named before NoteCraft stored it.
+                            file_name: r.link.as_deref().and_then(|t| {
+                                links::attachment_name(t)
+                                    .or_else(|| t.rsplit('/').next().map(str::to_owned))
+                            }),
                             hyperlink: None,
                             width: r.image_width.map(|w| f32::from(w) * HALF_INCH_PER_PX),
                             height: None,
@@ -877,14 +892,24 @@ impl Mapper<'_> {
             self.note(ReportKind::TableAlignmentNotWritten, "");
         }
         let mut rows: Vec<Vec<TableCell>> = Vec::new();
-        let mut all: Vec<&Vec<notecraft_markdown::Cell>> = vec![&t.header];
+        // A header with no text is the hidden header NoteCraft draws no row for (and the one
+        // the import writes, since OneNote tables have no header row): it is not written, so
+        // a trip through Markdown does not add an empty row each time.
+        let hidden = !t.rows.is_empty()
+            && t.header
+                .iter()
+                .all(|c| c.runs.iter().all(|r| !r.image && r.text.trim().is_empty()));
+        let mut all: Vec<&Vec<notecraft_markdown::Cell>> = Vec::new();
+        if !hidden {
+            all.push(&t.header);
+        }
         all.extend(t.rows.iter());
         for (ri, r) in all.iter().enumerate() {
             let mut cells = Vec::new();
             for ci in 0..columns {
                 let runs = r.get(ci).map(|c| c.runs.as_slice()).unwrap_or(&[]);
                 let base = CharFormat {
-                    bold: ri == 0,
+                    bold: ri == 0 && !hidden,
                     ..CharFormat::default()
                 };
                 let (runs, tags) = self.split_tags(runs);
@@ -933,10 +958,18 @@ impl Mapper<'_> {
                     if i == 0 && n != 1 {
                         item.restart = Some(n);
                     }
+                    e.lists.push(item);
                 }
-                ListKind::Bullet | ListKind::Task => item.format = "\u{2022}".to_owned(),
+                // A task item is a paragraph with the To Do tag and no bullet: that is what
+                // OneNote makes for a To Do (observed, S16: no list node on a tagged
+                // paragraph), and the import reads a To Do paragraph back as a task item.
+                // Only a bullet item that is not a task gets the bullet.
+                ListKind::Bullet | ListKind::Task if it.task.is_some() => {}
+                ListKind::Bullet | ListKind::Task => {
+                    item.format = "\u{2022}".to_owned();
+                    e.lists.push(item);
+                }
             }
-            e.lists.push(item);
             let mut first = true;
             for b in &it.blocks {
                 match &b.kind {
@@ -1515,6 +1548,89 @@ mod tests {
     }
 
     #[test]
+    fn a_stored_picture_is_named_without_its_hash_prefix() {
+        let png = vec![0x89, b'P', b'N', b'G', 1, 2, 3, 4];
+        let mut rep = ExportReport::default();
+        let media = |_: &str, t: &str| (t == "attachments/df83eb-pic.png").then(|| png.clone());
+        let s = export_section(
+            &ExportSection {
+                name: "S".into(),
+                pages: vec![ExportPage {
+                    title: "P".into(),
+                    level: 1,
+                    source: "![alt](attachments/df83eb-pic.png)\n".into(),
+                    ..ExportPage::default()
+                }],
+                ..ExportSection::default()
+            },
+            &media,
+            &mut rep,
+        );
+        let shown = format!("{s:?}");
+        assert!(shown.contains("file_name: Some(\"pic.png\")"), "{shown}");
+        assert!(!shown.contains("df83eb"), "{shown}");
+    }
+
+    #[test]
+    fn a_hidden_empty_table_header_is_not_written_as_a_row() {
+        let (s, _) = export("|  |  |\n|---|---|\n| a | b |\n| c | d |\n");
+        let shown = format!("{:?}", s.pages[0]);
+        assert!(shown.contains("rows: 2,"), "{shown}");
+        // A header with text is a real (bold) row.
+        let (s, _) = export("| H | I |\n|---|---|\n| a | b |\n");
+        let shown = format!("{:?}", s.pages[0]);
+        assert!(
+            shown.contains("rows: 2,") && shown.contains("bold: true"),
+            "{shown}"
+        );
+        // A table that is only an empty header keeps its one row.
+        let (s, _) = export("|  |  |\n|---|---|\n");
+        let shown = format!("{:?}", s.pages[0]);
+        assert!(shown.contains("rows: 1,"), "{shown}");
+    }
+
+    #[test]
+    fn a_task_item_has_the_to_do_tag_and_no_bullet() {
+        let (s, _) = export("- [ ] buy milk\n- [x] done\n- plain\n\n1. [ ] numbered\n");
+        let page = &s.pages[0];
+        let mut found = Vec::new();
+        fn walk(children: &[OutlineChild], found: &mut Vec<(String, usize, usize)>) {
+            for c in children {
+                match c {
+                    OutlineChild::Group(g) => walk(g, found),
+                    OutlineChild::Element(e) => {
+                        for content in &e.content {
+                            if let ElementContent::Text(rt) = content {
+                                found.push((rt.text.clone(), e.lists.len(), rt.tags.len()));
+                            }
+                        }
+                        walk(&e.children, found);
+                    }
+                }
+            }
+        }
+        for c in &page.content {
+            if let PageContent::Outline(o) = c {
+                walk(&o.children, &mut found);
+            }
+        }
+        let item = |t: &str| found.iter().find(|f| f.0 == t).cloned();
+        assert_eq!(
+            item("buy milk"),
+            Some(("buy milk".into(), 0, 1)),
+            "{found:?}"
+        );
+        assert_eq!(item("done"), Some(("done".into(), 0, 1)), "{found:?}");
+        assert_eq!(item("plain"), Some(("plain".into(), 1, 0)), "{found:?}");
+        // The parser makes any list of task items a task list, numbered or not.
+        assert_eq!(
+            item("numbered"),
+            Some(("numbered".into(), 0, 1)),
+            "{found:?}"
+        );
+    }
+
+    #[test]
     fn package_of_a_notebook() {
         let nb = ExportNotebook {
             name: "N".into(),
@@ -1604,5 +1720,29 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn report_lines_name_each_item_and_what_it_is() {
+        let mut rep = ExportReport::default();
+        rep.push(
+            ReportKind::Dropped,
+            "Work",
+            "the section color is stored in the table of contents",
+        );
+        rep.push(ReportKind::Dropped, "", "an outline nested too deep");
+        rep.push(ReportKind::Dropped, "", "an outline nested too deep");
+        rep.push(ReportKind::Approximated, "Work/Plan", "");
+        let lines = rep.lines();
+        assert_eq!(
+            lines,
+            [
+                "Approximated: 1",
+                "  Work/Plan",
+                "Not written: 3",
+                "  (notebook): an outline nested too deep",
+                "  Work: the section color is stored in the table of contents",
+            ]
+        );
     }
 }

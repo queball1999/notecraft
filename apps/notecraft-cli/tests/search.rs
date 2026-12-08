@@ -150,6 +150,43 @@ fn search_tag_filters_pages_and_a_bare_tag_lists_items() {
 }
 
 #[test]
+fn search_tag_without_a_name_lists_every_tagged_item() {
+    let nb = notebook();
+    let p = path(&nb);
+    // A bare --tag with no query: every tagged item, any tag (the help text).
+    let all = cli(&["search", "--tag", "--json", "--notebook", &p]);
+    assert!(all.status.success(), "{all:?}");
+    let all = json(&all);
+    assert_eq!(all["count"], 3);
+    let mut tags: Vec<String> = all["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["tag"].as_str().unwrap().to_owned())
+        .collect();
+    tags.sort();
+    assert_eq!(tags, ["idea", "todo", "todo"]);
+    // Last on the line works too.
+    let text = stdout(&cli(&["search", "--notebook", &p, "--tag"]));
+    assert!(
+        text.contains("Home/Garden.md") && text.contains("Work/Kayak.md"),
+        "{text}"
+    );
+    // With a query: only pages carrying some tag.
+    let value = json(&cli(&[
+        "search",
+        "kayak",
+        "--json",
+        "--notebook",
+        &p,
+        "--tag",
+    ]));
+    let mut hits = paths(&value, "hits");
+    hits.sort();
+    assert_eq!(hits, ["Home/Garden.md", "Work/Kayak.md", "Work/Notes.md"]);
+}
+
+#[test]
 fn search_scope_and_errors() {
     let nb = notebook();
     let p = path(&nb);

@@ -461,23 +461,7 @@ fn export_onenote_page(
         .and_then(|g| section.pages.iter().find(|p| p.guid.as_deref() == Some(g)))
         .or_else(|| section.pages.get(index))
         .ok_or_else(|| bad_for(id, "The page was not found in its section file."))?;
-    // A page with ink or shapes keeps them in a `.notecraft` page; any other page is a plain
-    // `.md` file with no container markers and no canvas block (the layout is not kept).
-    let canvas = notecraft_storage::read_canvas(&page.text);
-    let has_drawing = !canvas.strokes.is_empty() || !canvas.shapes.is_empty();
-    let is_canvas_file = page.file.to_ascii_lowercase().ends_with(".notecraft");
-    let plain = is_canvas_file && !has_drawing;
-    let ext = if is_canvas_file && has_drawing {
-        "notecraft"
-    } else if is_canvas_file {
-        "md"
-    } else {
-        Path::new(&page.file)
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("md")
-    }
-    .to_owned();
+    let (ext, plain) = page_form(&page.file, &page.text);
     let (dir, name) = page_target(out, &ext, !page.attachments.is_empty());
     if !page.attachments.is_empty() {
         check_new_folder(id, &dir)?;
@@ -501,10 +485,7 @@ fn export_onenote_page(
     if plain {
         // The `.notecraft` count line does not apply to a `.md` page.
         lines.retain(|l| !l.contains("canvas block (.notecraft pages)"));
-        lines.insert(
-            0,
-            "The place of each text box on the page is not kept in a .md page. A page with ink or shapes is written as a .notecraft page, which keeps them.".to_owned(),
-        );
+        lines.insert(0, PLAIN_PAGE_LINE.to_owned());
     }
     Ok(Outcome {
         path: if page.attachments.is_empty() {
@@ -517,6 +498,31 @@ fn export_onenote_page(
         pages: 1,
         lines,
     })
+}
+
+/// The report line for a `.notecraft` page written as a plain `.md` page.
+const PLAIN_PAGE_LINE: &str = "The place of each text box on the page is not kept in a .md page. A page with ink or shapes is written as a .notecraft page, which keeps them.";
+
+/// The extension a page is exported with, and whether its text must be made plain. Only ink
+/// or shapes keep a page in the `.notecraft` form: text boxes at positions (the default
+/// single text box included), pictures, files, tags, lists, and tables all have a Markdown
+/// form, so such a page is a plain `.md` file with no container markers and no canvas block
+/// (the layout is not kept, and the report says so).
+fn page_form(file: &str, text: &str) -> (String, bool) {
+    let ext = Path::new(file)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("md");
+    if !ext.eq_ignore_ascii_case("notecraft") {
+        return (ext.to_owned(), false);
+    }
+    let canvas = notecraft_storage::read_canvas(text);
+    // A canvas block that does not read might hold ink: the page is kept as it is.
+    if canvas.problem.is_none() && canvas.strokes.is_empty() && canvas.shapes.is_empty() {
+        ("md".to_owned(), true)
+    } else {
+        ("notecraft".to_owned(), false)
+    }
 }
 
 /// The page text as plain Markdown: no container markers and no canvas block.
@@ -560,8 +566,13 @@ fn referenced_attachments(text: &str) -> Vec<String> {
 }
 
 fn export_markdown_page(id: CommandId, file: &Path, out: &Path) -> Result<Outcome, CommandError> {
-    let bytes = fs::read(file).map_err(|e| io_err(id, "The page could not be read", e))?;
-    let text = String::from_utf8_lossy(&bytes).into_owned();
+    let mut bytes = fs::read(file).map_err(|e| io_err(id, "The page could not be read", e))?;
+    let mut text = String::from_utf8_lossy(&bytes).into_owned();
+    let (ext, plain) = page_form(&file.to_string_lossy(), &text);
+    if plain {
+        text = plain_markdown(&text);
+        bytes = text.clone().into_bytes();
+    }
     let section_dir = file.parent().unwrap_or_else(|| Path::new("."));
     let wanted: Vec<(String, PathBuf)> = referenced_attachments(&text)
         .into_iter()
@@ -583,11 +594,9 @@ fn export_markdown_page(id: CommandId, file: &Path, out: &Path) -> Result<Outcom
             ok
         })
         .collect();
-    let ext = file
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("md")
-        .to_owned();
+    if plain {
+        lines.insert(0, PLAIN_PAGE_LINE.to_owned());
+    }
     let (dir, name) = page_target(out, &ext, !present.is_empty());
     if !present.is_empty() {
         check_new_folder(id, &dir)?;

@@ -192,8 +192,17 @@ fn done(path: PathBuf, stored: &str, display: &str, size: u64) -> StoredAttachme
     }
 }
 
-/// `3f9a2c-budget.xlsx`: the first 24 bits of the content hash, then the sanitized name.
+/// `3f9a2c-budget.xlsx`: the first 24 bits of the content hash, then the sanitized name. A
+/// name that already starts with this content's prefix (a stored name coming back, say after
+/// a trip through OneNote format) keeps it once: the prefix is never doubled.
 fn stored_name(hash: u64, name: &str) -> String {
+    let prefix = format!("{:06x}-", hash >> 40);
+    let name = match name.get(..prefix.len()) {
+        Some(head) if head.eq_ignore_ascii_case(&prefix) && name.len() > prefix.len() => {
+            name.get(prefix.len()..).unwrap_or(name)
+        }
+        _ => name,
+    };
     // Cut the stem before sanitizing, so a very long name keeps its extension.
     let (stem, ext) = split_ext(name);
     let ext = match ext.strip_prefix('.') {
@@ -203,7 +212,7 @@ fn stored_name(hash: u64, name: &str) -> String {
     let room = MAX_STORED_NAME_BYTES.saturating_sub(ext.len());
     let stem = sanitize_file_name(cut(stem, room));
     let stem = cut(&stem, room);
-    format!("{:06x}-{stem}{ext}", hash >> 40)
+    format!("{prefix}{stem}{ext}")
 }
 
 /// Split `name` into the stem and the extension with its dot (empty when there is none).
@@ -478,6 +487,27 @@ mod tests {
         assert_eq!(stored.link, format!("attachments/{name}"));
         assert_eq!(fs::read(&stored.path).expect("read"), b"numbers");
         assert!(stored.path.starts_with(section.path().join("attachments")));
+    }
+
+    #[test]
+    fn a_name_with_its_own_prefix_is_not_prefixed_again() {
+        let first_dir = dir();
+        let second_dir = dir();
+        let first = store_attachment_bytes(first_dir.path(), "pic.png", b"png bytes").expect("1");
+        let stored = name_of(&first.path);
+        // The stored name comes back (a round trip through OneNote format): same name.
+        let again = store_attachment_bytes(second_dir.path(), &stored, b"png bytes").expect("2");
+        assert_eq!(name_of(&again.path), stored);
+        // Upper case hex is the same prefix.
+        let third_dir = dir();
+        let upper = stored.get(..6).unwrap_or_default().to_uppercase();
+        let shouted = format!("{upper}{}", stored.get(6..).unwrap_or_default());
+        let third = store_attachment_bytes(third_dir.path(), &shouted, b"png bytes").expect("3");
+        assert_eq!(name_of(&third.path), stored);
+        // Another content's prefix is part of the name and stays.
+        let other = store_attachment_bytes(third_dir.path(), &stored, b"other").expect("4");
+        let other_name = name_of(&other.path);
+        assert!(other_name.ends_with(&format!("-{stored}")), "{other_name}");
     }
 
     #[test]
