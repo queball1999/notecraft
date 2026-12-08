@@ -88,6 +88,13 @@ pub use registry::{is_valid_id, RegisterError, Registry};
 pub fn is_known_command(id: &str) -> bool {
     builtin::SPECS.iter().any(|spec| spec.id.as_str() == id)
 }
+
+/// Whether a built-in command has this id and is implemented (not Coming Soon).
+pub fn is_ready_command(id: &str) -> bool {
+    builtin::SPECS
+        .iter()
+        .any(|spec| spec.id.as_str() == id && spec.status == Status::Ready)
+}
 pub use serde_json::{Map, Value};
 pub use table::{DEFAULT_SIZE as DEFAULT_TABLE_SIZE, MAX_INSERT_ROWS as MAX_INSERT_TABLE_ROWS};
 

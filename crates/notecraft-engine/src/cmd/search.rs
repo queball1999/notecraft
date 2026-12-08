@@ -64,6 +64,16 @@ fn roots_of(session: &mut Session) -> Vec<SearchRoot> {
 /// Run the search the state describes and keep the results.
 fn rerun(session: &mut Session) {
     let roots = roots_of(session);
+    // A page edited outside the session, or added by another one, is not in the index until
+    // it is refreshed (the app does that in the background; a headless session never does).
+    // The check reads the folder listing and one modified time per page, and only a changed
+    // notebook is refreshed.
+    #[cfg(not(target_arch = "wasm32"))]
+    for root in &roots {
+        if !session.is_onenote_notebook(&root.id) {
+            crate::search::refresh_if_stale(&root.path);
+        }
+    }
     let (query, scope, sort) = {
         let state = session.search();
         (state.query.clone(), state.scope, state.sort)
@@ -328,6 +338,27 @@ mod tests {
         Registry::builtin()
             .run(session, "nav.page.select", json!({ "id": id }))
             .expect("select");
+    }
+
+    #[test]
+    fn a_page_edited_or_added_outside_is_found_without_an_index_rebuild() {
+        let (dir, mut session) = session();
+        select(&mut session, "Grp/Alpha/Tent.md");
+        let before = run(&mut session, json!({ "query": "lantern", "scope": "all" }));
+        assert_eq!(before["count"], 0);
+        // Another program edits one page and adds another; nobody refreshed the index.
+        let root = dir.path().join("One");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        write(&root, "Grp/Alpha/Plan.md", "plan the budget and a lantern");
+        write(&root, "Loose/Fresh.md", "a brand new lantern page");
+        let after = run(&mut session, json!({ "query": "lantern", "scope": "all" }));
+        let mut found = pages(&after);
+        found.sort();
+        assert_eq!(found, ["Grp/Alpha/Plan.md", "Loose/Fresh.md"]);
+        // A page removed outside is gone from the results too.
+        std::fs::remove_file(root.join("Loose/Fresh.md")).expect("remove");
+        let gone = run(&mut session, json!({ "query": "lantern", "scope": "all" }));
+        assert_eq!(pages(&gone), ["Grp/Alpha/Plan.md"]);
     }
 
     #[test]

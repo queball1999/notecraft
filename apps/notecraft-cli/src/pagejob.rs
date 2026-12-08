@@ -94,6 +94,8 @@ pub fn run_cmd(opened: &mut Opened, id: &str, args: Value) -> Result<Value, Fail
 
 pub fn fresh(notebook: &Notebook) -> Opened {
     let mut session = Session::new();
+    // The saved note tags, so a page shows custom tags by name (nothing is written back).
+    let _ = crate::tags_store::load(&mut session);
     session.open_notebook(notebook_from_tree(&notebook.tree));
     session.set_notebook_root(&notebook.tree.id, &notebook.root);
     Opened {

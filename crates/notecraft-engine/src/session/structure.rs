@@ -375,6 +375,120 @@ fn block_len(pages: &[PageListing], index: usize) -> usize {
         .count()
 }
 
+/// `pages` plus every page file in `dir` that it does not list, so a page list written from a
+/// tree that is behind the folder never drops a page whose file exists.
+///
+/// A missing page keeps the level and fold state the folder's own `.section.toml` gives it and
+/// goes right after the page that came before it there when that page is in `pages`, else at
+/// the end (pages the file does not list go at the end in name order, as the folder reader
+/// shows them). `gone` names files this step moves or trashes: they are not brought back.
+fn merge_disk_pages(dir: &Path, mut pages: Vec<PageListing>, gone: &[String]) -> Vec<PageListing> {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return pages;
+    };
+    let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+    let mut missing: Vec<String> = read
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let name = entry.file_name().into_string().ok()?;
+            if name.starts_with('.')
+                || !entry.file_type().ok()?.is_file()
+                || notecraft_storage::notebook_dir::page_kind(&name).is_none()
+                || pages.iter().any(|p| same(&p.file, &name))
+                || gone.iter().any(|g| same(g, &name))
+            {
+                return None;
+            }
+            Some(name)
+        })
+        .collect();
+    if missing.is_empty() {
+        return pages;
+    }
+    missing.sort_by(|a, b| {
+        a.to_lowercase()
+            .cmp(&b.to_lowercase())
+            .then_with(|| a.cmp(b))
+    });
+    let (disk, _) =
+        read_section_config(&dir.join(notecraft_storage::section_toml::SECTION_FILE_NAME));
+    // Pages the folder's list names come first, in its order, each after its predecessor.
+    let mut listed: Vec<&PageListing> = Vec::new();
+    for entry in &disk.pages {
+        if missing.iter().any(|m| m == &entry.file) && !listed.iter().any(|l| l.file == entry.file)
+        {
+            listed.push(entry);
+        }
+    }
+    for entry in listed {
+        let here = disk
+            .pages
+            .iter()
+            .position(|p| p.file == entry.file)
+            .unwrap_or(0);
+        let before = disk
+            .pages
+            .get(..here)
+            .unwrap_or_default()
+            .iter()
+            .rev()
+            .map(|p| p.file.as_str())
+            .find(|name| pages.iter().any(|p| p.file == *name));
+        let at = before
+            .and_then(|name| pages.iter().position(|p| p.file == name))
+            .map_or(pages.len(), |i| i + block_len(&pages, i));
+        pages.insert(
+            at,
+            PageListing {
+                file: entry.file.clone(),
+                level: entry.level,
+                collapsed: entry.collapsed,
+            },
+        );
+        missing.retain(|m| m != &entry.file);
+    }
+    for file in missing {
+        pages.push(PageListing {
+            file,
+            level: 0,
+            collapsed: false,
+        });
+    }
+    clamp_levels(&mut pages);
+    pages
+}
+
+/// `names` plus every folder in `dir` that it does not list (hidden folders and the
+/// attachments folder are not sections), at the end in name order. `gone` names folders this
+/// step moves or trashes.
+fn merge_disk_folders(dir: &Path, mut names: Vec<String>, gone: &[String]) -> Vec<String> {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return names;
+    };
+    let mut missing: Vec<String> = read
+        .filter_map(|entry| {
+            let entry = entry.ok()?;
+            let name = entry.file_name().into_string().ok()?;
+            if name.starts_with('.')
+                || !entry.file_type().ok()?.is_dir()
+                || name.eq_ignore_ascii_case("attachments")
+                || names.iter().any(|n| n.eq_ignore_ascii_case(&name))
+                || gone.iter().any(|g| g.eq_ignore_ascii_case(&name))
+            {
+                return None;
+            }
+            Some(name)
+        })
+        .collect();
+    missing.sort_by(|a, b| {
+        a.to_lowercase()
+            .cmp(&b.to_lowercase())
+            .then_with(|| a.cmp(b))
+    });
+    names.extend(missing);
+    names
+}
+
 /// Keep levels valid: the first page is a page and none is more than one level deeper than
 /// the page before it.
 fn clamp_levels(pages: &mut [PageListing]) {
@@ -589,8 +703,28 @@ impl Plan {
         self.write(rel, before, Some(after));
     }
 
+    /// Names directly inside folder `dir` that this plan moves or trashes (so a merge with the
+    /// folder does not bring them back).
+    fn moved_away(&self, dir: &str) -> Vec<String> {
+        self.ops
+            .iter()
+            .filter_map(|op| match op {
+                Op::Fs(FsOp::Move { from, .. }) => {
+                    let (parent, name) = from.rsplit_once('/').unwrap_or(("", from.as_str()));
+                    (parent == dir).then(|| name.to_owned())
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Write the display order of the children of group `parent` (`None` for the notebook).
+    /// Folders on disk that `names` misses are added at the end, as the folder reader shows
+    /// them, so a stale tree in memory cannot drop a section from the order file.
     fn child_order(&mut self, parent: Option<&str>, names: Vec<String>) {
+        let dir = parent.unwrap_or("");
+        let gone = self.moved_away(dir);
+        let names = merge_disk_folders(&self.root.join(dir), names, &gone);
         match parent {
             None => self.notebook_config(|c| c.sections = names),
             Some(dir) => self.section_config(dir, |c| {
@@ -601,7 +735,15 @@ impl Plan {
     }
 
     /// Write the page order and levels of section folder `dir`.
+    ///
+    /// `pages` comes from the tree in memory, which can be behind the folder (it may have been
+    /// read from the search index, or another session or program may have added a page since).
+    /// The folder is the truth, so before writing, any page file that is on disk but missing
+    /// from `pages` is added back (see [`merge_disk_pages`]): a save never drops a page whose
+    /// file exists.
     fn page_order(&mut self, dir: &str, pages: Vec<PageListing>) {
+        let gone = self.moved_away(dir);
+        let pages = merge_disk_pages(&self.root.join(dir), pages, &gone);
         self.section_config(dir, |c| {
             c.kind.get_or_insert(SectionKind::Section);
             c.pages = pages;
@@ -1493,3 +1635,6 @@ fn attachment_links(text: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod stale_tests;

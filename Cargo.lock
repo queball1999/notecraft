@@ -3375,12 +3375,14 @@ version = "0.0.3"
 dependencies = [
  "craft-atomic",
  "craft-print",
+ "craft-settings",
  "image",
  "lopdf",
  "notecraft-engine",
  "notecraft-markdown",
  "notecraft-onenote",
  "notecraft-storage",
+ "serde",
  "serde_json",
  "tempfile",
  "zip",
@@ -3398,6 +3400,7 @@ dependencies = [
 name = "notecraft-engine"
 version = "0.0.3"
 dependencies = [
+ "chrono",
  "craft-atomic",
  "criterion",
  "epaint_default_fonts",
@@ -3415,6 +3418,7 @@ dependencies = [
  "notecraft-onenote-import",
  "notecraft-storage",
  "rustybuzz",
+ "serde",
  "serde_json",
  "skrifa 0.44.0",
  "tempfile",

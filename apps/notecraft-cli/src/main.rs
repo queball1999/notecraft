@@ -29,6 +29,7 @@ mod print;
 mod render;
 mod run_page;
 mod search;
+mod tags_store;
 mod text;
 
 use notebook::Failure;
@@ -460,7 +461,12 @@ fn run(globals: &Globals, rest: &[String]) -> ExitCode {
     if sample {
         session.set_notebooks(notecraft_engine::mock::notebooks());
     }
-    match run_commands(&registry, &mut session, cmds, globals.quiet) {
+    // Custom note tags live in the settings file, as in the app: load them, and save them
+    // again when a command changed the gallery (even if a later command failed).
+    let tags = tags_store::load(&mut session);
+    let result = run_commands(&registry, &mut session, cmds, globals.quiet);
+    tags.save(&session);
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(code) => ExitCode::from(code),
     }

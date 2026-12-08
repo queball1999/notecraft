@@ -54,6 +54,7 @@ fn rerun(session: &mut Session) {
                 tags.get(slug)
                     .map_or_else(|| slug.to_owned(), |def| def.name.clone())
             },
+            session.clock_offset_minutes(),
         )
     };
     #[cfg(target_arch = "wasm32")]

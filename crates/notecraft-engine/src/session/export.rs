@@ -344,6 +344,20 @@ impl Session {
         })
     }
 
+    /// A page's `created` time shown in the clock's zone: the file records an exact instant
+    /// (with its zone offset, or `Z` for UTC), and the header under the title reads the wall
+    /// time where the reader is. A time that names no zone, or is not RFC 3339, is shown as
+    /// written.
+    fn local_created(&self, created: String) -> String {
+        let to = self.clock.offset_minutes();
+        match crate::stamp::Stamp::parse_rfc3339(&created) {
+            Some((stamp, Some(from))) => stamp
+                .in_zone(from, to)
+                .map_or(created, |local| local.rfc3339(to)),
+            _ => created,
+        }
+    }
+
     fn pdf_page(&self, notebook: &str, page: &PageRef) -> PdfPage {
         let path = crate::links::page_path(notebook, &page.id)
             .unwrap_or_default()
@@ -356,7 +370,7 @@ impl Session {
         };
         if let Some(text) = self.page_text(&page.id) {
             // Open in the session: its own state is the newest.
-            out.created = created_of(text);
+            out.created = created_of(text).map(|c| self.local_created(c));
             out.text = visible(text);
             out.containers = self.page_containers(&page.id);
             out.objects = self.page_objects(&page.id).to_vec();
@@ -378,7 +392,7 @@ impl Session {
             .and_then(|file| read_page_file(&file).ok());
         if let Some(read) = read {
             let canvas = read_canvas(&read.text);
-            out.created = created_of(&read.text);
+            out.created = created_of(&read.text).map(|c| self.local_created(c));
             out.text = visible(&read.text);
             out.containers = canvas
                 .containers
@@ -433,5 +447,33 @@ fn created_of(text: &str) -> Option<String> {
     match &fm.get("created")?.value {
         notecraft_markdown::Value::Scalar(value) => Some(value.clone()),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod local_created_tests {
+    use crate::session::Session;
+    use crate::stamp::Clock;
+
+    #[test]
+    fn the_header_time_is_shown_in_the_clock_zone() {
+        let mut session = Session::new();
+        session.set_clock(Clock::zoned(|| Some(0), || -420));
+        // 22:15 UTC is 3:15 PM in US Mountain time, on the same date.
+        assert_eq!(
+            session.local_created("2026-11-05T22:15:42Z".to_owned()),
+            "2026-11-05T15:15:00-07:00"
+        );
+        // A time with its own offset moves to the clock's zone; the date can change.
+        assert_eq!(
+            session.local_created("2026-11-06T02:30:00+05:30".to_owned()),
+            "2026-11-05T14:00:00-07:00"
+        );
+        // No zone, or not a time: shown as written.
+        assert_eq!(
+            session.local_created("2026-11-05T09:30".to_owned()),
+            "2026-11-05T09:30"
+        );
+        assert_eq!(session.local_created("yesterday".to_owned()), "yesterday");
     }
 }

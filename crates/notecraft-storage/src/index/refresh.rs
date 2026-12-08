@@ -161,6 +161,45 @@ impl Index {
         tx.commit()?;
         Ok(stats)
     }
+
+    /// True when the index still describes the folder at `root`: the same page files, each
+    /// with the modified time and size the index recorded. Only the folder listing and one
+    /// `stat` per page are read (no file is opened), so a search can ask this before every
+    /// query and refresh only when something changed (outside edits, pages another session
+    /// added). An unreadable folder or index counts as not current.
+    pub fn is_current(&self, root: &Path) -> bool {
+        let Ok(tree) = scan_notebook(root) else {
+            return false;
+        };
+        let mut known: HashMap<String, (i64, i64)> = HashMap::new();
+        let rows = self
+            .conn
+            .prepare_cached("SELECT path, modified, size FROM pages")
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?
+                    .collect::<rusqlite::Result<Vec<(String, (i64, i64))>>>()
+            });
+        let Ok(rows) = rows else {
+            return false;
+        };
+        known.extend(rows);
+        let mut seen = 0usize;
+        for section in tree.sections() {
+            for page in &section.pages {
+                let Some(&(modified, size)) = known.get(&page.rel_path) else {
+                    return false;
+                };
+                let Ok(meta) = fs::metadata(root.join(&page.rel_path)) else {
+                    return false;
+                };
+                if millis(meta.modified()) != modified || size_i64(meta.len()) != size {
+                    return false;
+                }
+                seen += 1;
+            }
+        }
+        seen == known.len()
+    }
 }
 
 struct Walk<'a> {

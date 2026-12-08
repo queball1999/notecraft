@@ -188,5 +188,27 @@ pub fn recognize_with(points: &[InkPoint], threshold: f32) -> Option<Recognition
             found.confidence
         }
     };
-    found.into_iter().max_by(|a, b| rank(a).total_cmp(&rank(b)))
+    found
+        .into_iter()
+        .max_by(|a, b| rank(a).total_cmp(&rank(b)))
+        .map(Recognition::squared_up)
+}
+
+/// A stored turn this close to a quarter turn (in degrees) is made exact.
+const SQUARE_UP_DEGREES: f32 = 4.0;
+
+impl Recognition {
+    /// The same shape with a turn that is within [`SQUARE_UP_DEGREES`] of a quarter turn made
+    /// exact (0, 90, 180, or 270), so a shape that looks upright is stored upright: its
+    /// selection box is level and the file does not hold a rotation like 119.7.
+    fn squared_up(mut self) -> Self {
+        if !self.rot.is_finite() {
+            return self;
+        }
+        let nearest = (self.rot / 90.0).round() * 90.0;
+        if (self.rot - nearest).abs() <= SQUARE_UP_DEGREES {
+            self.rot = nearest.rem_euclid(360.0);
+        }
+        self
+    }
 }

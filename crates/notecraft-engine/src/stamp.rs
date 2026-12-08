@@ -6,8 +6,10 @@
 //! the format is fixed; only the clock follows the machine (see [`Clock`]).
 //!
 //! The clock is injectable so tests are deterministic. A [`Session`](crate::Session) starts
-//! with a UTC clock (all the engine can know without the OS time zone, which L5 does not
-//! read); the desktop app installs a local-time clock with `Session::set_clock`.
+//! with the machine's local-time clock ([`Clock::local`], which reads the OS time zone), so
+//! the desktop app, the command line, and the MCP server all stamp local time; tests install a
+//! zone with [`Clock::zoned`] or a fixed time with [`Clock::fixed`]. Files that record a time
+//! (page frontmatter) write it with its offset (RFC 3339), so it stays an exact instant.
 
 use std::fmt;
 use std::sync::Arc;
@@ -93,6 +95,48 @@ impl Stamp {
         let days = era * 146_097 + doe - 719_468;
         days * 86_400 + i64::from(self.hour) * 3_600 + i64::from(self.minute) * 60
             - i64::from(offset_minutes) * 60
+    }
+
+    /// Read an RFC 3339 time (`2026-11-05T15:07:30-05:00`, `...Z`, a space for the `T`, or no
+    /// zone at all) to the minute: the wall-clock stamp and the zone's offset from UTC in
+    /// minutes (`None` when the text names no zone). Anything else is `None`.
+    pub fn parse_rfc3339(text: &str) -> Option<(Self, Option<i16>)> {
+        let text = text.trim();
+        let (date, rest) = text.split_once(['T', 't', ' '])?;
+        let mut parts = date.split('-');
+        let year: i32 = parts.next()?.parse().ok()?;
+        let month: u8 = parts.next()?.parse().ok()?;
+        let day: u8 = parts.next()?.parse().ok()?;
+        if parts.next().is_some() {
+            return None;
+        }
+        let split = rest.find(['Z', 'z', '+', '-']).unwrap_or(rest.len());
+        let (clock, zone) = rest.split_at(split);
+        let mut parts = clock.split(':');
+        let hour: u8 = parts.next()?.parse().ok()?;
+        let minute: u8 = parts.next()?.parse().ok()?;
+        let offset = match zone.chars().next() {
+            None => None,
+            Some('Z' | 'z') => Some(0),
+            Some(sign) => {
+                let body = zone.get(1..)?;
+                let (h, m) = body
+                    .split_once(':')
+                    .unwrap_or((body.get(..2)?, body.get(2..)?));
+                let hours: u16 = h.parse().ok().filter(|h| *h < 24)?;
+                let mins: u16 = m.parse().ok().filter(|m| *m < 60)?;
+                let minutes = i16::try_from(hours * 60 + mins).ok()?;
+                let minutes = if sign == '-' { -minutes } else { minutes };
+                Some(minutes)
+            }
+        };
+        Some((Self::new(year, month, day, hour, minute)?, offset))
+    }
+
+    /// The same instant read in another zone: this stamp is `from` minutes ahead of UTC, the
+    /// result `to` minutes ahead. `None` when the result is outside years 0 to 9999.
+    pub fn in_zone(&self, from: i16, to: i16) -> Option<Self> {
+        Self::from_unix(self.to_unix(from).checked_add(i64::from(to) * 60)?)
     }
 
     /// The stamp for `secs` seconds after 1970-01-01 00:00:00 (UTC when the offset is 0),
@@ -187,6 +231,39 @@ impl Clock {
         Self::new(utc_now)
     }
 
+    /// A clock for a time zone: `utc_secs` gives the instant (seconds since the Unix epoch, in
+    /// UTC) and `offset` the minutes the zone is ahead of UTC at that moment. The stamps read
+    /// the zone's wall time and the clock reports the offset, so what a page file records and
+    /// what Insert > Time types agree. An offset outside a day either way counts as 0.
+    pub fn zoned(
+        utc_secs: impl Fn() -> Option<i64> + Send + Sync + 'static,
+        offset: impl Fn() -> i16 + Send + Sync + 'static,
+    ) -> Self {
+        let offset: OffsetFn = Arc::new(move || sane_offset(offset()));
+        let shift = Arc::clone(&offset);
+        Self {
+            now: Arc::new(move || {
+                let secs = utc_secs()?.checked_add(i64::from(shift()) * 60)?;
+                Stamp::from_unix(secs)
+            }),
+            offset,
+        }
+    }
+
+    /// The machine's local time, read from the OS time zone each time (so a daylight saving
+    /// change is followed). Where the zone cannot be read, the OS layer reports UTC and so
+    /// does this clock: it never fails. A browser build has no readable clock and gives none.
+    pub fn local() -> Self {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            Self::zoned(system_unix_secs, os_offset_minutes)
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            Self::utc()
+        }
+    }
+
     /// The time now, if it can be read.
     pub fn now(&self) -> Option<Stamp> {
         (self.now)()
@@ -199,9 +276,10 @@ impl Clock {
     }
 }
 
+/// A session reads the machine's local time unless a front end installs another clock.
 impl Default for Clock {
     fn default() -> Self {
-        Self::utc()
+        Self::local()
     }
 }
 
@@ -297,11 +375,24 @@ fn random_page_id(_page: &str) -> Option<String> {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn utc_now() -> Option<Stamp> {
+    Stamp::from_unix(system_unix_secs()?)
+}
+
+/// Seconds since the Unix epoch by the system clock.
+#[cfg(not(target_arch = "wasm32"))]
+fn system_unix_secs() -> Option<i64> {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()?
         .as_secs();
-    Stamp::from_unix(i64::try_from(secs).ok()?)
+    i64::try_from(secs).ok()
+}
+
+/// Minutes the OS time zone is ahead of UTC now (0 when it cannot be told).
+#[cfg(not(target_arch = "wasm32"))]
+fn os_offset_minutes() -> i16 {
+    let seconds = chrono::Local::now().offset().local_minus_utc();
+    i16::try_from(seconds / 60).unwrap_or(0)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -399,6 +490,74 @@ mod tests {
         }
         #[cfg(target_arch = "wasm32")]
         assert_eq!(id, None);
+    }
+
+    #[test]
+    fn a_zoned_clock_reads_the_wall_time_of_its_zone() {
+        // 22:15 UTC on 11/5 is 3:15 PM the same day in US Mountain time (-07:00), and the
+        // date rolls back for a zone behind UTC after midnight UTC.
+        let utc = stamp(2026, 11, 5, 22, 15).to_unix(0);
+        let mountain = Clock::zoned(move || Some(utc), || -420);
+        let now = mountain.now().expect("time");
+        assert_eq!(now.time(), "3:15 PM");
+        assert_eq!(now.date(), "11/5/2026");
+        assert_eq!(mountain.offset_minutes(), -420);
+        assert_eq!(mountain.unix_now(), Some(utc));
+        let late = stamp(2026, 11, 6, 1, 30).to_unix(0);
+        let evening = Clock::zoned(move || Some(late), || -420)
+            .now()
+            .expect("time");
+        assert_eq!(evening.date_time(), "11/5/2026 6:30 PM");
+        // A zone ahead of UTC reads the next day.
+        let ahead = Clock::zoned(move || Some(late), || 330)
+            .now()
+            .expect("time");
+        assert_eq!(ahead.date_time(), "11/6/2026 7:00 AM");
+        // An offset of a day or more is ignored, and a clock that reads nothing says so.
+        assert_eq!(
+            Clock::zoned(move || Some(utc), || 5_000).offset_minutes(),
+            0
+        );
+        assert_eq!(Clock::zoned(|| None, || 0).now(), None);
+    }
+
+    #[test]
+    fn rfc_3339_times_are_read_and_moved_between_zones() {
+        let (s, offset) = Stamp::parse_rfc3339("2026-11-05T22:15:42Z").expect("parse");
+        assert_eq!((s, offset), (stamp(2026, 11, 5, 22, 15), Some(0)));
+        assert_eq!(s.in_zone(0, -420), Some(stamp(2026, 11, 5, 15, 15)));
+        let (s, offset) = Stamp::parse_rfc3339("2026-11-05 15:15:00-07:00").expect("parse");
+        assert_eq!((s, offset), (stamp(2026, 11, 5, 15, 15), Some(-420)));
+        let (_, offset) = Stamp::parse_rfc3339("2026-11-05T09:30:00+05:30").expect("parse");
+        assert_eq!(offset, Some(330));
+        let (_, offset) = Stamp::parse_rfc3339("2026-11-05T09:30").expect("parse");
+        assert_eq!(offset, None);
+        for bad in [
+            "",
+            "yesterday",
+            "2026-13-01T00:00Z",
+            "2026-11-05T25:00Z",
+            "2026-11-05T10:00+99:00",
+        ] {
+            assert_eq!(Stamp::parse_rfc3339(bad), None, "{bad}");
+        }
+        // The format a stamp writes reads back as the same instant.
+        let local = stamp(2026, 11, 5, 15, 15);
+        assert_eq!(
+            Stamp::parse_rfc3339(&local.rfc3339(-420)),
+            Some((local, Some(-420)))
+        );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn the_default_clock_is_the_local_clock() {
+        // Whatever zone the machine is in, the clock and its offset agree with the system
+        // time: the stamp read as that zone is the same instant as the system time.
+        let clock = Clock::default();
+        let (now, offset) = (clock.now().expect("time"), clock.offset_minutes());
+        let system = system_unix_secs().expect("system time");
+        assert!((now.to_unix(offset) - system).abs() <= 120);
     }
 
     #[test]

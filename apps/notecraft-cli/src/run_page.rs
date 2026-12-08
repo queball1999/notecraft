@@ -93,6 +93,7 @@ pub fn run_on_page(globals: &Globals, query: &str, cmds: Vec<(String, Value)>) -
 
     let registry = Registry::builtin();
     let mut session = Session::new();
+    let tags = crate::tags_store::load(&mut session);
     session.open_notebook(notebook_from_tree(&notebook.tree));
     session.set_notebook_root(&notebook.tree.id, &notebook.root);
     if let Err(error) = registry.run(
@@ -110,7 +111,9 @@ pub fn run_on_page(globals: &Globals, query: &str, cmds: Vec<(String, Value)>) -
         }
     }
 
-    if let Err(code) = run_commands(&registry, &mut session, cmds, globals.quiet) {
+    let ran = run_commands(&registry, &mut session, cmds, globals.quiet);
+    tags.save(&session);
+    if let Err(code) = ran {
         return ExitCode::from(code);
     }
     match save_all(&mut session) {
@@ -195,6 +198,32 @@ mod tests {
             std::fs::read_to_string(&file).unwrap(),
             "# Changed elsewhere\n"
         );
+    }
+
+    #[test]
+    fn converting_a_page_updates_the_section_list_in_the_form_the_app_writes() {
+        let dir = sample();
+        let section = dir.path().join("S");
+        std::fs::write(
+            section.join(".section.toml"),
+            "format = 1\nkind = \"section\"\n\n[[pages]]\nfile = \"P.md\"\nlevel = 0\n",
+        )
+        .unwrap();
+        let (mut session, registry, _) = open(dir.path());
+        registry
+            .run(
+                &mut session,
+                "shape.insert",
+                serde_json::json!({ "x": 10.0, "y": 10.0, "w": 80.0, "h": 60.0, "kind": "rectangle" }),
+            )
+            .unwrap();
+        let saved = save_all(&mut session).unwrap();
+        assert_eq!(saved[0].outcome, "saved");
+        assert!(section.join("P.notecraft").is_file());
+        assert!(!section.join("P.md").exists());
+        let toml = std::fs::read_to_string(section.join(".section.toml")).unwrap();
+        assert!(toml.contains("file = \"P.notecraft\""), "{toml}");
+        assert!(!toml.contains("P.md"), "{toml}");
     }
 
     #[test]

@@ -510,7 +510,7 @@ pub(super) fn polygon(t: &Trace) -> Option<Recognition> {
     if t.gap() > 0.2 {
         return None;
     }
-    TOLERANCES
+    let all: Vec<Recognition> = TOLERANCES
         .iter()
         .filter_map(|frac| corners(t, frac * t.diag))
         .flat_map(|verts| {
@@ -519,7 +519,27 @@ pub(super) fn polygon(t: &Trace) -> Option<Recognition> {
                 .map(|found| score_candidate(t, &verts, found))
                 .collect::<Vec<_>>()
         })
-        .max_by(|a, b| a.confidence.total_cmp(&b.confidence))
+        .collect();
+    let best = all.iter().map(|c| c.confidence).fold(f32::MIN, f32::max);
+    // An equilateral triangle (or a square) is the same outline from any of its corners, so
+    // several candidates match about equally and only differ in how they are turned. The one
+    // that stands nearest to upright wins: its selection box is level, not tilted.
+    all.into_iter()
+        .filter(|c| c.confidence >= best - NEAR_TIE)
+        .min_by(|a, b| {
+            tilt(a.rot)
+                .total_cmp(&tilt(b.rot))
+                .then(b.confidence.total_cmp(&a.confidence))
+        })
+}
+
+/// Candidates whose confidence is within this of the best are equally good matches.
+const NEAR_TIE: f32 = 0.03;
+
+/// How far `degrees` is from the nearest quarter turn, in degrees.
+pub(super) fn tilt(degrees: f32) -> f32 {
+    let d = degrees.rem_euclid(90.0);
+    d.min(90.0 - d)
 }
 
 /// How far a triangle preset may stray from the corners of a scalene triangle: the share of

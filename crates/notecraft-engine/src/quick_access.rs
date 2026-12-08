@@ -45,9 +45,11 @@ pub fn control_command(id: &str) -> Option<&'static str> {
         .map(|(_, command)| *command)
 }
 
-/// Whether `id` names a command NoteCraft has (Coming Soon ones included) or a control.
+/// Whether `id` can stand on the toolbar: a control, or a command that works. A Coming Soon
+/// command is refused (and dropped when a saved list holds one), because its button would do
+/// nothing but show a toast.
 pub fn is_known(id: &str) -> bool {
-    control_command(id).is_some() || crate::cmd::is_known_command(id)
+    control_command(id).is_some() || crate::cmd::is_ready_command(id)
 }
 
 /// The commands on the toolbar, in order.
@@ -213,6 +215,22 @@ mod tests {
         assert!(q.reset());
         assert!(q.is_default());
         assert!(!q.reset());
+    }
+
+    #[test]
+    fn a_coming_soon_command_cannot_be_added_and_is_dropped_on_restore() {
+        let soon = crate::cmd::Registry::builtin()
+            .specs()
+            .find(|spec| spec.status == crate::cmd::Status::ComingSoon)
+            .map(|spec| spec.id.as_str().to_owned())
+            .expect("some command is still Coming Soon");
+        assert!(crate::cmd::is_known_command(&soon));
+        assert!(!is_known(&soon));
+        let mut q = QuickAccess::default();
+        assert!(!q.add(&soon));
+        assert!(!q.contains(&soon));
+        let restored = QuickAccess::from_saved(saved(&["page.new", &soon]));
+        assert_eq!(restored.commands(), ["page.new"]);
     }
 
     #[test]

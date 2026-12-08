@@ -38,6 +38,7 @@ pub mod search;
 pub mod selection;
 pub mod session;
 pub mod stamp;
+pub mod tag_prefs;
 pub mod tag_summary;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tags_index;

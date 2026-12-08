@@ -354,15 +354,32 @@ fn a_control_can_stand_on_the_toolbar() {
 }
 
 #[test]
+fn qat_add_refuses_a_coming_soon_command() {
+    let mut session = Session::new();
+    let soon = Registry::builtin()
+        .specs()
+        .find(|spec| spec.status == crate::cmd::Status::ComingSoon)
+        .map(|spec| spec.id.as_str().to_owned())
+        .expect("a Coming Soon command");
+    let err = try_run(&mut session, "qat.add", json!({ "command": soon })).unwrap_err();
+    assert!(err.to_string().contains("Coming Soon"), "{err}");
+    assert!(!session.quick_access().contains(&soon));
+    // A command that works is still accepted.
+    assert_eq!(
+        run(&mut session, "qat.add", json!({ "command": "page.new" }))["added"],
+        json!(true)
+    );
+}
+
+#[test]
 fn the_toolbar_is_capped() {
     let mut session = Session::new();
     let all: Vec<&str> = crate::cmd::ids::ALL.iter().map(|id| id.as_str()).collect();
     let mut added = 0;
     for id in all {
+        // Coming Soon commands are refused; the rest fill the toolbar up to the cap.
         if let Ok(out) = try_run(&mut session, "qat.add", json!({ "command": id })) {
             added += usize::from(out["added"] == true);
-        } else {
-            break;
         }
     }
     assert_eq!(

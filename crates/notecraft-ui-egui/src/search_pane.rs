@@ -37,9 +37,10 @@ pub(crate) fn command(id: notecraft_engine::cmd::CommandId, args: &[(&str, &str)
     }
 }
 
-/// `YYYY-MM-DD` for milliseconds since the Unix epoch (UTC).
-pub(crate) fn date_text(millis: i64) -> String {
-    notecraft_engine::tag_summary::date_text(millis)
+/// `YYYY-MM-DD` for milliseconds since the Unix epoch, as the calendar day in the zone
+/// `offset_minutes` ahead of UTC (0 for UTC).
+pub(crate) fn date_text(millis: i64, offset_minutes: i16) -> String {
+    notecraft_engine::tag_summary::date_text_in(millis, offset_minutes)
 }
 
 /// The snippet as a layout with the matched words highlighted.
@@ -72,7 +73,14 @@ fn snippet_job(hit: &SearchHit, t: &ThemeTokens, wrap: f32) -> LayoutJob {
     job
 }
 
-fn hit_row(ui: &mut Ui, hit: &SearchHit, multi: bool, t: &ThemeTokens, out: &mut Vec<Clicked>) {
+fn hit_row(
+    ui: &mut Ui,
+    hit: &SearchHit,
+    multi: bool,
+    offset: i16,
+    t: &ThemeTokens,
+    out: &mut Vec<Clicked>,
+) {
     let width = ui.available_width();
     let pad = 6.0;
     let inner = width - 2.0 * pad;
@@ -84,10 +92,10 @@ fn hit_row(ui: &mut Ui, hit: &SearchHit, multi: bool, t: &ThemeTokens, out: &mut
             "{} > {} - {}",
             hit.notebook_name,
             hit.section_name,
-            date_text(hit.modified)
+            date_text(hit.modified, offset)
         )
     } else {
-        format!("{} - {}", hit.section_name, date_text(hit.modified))
+        format!("{} - {}", hit.section_name, date_text(hit.modified, offset))
     };
     let place = ui
         .painter()
@@ -280,8 +288,9 @@ pub(crate) fn show(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
+            let offset = session.clock_offset_minutes();
             for hit in &results.hits {
-                hit_row(ui, hit, multi, t, out);
+                hit_row(ui, hit, multi, offset, t, out);
             }
         });
 }
@@ -291,11 +300,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dates_are_utc_calendar_days() {
-        assert_eq!(date_text(0), "1970-01-01");
-        assert_eq!(date_text(86_400_000 * 365), "1971-01-01");
+    fn dates_are_calendar_days_in_the_zone() {
+        assert_eq!(date_text(0, 0), "1970-01-01");
+        assert_eq!(date_text(86_400_000 * 365, 0), "1971-01-01");
         // 2024-02-29 12:00 UTC
-        assert_eq!(date_text(1_709_208_000_000), "2024-02-29");
-        assert_eq!(date_text(-1), "1969-12-31");
+        assert_eq!(date_text(1_709_208_000_000, 0), "2024-02-29");
+        assert_eq!(date_text(-1, 0), "1969-12-31");
+        // 2024-03-01 03:00 UTC is still the 29th in US Mountain time.
+        assert_eq!(date_text(1_709_262_000_000, -420), "2024-02-29");
     }
 }
