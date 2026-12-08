@@ -94,10 +94,19 @@ pub fn run_cmd(opened: &mut Opened, id: &str, args: Value) -> Result<Value, Fail
 
 pub fn fresh(notebook: &Notebook) -> Opened {
     let mut session = Session::new();
-    // The saved note tags, so a page shows custom tags by name (nothing is written back).
-    let _ = crate::tags_store::load(&mut session);
-    session.open_notebook(notebook_from_tree(&notebook.tree));
-    session.set_notebook_root(&notebook.tree.id, &notebook.root);
+    if notebook.onenote.is_some() {
+        // The session opens the folder itself: its page ids are the ones the tree shows.
+        if let Ok(opened) = notecraft_engine::onenote_view::open_session(&notebook.root) {
+            session = opened;
+        }
+        // The saved note tags, so a page shows custom tags by name (nothing is written back).
+        let _ = crate::tags_store::load(&mut session);
+    } else {
+        // The saved note tags, so a page shows custom tags by name (nothing is written back).
+        let _ = crate::tags_store::load(&mut session);
+        session.open_notebook(notebook_from_tree(&notebook.tree));
+        session.set_notebook_root(&notebook.tree.id, &notebook.root);
+    }
     Opened {
         registry: Registry::builtin(),
         session,

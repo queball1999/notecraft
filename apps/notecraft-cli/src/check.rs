@@ -5,7 +5,6 @@ use std::collections::BTreeSet;
 use std::process::ExitCode;
 
 use notecraft_engine::cmd::Registry;
-use notecraft_engine::open::notebook_from_tree;
 use notecraft_engine::Session;
 use notecraft_markdown::{
     page_links_of, parse, parse_frontmatter, Block, BlockKind, LinkIndex, LinkPage, Resolved, Run,
@@ -119,10 +118,10 @@ pub fn check_notebook(notebook: &Notebook) -> Report {
     }
 
     // A session over the notebook answers where an attachment link points on disk.
-    let registry = Registry::builtin();
-    let mut session = Session::new();
-    session.open_notebook(notebook_from_tree(&notebook.tree));
-    session.set_notebook_root(&notebook.tree.id, &notebook.root);
+    let crate::pagejob::Opened {
+        registry,
+        mut session,
+    } = crate::pagejob::fresh(notebook);
 
     let pages = notebook.pages();
     report.pages = pages.len();
@@ -167,15 +166,25 @@ fn check_page(
             message,
         });
     };
-    let read = match read_page_file(&notebook.root.join(&page.entry.rel_path)) {
-        Ok(read) => read,
-        Err(PageReadError::NotFound | PageReadError::NotAFile) => {
-            problem("unreadable_page", "the page file is missing".to_owned());
-            return;
+    let read = if notebook.onenote.is_some() {
+        match crate::text::read_page(notebook, page) {
+            Ok(read) => read,
+            Err(failure) => {
+                problem("unreadable_page", failure.message);
+                return;
+            }
         }
-        Err(PageReadError::Io(e)) => {
-            problem("unreadable_page", format!("the page cannot be read: {e}"));
-            return;
+    } else {
+        match read_page_file(&notebook.root.join(&page.entry.rel_path)) {
+            Ok(read) => read,
+            Err(PageReadError::NotFound | PageReadError::NotAFile) => {
+                problem("unreadable_page", "the page file is missing".to_owned());
+                return;
+            }
+            Err(PageReadError::Io(e)) => {
+                problem("unreadable_page", format!("the page cannot be read: {e}"));
+                return;
+            }
         }
     };
     if read.truncated {

@@ -217,7 +217,7 @@ impl PageCtx<'_> {
             }
             blocks.push(b);
         }
-        blocks
+        crate::native::fold(blocks)
     }
 
     // ----- tables -----

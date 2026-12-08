@@ -1,6 +1,6 @@
 # MCP server
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-11-10. Change: the headless MCP server landed (PR 3.15, feat/cli-mcp); As built section added; earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: the headless server joins the build plan (PR 3.15).
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-12-08. Change: the server works on a notebook stored in OneNote format (feat/onenote-native-gaps-1); earlier: the headless MCP server landed (PR 3.15, feat/cli-mcp); As built section added; earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: the headless server joins the build plan (PR 3.15).
 
 NoteCraft includes a Model Context Protocol (MCP) server so AI agents can read and edit notebooks. It is a thin layer over the command registry: every tool either reads the model or runs commands by id, so anything a user can do from the ribbon, an agent can do too.
 
@@ -156,3 +156,4 @@ printf '%s\n' \
 | 2026-10-18 | 1 | Stage line: Phase 1 merged into main (#55); the v0.0.2 alpha is next. |
 | 2026-11-05 | 2 | Phase 2 close: reviewed (Last reviewed bumped), stage line set to Phase 2 closed. |
 | 2026-11-10 | 3 | PR 3.15 landed: section 6 (As built): protocol, tools as built (page ids are session ids, `delete_page` and `delete_section` added, edit undo labels not built), safety rules, limits, and how to try it. |
+| 2026-12-08 | 3 | The server opens a notebook stored in OneNote format: `list_pages`, `read_page`, `create_note`, `edit_note`, `search_notes`, `get_links`, `execute_command` and the delete tools work on it; `get_backlinks` returns none and tag search is not available there. Page ids are the session's, page paths are `<section>/<title>.md`. See docs/onenote-write.md section 22.7. |

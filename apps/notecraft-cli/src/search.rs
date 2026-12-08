@@ -210,6 +210,12 @@ pub fn run_search(
     warn: &mut dyn FnMut(&str),
 ) -> Result<Outcome, Failure> {
     let place = resolve_where(request, notebook)?;
+    if notebook.onenote.is_some() && (!request.tags.is_empty() || request.query.trim().is_empty()) {
+        return Err(Failure::new(
+            code::BAD_ARGS,
+            "note tags are not searched in a OneNote format notebook yet: search the text, or run the command tag.find on a page (docs/cli.md)",
+        ));
+    }
     if let Err(message) = index_notebook(&notebook.root, false) {
         if !index_path(&notebook.root).is_file() {
             return Err(Failure::new(

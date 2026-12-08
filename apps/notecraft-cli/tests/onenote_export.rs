@@ -123,10 +123,9 @@ fn convert_needs_yes_then_switches_both_ways() {
     // The page of the notebook and the "Conversion report" page the switch added.
     assert_eq!(value["pages"], 2);
 
-    // Other commands refuse a OneNote-format notebook with a pointer to convert.
-    let refused = cli(&["--notebook", nb_arg, "check"]);
-    assert_eq!(refused.status.code(), Some(1));
-    assert!(text(&refused.stderr).contains("convert"));
+    // Other commands work on the OneNote-format notebook too (tests/onenote_notebook.rs).
+    let checked = cli(&["--notebook", nb_arg, "check"]);
+    assert!(checked.status.success(), "{}", text(&checked.stderr));
 
     let back = cli(&[
         "convert",
