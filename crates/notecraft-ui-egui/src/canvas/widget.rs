@@ -7,7 +7,7 @@ use egui::{CursorIcon, PointerButton, Rect, ScrollArea, Sense, UiBuilder};
 use notecraft_core::{Gesture, Vec2};
 use notecraft_engine::cmd::{ids, Map, Value};
 use notecraft_engine::selection::ObjectRef;
-use notecraft_engine::{mock, DrawTool, Session};
+use notecraft_engine::{DrawTool, Session};
 
 use super::{
     editing, flow, ink, link_picker, links, paper, picture_ui, pictures, ruler_ui, select_ui,
@@ -261,13 +261,15 @@ pub fn show(
                 if let Some(page) = session.current_page() {
                     let editable = session.page_is_editable(&page.id)
                         && session.ink().tool() == DrawTool::Type;
+                    // The page's own created time, in local time (blank when it has none).
+                    let created = session.page_created_display(&page.id).unwrap_or_default();
                     let into_body = title::show(
                         ui,
                         map,
                         (&page.id, &page.title),
                         editable,
                         &mut state.title,
-                        mock::CREATED,
+                        (created.0.as_str(), created.1.as_str()),
                         tokens,
                         clicked,
                     );

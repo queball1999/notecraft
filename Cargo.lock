@@ -3381,6 +3381,7 @@ dependencies = [
  "notecraft-engine",
  "notecraft-markdown",
  "notecraft-onenote",
+ "notecraft-onenote-export",
  "notecraft-storage",
  "serde",
  "serde_json",

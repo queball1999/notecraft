@@ -24,7 +24,7 @@ fn open_box(session: &mut Session) {
 
 /// The open notebooks that were read from a folder. A notebook stored in OneNote format is
 /// searched through an index built from the tree in memory, kept in its folder.
-fn roots_of(session: &mut Session) -> Vec<SearchRoot> {
+pub(super) fn roots_of(session: &mut Session) -> Vec<SearchRoot> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let ids: Vec<String> = session

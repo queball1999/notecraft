@@ -11,6 +11,7 @@ use notecraft_model::{Section, SectionNode};
 use crate::session::Session;
 
 use super::fsops::FsOp;
+use super::onenote::Action;
 use crate::view::PageStyle;
 
 /// One reversible change to the document.
@@ -99,6 +100,10 @@ pub enum Op {
     /// notebook out of the list. Structure editing (PR 1.13) builds on it; see
     /// [`FsOp`].
     Fs(FsOp),
+    /// A change to the page and section tree of a notebook stored in OneNote format: `run` is
+    /// what applying this operation does, `back` what its inverse does (docs/onenote-write.md
+    /// section 23). Both rewrite the `.one` and `.onetoc2` files the way the change itself did.
+    OneNote { run: Action, back: Action },
 }
 
 impl Op {
@@ -115,7 +120,7 @@ impl Op {
             | Self::SetZ { page, .. }
             | Self::SetPageFile { page, .. }
             | Self::SetPageStyle { page, .. } => Some(page),
-            Self::MovePage { .. } | Self::Fs(_) => None,
+            Self::MovePage { .. } | Self::Fs(_) | Self::OneNote { .. } => None,
         }
     }
 }
@@ -295,6 +300,10 @@ impl Op {
                 to: from.clone(),
             },
             Op::Fs(op) => Op::Fs(op.inverse()),
+            Op::OneNote { run, back } => Op::OneNote {
+                run: back.clone(),
+                back: run.clone(),
+            },
         }
     }
 
@@ -337,6 +346,10 @@ impl Op {
                 change(&mut to.section);
             }
             Op::Fs(_) => {}
+            Op::OneNote { run, back } => {
+                run.rekey(map);
+                back.rekey(map);
+            }
         }
     }
 
@@ -404,6 +417,7 @@ impl Op {
                 to,
             } => BASE + notebook.len() + page.len() + from.section.len() + to.section.len(),
             Op::Fs(op) => op.bytes(),
+            Op::OneNote { run, back } => run.bytes() + back.bytes(),
         }
     }
 
@@ -558,6 +572,7 @@ impl Op {
                 to,
             } => move_page(session, notebook, page, from, to),
             Op::Fs(op) => op.apply(session),
+            Op::OneNote { run, .. } => session.run_onenote_action(run),
         }
     }
 }

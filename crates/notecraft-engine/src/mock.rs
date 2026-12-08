@@ -4,10 +4,6 @@
 
 use notecraft_model::{Notebook, PageRef, Section, SectionGroup, SectionNode};
 
-/// The date and time every mock page shows under its title. Phase 1 reads the real ones
-/// from the page file.
-pub const CREATED: (&str, &str) = ("Wednesday, October 14, 2026", "3:27 PM");
-
 /// The id of the mock page that has text.
 pub const WELCOME_ID: &str = "p-welcome";
 

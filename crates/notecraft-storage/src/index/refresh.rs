@@ -110,7 +110,7 @@ fn read_hash(path: &Path, size: u64) -> Option<i64> {
     Some(content_hash(&bytes))
 }
 
-fn mime_for(name: &str) -> &'static str {
+pub(super) fn mime_for(name: &str) -> &'static str {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
     match ext.as_deref() {
         Some("png") => "image/png",

@@ -19,9 +19,11 @@ use notecraft_core::Stroke;
 use crate::session::Session;
 
 mod fsops;
+mod onenote;
 mod ops;
 
 pub use fsops::{Content, FsOp};
+pub use onenote::{Action, BinKey, FileColor, MAX_KEPT_FILE};
 pub use ops::{Op, Place};
 
 /// Most steps one stack keeps.
@@ -467,11 +469,31 @@ impl Session {
         } else {
             entry.ops.iter().rev().map(Op::inverse).collect()
         };
+        let _ = self.take_followed_ids();
         let applied = ops::apply_all(self, to_apply.iter());
         self.resync_dirty();
+        let followed = self.take_followed_ids();
         if !applied {
             tracing::warn!("dropped a history step that could no longer be applied: {label}");
             return None;
+        }
+        // A step of a notebook stored in OneNote format that found an id changed (a name was
+        // taken) follows it, so the next Undo or Redo names the page as it is now.
+        let mut entry = entry;
+        if !followed.is_empty() {
+            let map = |id: &str| {
+                followed.iter().find_map(|(old, new)| {
+                    if id == old {
+                        return Some(new.clone());
+                    }
+                    let rest = id.strip_prefix(old.as_str())?.strip_prefix('/')?;
+                    Some(format!("{new}/{rest}"))
+                })
+            };
+            Arc::make_mut(&mut entry)
+                .ops
+                .iter_mut()
+                .for_each(|op| op.rekey(&map));
         }
         // The caret follows the last text change the step made.
         let caret = to_apply.iter().rev().find_map(|op| match op {

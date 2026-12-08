@@ -210,12 +210,6 @@ pub fn run_search(
     warn: &mut dyn FnMut(&str),
 ) -> Result<Outcome, Failure> {
     let place = resolve_where(request, notebook)?;
-    if notebook.onenote.is_some() && (!request.tags.is_empty() || request.query.trim().is_empty()) {
-        return Err(Failure::new(
-            code::BAD_ARGS,
-            "note tags are not searched in a OneNote format notebook yet: search the text, or run the command tag.find on a page (docs/cli.md)",
-        ));
-    }
     if let Err(message) = index_notebook(&notebook.root, false) {
         if !index_path(&notebook.root).is_file() {
             return Err(Failure::new(
@@ -251,7 +245,7 @@ pub fn search_command(globals: &Globals, rest: &[String]) -> ExitCode {
     });
     match outcome {
         Ok(Outcome::Ranked(found)) => show_ranked(globals, &request, &notebook, &found),
-        Ok(Outcome::Tagged(found)) => show_tagged(globals, &request, &found),
+        Ok(Outcome::Tagged(found)) => show_tagged(globals, &request, &notebook, &found),
         Err(failure) => return fail(globals, &failure),
     }
     ExitCode::SUCCESS
@@ -313,15 +307,24 @@ fn ranked(request: &Request, place: &Where, notebook: &Notebook) -> Result<Ranke
     })
 }
 
+/// The path a page is shown under: the path the notebook lists it by (for a notebook stored in
+/// OneNote format, `<section>/<title>.md`, a name and not a file), else its id without the
+/// notebook id.
+fn page_path_of(notebook: &Notebook, page_id: &str) -> String {
+    if let Some(page) = notebook.pages().iter().find(|p| p.id == page_id) {
+        return page.entry.rel_path.clone();
+    }
+    page_id
+        .strip_prefix(&format!("{}/", notebook.tree.id))
+        .unwrap_or(page_id)
+        .to_owned()
+}
+
 /// The path a hit is shown under: the file of an attachment, else the page path.
 fn hit_path(notebook: &Notebook, hit: &SearchHit) -> String {
     match &hit.attachment {
         Some(file) => file.path.clone(),
-        None => hit
-            .page_id
-            .strip_prefix(&format!("{}/", notebook.tree.id))
-            .unwrap_or(&hit.page_id)
-            .to_owned(),
+        None => page_path_of(notebook, &hit.page_id),
     }
 }
 
@@ -400,13 +403,13 @@ fn tagged_only(
 }
 
 /// The JSON of tagged items (`search --json` and the MCP `search_notes` tool).
-pub fn tagged_json(request: &Request, found: &TaggedOut) -> serde_json::Value {
+pub fn tagged_json(request: &Request, notebook: &Notebook, found: &TaggedOut) -> serde_json::Value {
     let list: Vec<serde_json::Value> = found
         .rows
         .iter()
         .map(|row| {
             serde_json::json!({
-                "path": row.page_path,
+                "path": page_path_of(notebook, &row.page_id),
                 "page_id": row.page_id,
                 "title": row.page_title,
                 "section": row.section,
@@ -427,9 +430,9 @@ pub fn tagged_json(request: &Request, found: &TaggedOut) -> serde_json::Value {
     })
 }
 
-fn show_tagged(globals: &Globals, request: &Request, found: &TaggedOut) {
+fn show_tagged(globals: &Globals, request: &Request, notebook: &Notebook, found: &TaggedOut) {
     if globals.json {
-        out(&tagged_json(request, found).to_string());
+        out(&tagged_json(request, notebook, found).to_string());
         return;
     }
     for row in &found.rows {
@@ -440,7 +443,7 @@ fn show_tagged(globals: &Globals, request: &Request, found: &TaggedOut) {
         };
         out(&format!(
             "{}  {}  #{}{} {}",
-            row.page_path,
+            page_path_of(notebook, &row.page_id),
             row.page_title,
             row.tag,
             mark,

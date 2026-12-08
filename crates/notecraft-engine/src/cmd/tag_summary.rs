@@ -29,20 +29,8 @@ fn rerun(session: &mut Session) {
     };
     #[cfg(not(target_arch = "wasm32"))]
     let summary = {
-        let roots: Vec<crate::search::SearchRoot> = session
-            .notebooks()
-            .iter()
-            .filter_map(|nb| {
-                let path = session
-                    .notebook_roots()
-                    .find_map(|(id, path)| (id == nb.id).then(|| path.to_path_buf()))?;
-                Some(crate::search::SearchRoot {
-                    id: nb.id.clone(),
-                    name: nb.name.clone(),
-                    path,
-                })
-            })
-            .collect();
+        // A notebook stored in OneNote format is read through an index built from its tree.
+        let roots: Vec<crate::search::SearchRoot> = super::search::roots_of(session);
         let tags = session.tags();
         crate::tag_summary::tag_summary(
             &roots,

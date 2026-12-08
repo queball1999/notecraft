@@ -164,6 +164,10 @@ pub struct Session {
     snapshots: page_versions::SnapshotState,
     /// The Notebook Recycle Bin pane (see `structure/recycle`).
     recycle: crate::panes::RecycleState,
+    /// Ids an undo step of a notebook stored in OneNote format found changed from what the step
+    /// expected (`expected`, `actual`), so the step and the history follow them (see
+    /// `structure/onenote_undo`).
+    onenote_followed: Vec<(String, String)>,
     /// The Page Templates pane and the user's templates (see `templates`).
     templates_pane: crate::panes::TemplatesState,
     /// The folder the user's own page templates are kept in (the settings folder's
