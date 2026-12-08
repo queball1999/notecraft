@@ -68,6 +68,7 @@ pub fn export(globals: &Globals, rest: &[String]) -> ExitCode {
     let mut section: Option<String> = None;
     let mut page: Option<String> = None;
     let mut target: Option<String> = None;
+    let mut report_file: Option<String> = None;
     let mut layout = LayoutOptions::default();
     let mut args = rest.iter();
     while let Some(arg) = args.next() {
@@ -92,6 +93,9 @@ pub fn export(globals: &Globals, rest: &[String]) -> ExitCode {
                 "--section" => section = Some(pagejob::value_of(arg, &mut args)?.to_owned()),
                 "--page" => page = Some(pagejob::value_of(arg, &mut args)?.to_owned()),
                 "--out" => target = Some(pagejob::value_of(arg, &mut args)?.to_owned()),
+                "--report" => {
+                    report_file = Some(pagejob::value_of(arg, &mut args)?.to_owned());
+                }
                 other if layout.take(other, &mut args)? => {}
                 other if other.starts_with("--") => {
                     return Err(bad(format!("unknown option `{other}` for export")));
@@ -130,6 +134,9 @@ pub fn export(globals: &Globals, rest: &[String]) -> ExitCode {
     {
         return bad_args("--section applies to html, pdf, and onenote-section only");
     }
+    if report_file.is_some() && !(format == Format::Markdown || format.is_onenote()) {
+        return bad_args("--report applies to markdown and the onenote formats only");
+    }
     if format != Format::Pdf && (layout.paper.is_some() || layout.orientation.is_some()) {
         return bad_args("--paper and --orientation apply to pdf only");
     }
@@ -148,6 +155,7 @@ pub fn export(globals: &Globals, rest: &[String]) -> ExitCode {
             section: section.as_deref(),
             page: page.as_deref(),
             target: target.as_deref(),
+            report: report_file.as_deref(),
         },
         &layout,
     ) {
@@ -172,6 +180,9 @@ struct Request<'a> {
     section: Option<&'a str>,
     page: Option<&'a str>,
     target: Option<&'a str>,
+    /// `--report <file>`: the report is also written to this text file (always, even when
+    /// nothing was left out), and the result names it in `report_path`.
+    report: Option<&'a str>,
 }
 
 /// `file.export_markdown` for a page (`--page`), a section (`--section`), or the notebook.
@@ -209,6 +220,9 @@ fn run_markdown(notebook: &Notebook, request: &Request<'_>) -> Result<Report, Fa
     let path = request.target.map_or(default, str::to_owned);
     let mut args = json!({ "scope": scope, "path": path });
     set(&mut args, extra.0, extra.1);
+    if let Some(report) = request.report {
+        set(&mut args, "report", json!(report));
+    }
     let value = run_cmd(&mut opened, "file.export_markdown", args)?;
     // A page with attachments is a folder named like the file; say where it really went.
     let wrote = field(&value, "path").as_str().unwrap_or(&path).to_owned();
@@ -226,7 +240,10 @@ fn run(
     layout: &LayoutOptions,
 ) -> Result<Report, Failure> {
     let Request {
-        section, target, ..
+        section,
+        target,
+        report,
+        ..
     } = request;
     if format == Format::Markdown {
         return run_markdown(notebook, &request);
@@ -243,6 +260,9 @@ fn run(
         let mut args = json!({ "path": path });
         if let Some(section) = section {
             set(&mut args, "section", json!(section));
+        }
+        if let Some(report) = report {
+            set(&mut args, "report", json!(report));
         }
         let value = run_cmd(&mut opened, id, args)?;
         return Ok(Report {

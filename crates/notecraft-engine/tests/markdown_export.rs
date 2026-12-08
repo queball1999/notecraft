@@ -285,17 +285,16 @@ fn an_exported_notebook_is_copied_again_unchanged_and_survives_the_trip_back() {
         &mut back,
         json!({ "scope": "notebook", "path": again.to_string_lossy() }),
     );
-    // Found, not fixed here (the export crate is another branch's): a table whose first row is
-    // the empty header NoteCraft hides is written to OneNote as a real empty row, so each trip
-    // adds one empty row to the table. The empty rows are left out of the comparison.
+    // The hidden empty header of a table is not written to OneNote as a row, so the trip adds
+    // no empty row (docs/onenote-write.md 28.6): the tables compare equal.
     let strip = |t: String| -> String {
         t.lines()
-            .filter(|l| {
-                !l.starts_with("created:") && !l.starts_with("modified:") && *l != "|  |  |"
-            })
+            .filter(|l| !l.starts_with("created:") && !l.starts_with("modified:"))
             .collect::<Vec<_>>()
             .join("\n")
     };
+    let rich = text_of(&again, "Work/Rich.notecraft");
+    assert_eq!(rich.matches("|  |  |").count(), 1, "{rich}");
     for page in [
         "Work/Rich.notecraft",
         "Home/List.notecraft",
@@ -389,6 +388,74 @@ fn a_markdown_page_with_an_attachment_is_copied_with_its_file() {
         fs::read_to_string(one).unwrap(),
         "# Notes\n\nSecond page.\n"
     );
+}
+
+#[test]
+fn a_notecraft_page_without_ink_or_shapes_exports_as_a_plain_md_page() {
+    let data = tempfile::tempdir().unwrap();
+    let _guard = override_data_dir(data.path());
+    let tmp = tempfile::tempdir().unwrap();
+    let (_nb, mut session) = onenote_notebook(tmp.path());
+    // A Markdown notebook whose pages are `.notecraft` pages (text boxes at positions), as an
+    // export or a conversion from OneNote format makes them.
+    let md = tmp.path().join("md");
+    export(
+        &mut session,
+        json!({ "scope": "notebook", "path": md.to_string_lossy() }),
+    );
+    let list_text = text_of(&md, "Home/List.notecraft");
+    assert!(list_text.contains("notecraft-canvas"), "{list_text}");
+    // Give the page a picture and a tag, still no ink and no shapes.
+    let with_more = list_text.replacen(
+        "Milk and bread.",
+        "Milk and bread. #idea\n\n![pic](attachments/0a0b0c-pic.png)",
+        1,
+    );
+    fs::create_dir_all(md.join("Home/attachments")).unwrap();
+    fs::write(md.join("Home/attachments/0a0b0c-pic.png"), b"png bytes").unwrap();
+    fs::write(md.join("Home/List.notecraft"), &with_more).unwrap();
+    let mut book = open(&md);
+    let list = page_id(&book, "List");
+    let target = tmp.path().join("Ideas.md");
+    let done = export(
+        &mut book,
+        json!({ "scope": "page", "page": list, "path": target.to_string_lossy() }),
+    );
+    let folder = tmp.path().join("Ideas");
+    assert_eq!(done["folder"], json!(true));
+    let page = text_of(&folder, "Ideas.md");
+    assert!(!folder.join("Ideas.notecraft").exists());
+    assert!(
+        page.contains("Milk and bread.") && page.contains("#idea"),
+        "{page}"
+    );
+    assert!(page.contains("(attachments/0a0b0c-pic.png)"), "{page}");
+    assert!(!page.contains("notecraft-canvas") && !page.contains("notecraft:container"));
+    assert_eq!(
+        fs::read(folder.join("attachments/0a0b0c-pic.png")).unwrap(),
+        b"png bytes"
+    );
+    assert!(report(&done)
+        .iter()
+        .any(|l| l.contains("place of each text box")));
+    // Without a picture: one plain file.
+    let notes = page_id(&book, "Notes");
+    let one = tmp.path().join("Notes.md");
+    let done = export(
+        &mut book,
+        json!({ "page": notes, "path": one.to_string_lossy() }),
+    );
+    assert_eq!(done["folder"], json!(false));
+    assert!(fs::read_to_string(&one).unwrap().contains("Second page."));
+    // A page with ink and a shape keeps its `.notecraft` form.
+    let rich = page_id(&book, "Rich");
+    let target = tmp.path().join("Drawn.md");
+    export(
+        &mut book,
+        json!({ "page": rich, "path": target.to_string_lossy() }),
+    );
+    let drawn = text_of(&tmp.path().join("Drawn"), "Drawn.notecraft");
+    assert!(!read_canvas(&drawn).strokes.is_empty());
 }
 
 #[test]
