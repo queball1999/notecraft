@@ -13,6 +13,7 @@ mod links;
 mod loose;
 mod nav;
 mod onenote;
+mod onenote_links;
 mod page_ids;
 mod page_style;
 mod page_versions;

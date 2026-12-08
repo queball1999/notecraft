@@ -178,6 +178,9 @@ impl Session {
             .find_map(|nb| nb.section_of_page(page))
             .and_then(|s| s.page(page))
             .map(|p| p.title.clone());
+        // The links that point to the page are rewritten with the rename, in the same undo step
+        // (docs/onenote-write.md section 24.5): planned from the titles as they are now.
+        let fix = self.onenote_rename_link_plan(page, title.trim());
         let id = self.onenote_rename_page(page, title)?;
         let new = self
             .notebooks
@@ -187,17 +190,27 @@ impl Session {
             .map(|p| p.title.clone());
         if let (Some(old), Some(new)) = (old, new) {
             if old != new {
-                self.record_onenote(
-                    "Rename page",
-                    Action::RenamePage {
+                let mut tx = Transaction::new(Scope::Notebook, "Rename page").with(Op::OneNote {
+                    run: Action::RenamePage {
                         page: id.clone(),
                         title: new,
                     },
-                    Action::RenamePage {
-                        page: id,
+                    back: Action::RenamePage {
+                        page: id.clone(),
                         title: old,
                     },
-                );
+                });
+                if let (Some(found), Some(owner)) =
+                    (fix, self.onenote_owner(&id).map(str::to_owned))
+                {
+                    let (ops, report) = self.onenote_apply_link_plan(&owner, &found);
+                    for op in ops {
+                        tx = tx.with(op);
+                    }
+                    self.link_update_report = Some(report);
+                }
+                self.history.record(tx);
+                self.mark_changed();
             }
         }
         Ok(page.to_owned())

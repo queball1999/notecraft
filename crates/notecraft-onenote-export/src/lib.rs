@@ -20,8 +20,11 @@
 #![forbid(unsafe_code)]
 
 mod html;
+mod links;
 mod math;
 mod native;
+
+pub use links::{LinkMap, LinkTarget};
 
 use notecraft_markdown::{
     parse, parse_frontmatter, tags::scan_tags, Align, Block, BlockKind, ListItem as MdListItem,
@@ -30,9 +33,9 @@ use notecraft_markdown::{
 use notecraft_onenote::model::sniff_image;
 use notecraft_onenote::observed::shape::{outline as shape_outline, InkShape};
 use notecraft_onenote::tree::{
-    CharFormat, ElementContent, Image, InkGroup, InkPen, InkStroke, ListItem, NoteTag, Notebook,
-    NotebookEntry, Outline, OutlineChild, OutlineElement, Page, PageContent, PageRules, Rgb,
-    RichText, RuleSet, Section, SectionGroup, Table, TableCell, TextRun, UnixTime,
+    CharFormat, ElementContent, EmbeddedFile, Image, InkGroup, InkPen, InkStroke, ListItem,
+    NoteTag, Notebook, NotebookEntry, Outline, OutlineChild, OutlineElement, Page, PageContent,
+    PageRules, Rgb, RichText, RuleSet, Section, SectionGroup, Table, TableCell, TextRun, UnixTime,
 };
 use notecraft_onenote::write::cabw::Pack;
 use notecraft_onenote::write::notebook::write_package;
@@ -93,6 +96,14 @@ pub struct ExportPage {
     /// Where the text of the page starts, in page units (1/96 inch) from the page origin: the
     /// place of its first container, or the flow origin. `None` is the flow origin.
     pub text_origin: Option<(i32, i32)>,
+    /// Path of the page from the notebook folder (`Work/Plan.md`): where `[[Page]]` links on
+    /// it are resolved from. Empty when the page has no place in a notebook.
+    pub path: String,
+    /// The GUID the page gets in the file (docs/onenote-write.md section 24.2), when it is
+    /// already known; a page without one is given one when it is written.
+    pub guid: Option<String>,
+    /// Every page a `[[link]]` can point to. Without it page links are written as text.
+    pub links: Option<Arc<LinkMap>>,
 }
 
 /// A shape of the Shapes gallery to write: its kind and box, and the pen of its outline.
@@ -110,6 +121,8 @@ pub const FLOW_ORIGIN: (i32, i32) = (48, 124);
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ExportSection {
     pub name: String,
+    /// The GUID the section gets (the file identity), when it is already known.
+    pub guid: Option<String>,
     /// Handed to [`Media::read`]: for example the section's folder. Empty when not needed.
     pub scope: String,
     pub color: Option<(u8, u8, u8)>,
@@ -146,8 +159,8 @@ pub enum ReportKind {
     /// A link whose target is not an address OneNote opens (a relative path or an anchor): the
     /// text is written and the target is not.
     LinkTargetNotWritten,
-    /// A page link `[[Page]]` written as its text.
-    PageLinkAsText,
+    /// A file link whose text is not the name of the file: OneNote shows the file name.
+    FileNameApproximated,
     /// An equation written as its LaTeX text.
     EquationAsText,
     /// A picture whose bytes were not available.
@@ -240,7 +253,7 @@ fn kind_text(k: ReportKind) -> &'static str {
         ReportKind::ConstructAsText => "Markdown construct written as plain text",
         ReportKind::Emulated => "Markdown construct written as its OneNote look-alike",
         ReportKind::LinkTargetNotWritten => "Link target not written",
-        ReportKind::PageLinkAsText => "Page link written as text",
+        ReportKind::FileNameApproximated => "Attachment shown under its file name",
         ReportKind::EquationAsText => "Equation written as text",
         ReportKind::PictureMissing => "Picture not written",
         ReportKind::TableAlignmentNotWritten => "Table alignment not written",
@@ -257,9 +270,11 @@ fn kind_text(k: ReportKind) -> &'static str {
 /// address with a scheme. A relative path or a bare anchor means nothing outside the notebook.
 fn is_web_target(t: &str) -> bool {
     let lower = t.trim().to_ascii_lowercase();
-    ["http://", "https://", "mailto:", "ftp://", "file://"]
-        .iter()
-        .any(|p| lower.starts_with(p))
+    [
+        "http://", "https://", "mailto:", "ftp://", "file://", "onenote:",
+    ]
+    .iter()
+    .any(|p| lower.starts_with(p))
 }
 
 fn rgb(c: u32) -> Rgb {
@@ -285,6 +300,9 @@ struct Mapper<'a> {
     /// References `[^label]` are replaced by numbers (off while the notes themselves are
     /// written).
     foot_on: bool,
+    /// The pages a page link can point to, and the path links are resolved from.
+    links: Option<Arc<LinkMap>>,
+    from: String,
 }
 
 fn text_of(runs: &[TextRun]) -> String {
@@ -484,10 +502,10 @@ impl Mapper<'_> {
         (out, tags)
     }
 
-    /// Runs of a paragraph: text runs and pictures.
-    fn inline(&mut self, runs: &[Run], base: &CharFormat) -> (Vec<TextRun>, Vec<Image>) {
+    /// Runs of a paragraph: text runs, and the pictures and files that go after the text.
+    fn inline(&mut self, runs: &[Run], base: &CharFormat) -> (Vec<TextRun>, Vec<ElementContent>) {
         let mut out: Vec<TextRun> = Vec::new();
-        let mut images: Vec<Image> = Vec::new();
+        let mut images: Vec<ElementContent> = Vec::new();
         for r in runs {
             if r.image {
                 let data = r
@@ -497,7 +515,7 @@ impl Mapper<'_> {
                 match data {
                     Some(d) => {
                         let format = sniff_image(&d);
-                        images.push(Image {
+                        images.push(ElementContent::Image(Image {
                             format,
                             data: Some(Arc::new(d)),
                             alt_text: Some(r.text.clone()).filter(|t| !t.is_empty()),
@@ -515,7 +533,7 @@ impl Mapper<'_> {
                             y: None,
                             is_background: false,
                             tags: Vec::new(),
-                        });
+                        }));
                     }
                     None => {
                         self.note(
@@ -603,26 +621,70 @@ impl Mapper<'_> {
                     continue;
                 }
             }
+            let mut text = if r.text == "\n" {
+                "\u{000B}".to_owned()
+            } else {
+                r.text.clone()
+            };
             if let Some(p) = &r.page_link {
-                self.note(ReportKind::PageLinkAsText, p.clone());
+                // A page link is a OneNote page link (docs/onenote-write.md section 24.1); one
+                // that points to nothing is its source text, which the import reads as a link
+                // again (24.3).
+                match self.page_address(p) {
+                    Some(address) => {
+                        f.hyperlink = true;
+                        f.link = Some(address);
+                    }
+                    None => text = links::source_form(p, &r.text),
+                }
             } else if let Some(l) = &r.link {
                 if is_web_target(l) {
                     // The target goes in the text as a field code (observed, docs/onenote-import.md
                     // 13.4); the writer adds the code to the first run of the link.
                     f.hyperlink = true;
                     f.link = Some(l.clone());
+                } else if let Some(address) = links::file_address(l) {
+                    // A file outside the notebook: an ordinary hyperlink.
+                    f.hyperlink = true;
+                    f.link = Some(address);
+                } else if let Some(file) = self.attachment(l, &r.text) {
+                    // A file in the notebook: an embedded file, whose bytes go in the file data
+                    // store (24.4). The link text is the file's name in OneNote.
+                    images.push(ElementContent::File(file));
+                    continue;
                 } else {
                     self.note(ReportKind::LinkTargetNotWritten, l.clone());
                 }
             }
-            let text = if r.text == "\n" {
-                "\u{000B}".to_owned()
-            } else {
-                r.text.clone()
-            };
             out.push(TextRun { text, format: f });
         }
         (out, images)
+    }
+
+    /// The `onenote:` address of the page `[[target]]` points to, when the page is known.
+    fn page_address(&self, target: &str) -> Option<String> {
+        self.links.as_ref()?.onenote_link(target, &self.from)
+    }
+
+    /// A file the page links to as an embedded file: its bytes from the media, its name from the
+    /// link. `None` when the bytes are not there.
+    fn attachment(&mut self, link: &str, shown: &str) -> Option<EmbeddedFile> {
+        let name = links::attachment_name(link)?;
+        let data = self.media.read(&self.scope, link)?;
+        let shown = shown.trim();
+        if !shown.is_empty() && shown != name {
+            self.note(
+                ReportKind::FileNameApproximated,
+                format!("{shown} is shown as {name}"),
+            );
+        }
+        Some(EmbeddedFile {
+            extension: links::extension_of(&name),
+            source_path: Some(name.clone()),
+            name: Some(name),
+            data: Some(Arc::new(data)),
+            ..EmbeddedFile::default()
+        })
     }
 
     fn paragraph(
@@ -654,7 +716,7 @@ impl Mapper<'_> {
             rt.tags = tags;
             content.push(ElementContent::Text(rt));
         }
-        content.extend(images.into_iter().map(ElementContent::Image));
+        content.extend(images);
         element(content, level)
     }
 
@@ -828,7 +890,7 @@ impl Mapper<'_> {
                 let mut rt = rich(tr, None);
                 rt.tags = tags;
                 let mut content = vec![ElementContent::Text(rt)];
-                content.extend(images.into_iter().map(ElementContent::Image));
+                content.extend(images);
                 cells.push(TableCell {
                     shading: None,
                     content: vec![OutlineChild::Element(Box::new(element(content, 0)))],
@@ -1185,6 +1247,8 @@ fn map_page(
         foot_on: !foot_defs.is_empty(),
         foot_defs,
         foot_order: Vec::new(),
+        links: p.links.clone(),
+        from: p.path.clone(),
     };
     let mut children = m.blocks(&doc.blocks, 0, 0, false);
     children.extend(m.notes_list());
@@ -1235,6 +1299,7 @@ fn map_page(
     let (color, rules) = page_look(&p.source, &format!("{section} / {}", p.title), report);
     Page {
         title: p.title.clone(),
+        guid: p.guid.clone(),
         level: p.level.clamp(1, 3),
         created: p.created,
         modified: p.modified.or(p.created),
@@ -1283,6 +1348,7 @@ pub fn export_section(s: &ExportSection, media: &dyn Media, report: &mut ExportR
         .collect();
     Section {
         display_name: Some(s.name.clone()),
+        guid: s.guid.clone().unwrap_or_default(),
         color: s.color.map(|(r, g, b)| Rgb(r, g, b)),
         pages,
         ..Section::default()

@@ -26,6 +26,7 @@ use notecraft_onenote_import::{import_section, ImportNode, ImportOptions};
 
 fn section(name: &str, md: &str) -> ExportSection {
     ExportSection {
+        guid: None,
         name: name.into(),
         scope: String::new(),
         color: Some((0x4A, 0x90, 0xD9)),

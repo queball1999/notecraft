@@ -9,8 +9,7 @@ use notecraft_model::SectionNode;
 
 use super::Session;
 use crate::links::{
-    link_pages, page_path, LinkPicker, LinkPickerView, LinkResolution, PickerEntry,
-    MAX_PICKER_ENTRIES,
+    page_path, LinkPicker, LinkPickerView, LinkResolution, PickerEntry, MAX_PICKER_ENTRIES,
 };
 
 /// Deepest group nesting walked when listing pages for the picker.
@@ -35,11 +34,8 @@ impl Session {
 
     /// The pages of the notebook shown, as targets for page links.
     pub fn link_pages(&self) -> Vec<LinkPage> {
-        self.current_notebook().map_or_else(Vec::new, |notebook| {
-            link_pages(notebook, &|id| {
-                self.link_aliases.get(id).cloned().unwrap_or_default()
-            })
-        })
+        self.current_notebook()
+            .map_or_else(Vec::new, |notebook| self.link_pages_of(notebook))
     }
 
     /// The resolver for the notebook shown. Building it costs a pass over the page list, so

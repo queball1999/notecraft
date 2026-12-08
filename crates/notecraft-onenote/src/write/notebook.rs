@@ -50,6 +50,18 @@ fn unique(base: &str, ext: &str, used: &mut HashSet<String>) -> String {
     }
 }
 
+/// The file names the sections of one folder get, in order, as [`notebook_files`] writes them
+/// (a name made safe for a file system, numbered when it repeats). A page link needs the file
+/// name of the section it points to before the files are written.
+pub fn section_file_names(names: &[&str]) -> Vec<String> {
+    let mut used: HashSet<String> = HashSet::new();
+    used.insert(TOC_NAME.to_lowercase());
+    names
+        .iter()
+        .map(|n| unique(&file_safe(n), ".one", &mut used))
+        .collect()
+}
+
 struct Ctx<'a> {
     opts: &'a WriteOptions,
     counter: u64,

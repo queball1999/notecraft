@@ -25,7 +25,7 @@ use notecraft_onenote::write::carry::source_spaces;
 use notecraft_onenote::write::emit::{write_section_with, PageSource};
 use notecraft_onenote::write::strict;
 use notecraft_onenote::{read_section, WarnKind};
-use notecraft_onenote_export::{export_page_with, ExportPage, ExportReport, Media};
+use notecraft_onenote_export::{export_page_with, ExportPage, ExportReport, LinkMap, Media};
 use notecraft_onenote_import::{replace_tokens, ImportNode, ImportPage, ImportSection};
 use notecraft_storage::attachments::store_attachment_bytes;
 use notecraft_storage::{find_canvas_block, read_notebook_header};
@@ -675,7 +675,12 @@ impl InkSnapshot {
     }
 }
 
-fn export_page_of(page: &SavePage, base: Option<&Page>, rewrite_ink: bool) -> ExportPage {
+fn export_page_of(
+    page: &SavePage,
+    base: Option<&Page>,
+    rewrite_ink: bool,
+    plan: &WritePlan,
+) -> ExportPage {
     let (title_fm, created, _) = match parse_frontmatter(&page.text) {
         Some(front) => (
             front.title().map(str::trim).map(str::to_owned),
@@ -714,6 +719,9 @@ fn export_page_of(page: &SavePage, base: Option<&Page>, rewrite_ink: bool) -> Ex
         shapes: ink.shapes,
         shape_notes: ink.shape_notes,
         text_origin,
+        path: plan.link_paths.get(&page.id).cloned().unwrap_or_default(),
+        guid: None,
+        links: plan.links.clone(),
     }
 }
 
@@ -849,6 +857,12 @@ pub struct WritePlan {
     pub tags: TagSet,
     /// Pages that come from another file, by page id (not in the file being replaced).
     pub incoming: BTreeMap<String, Incoming>,
+    /// Every page a `[[link]]` can point to, with the GUIDs OneNote follows (docs/
+    /// onenote-write.md section 24). Without it page links are written as their text.
+    pub links: Option<std::sync::Arc<LinkMap>>,
+    /// The path links on each page are resolved from, by page id (the path of the page by its
+    /// title, `Work/Plan.md`).
+    pub link_paths: BTreeMap<String, String>,
 }
 
 /// [`write_section_file`] with the extras of a structure change: pages that moved in, pages
@@ -923,7 +937,7 @@ pub fn write_section_plan(
             let mut report = ExportReport::default();
             let rewrite_ink = plan.ink_changed.contains(&sp.id);
             let mut mapped = export_page_with(
-                &export_page_of(sp, base_page, rewrite_ink),
+                &export_page_of(sp, base_page, rewrite_ink, plan),
                 &sec.name,
                 &sec.dir,
                 &plan.tags,

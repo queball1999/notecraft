@@ -257,6 +257,11 @@ fn set_targets(nodes: &mut [PNode<'_>], counts: &HashMap<String, usize>, links: 
                     if !bad_in_link(&target) {
                         if let Some(g) = &p.page.guid {
                             links.insert(g, target.clone());
+                            links.add_form(g, p.stem.clone());
+                            let long = format!("{}/{}", path.join("/"), p.stem);
+                            if !bad_in_link(&long) {
+                                links.add_form(g, long);
+                            }
                         }
                         p.target = Some(target);
                     }

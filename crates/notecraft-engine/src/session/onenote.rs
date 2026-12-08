@@ -241,6 +241,7 @@ impl Session {
             tags: self.tags().clone(),
             ..WritePlan::default()
         };
+        let plan = self.onenote_plan_with_links(&owner, &plan);
         let outcome = write_section_plan(&root, &sec_snapshot, &pages, &plan);
         match outcome {
             Ok(WriteOutcome::NeedsConfirm(needs)) => {

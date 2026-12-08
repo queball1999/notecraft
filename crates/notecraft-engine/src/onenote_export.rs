@@ -22,7 +22,7 @@ use notecraft_onenote::write::notebook::notebook_files;
 use notecraft_onenote::write::{strict, NoteKind, WriteError, WriteOptions};
 use notecraft_onenote_export::{
     export_notebook, export_section, ExportGroup, ExportItem, ExportNotebook, ExportPage,
-    ExportReport, ExportSection, ExportShape, Media, ReportKind,
+    ExportReport, ExportSection, ExportShape, LinkMap, LinkTarget, Media, ReportKind,
 };
 use notecraft_storage::{
     find_canvas_block, read_canvas, read_page_file, scan_notebook, CanvasContainer, GroupEntry,
@@ -168,6 +168,7 @@ fn page_of(root: &Path, entry: &notecraft_storage::PageEntry) -> Result<ExportPa
     };
     let text_origin = text_origin(&source, &canvas.containers);
     Ok(ExportPage {
+        path: entry.rel_path.clone(),
         title: title.unwrap_or_else(|| entry.title.clone()),
         level: entry.level.saturating_add(1).min(3),
         created,
@@ -178,6 +179,8 @@ fn page_of(root: &Path, entry: &notecraft_storage::PageEntry) -> Result<ExportPa
         shapes,
         shape_notes,
         text_origin,
+        guid: None,
+        links: None,
     })
 }
 
@@ -385,6 +388,7 @@ impl Walk<'_> {
             }
         }
         Ok(ExportSection {
+            guid: None,
             name: s.name.clone(),
             scope: s.rel_path.clone(),
             color: s.color.map(rgb_of),
@@ -471,6 +475,7 @@ pub fn collect_with(
             }
         }
     }
+    link_pass(&mut notebook, &mut chosen, root);
     Ok(Collected {
         notebook,
         section: chosen,
@@ -479,6 +484,127 @@ pub fn collect_with(
         unreadable: walk.unreadable,
         root: root.to_path_buf(),
     })
+}
+
+/// A GUID for `seed`: the version 4 shape OneNote's own identifiers have, made from a hash so
+/// the same seed gives the same GUID within one export.
+fn guid_for(seed: &str) -> String {
+    let mut g = notecraft_onenote::write::md5::md5(seed.as_bytes());
+    g[7] = (g[7] & 0x0F) | 0x40;
+    g[8] = (g[8] & 0x3F) | 0x80;
+    notecraft_onenote::Guid(g).to_string()
+}
+
+fn link_folder(
+    sections: &mut [ExportSection],
+    groups: &mut [ExportGroup],
+    nonce: &str,
+    path: &str,
+    targets: &mut Vec<LinkTarget>,
+    depth: usize,
+) {
+    let names: Vec<&str> = sections.iter().map(|s| s.name.as_str()).collect();
+    let files = notecraft_onenote::write::notebook::section_file_names(&names);
+    for (s, file) in sections.iter_mut().zip(files) {
+        link_section(s, &file, nonce, path, targets);
+    }
+    if depth > 16 {
+        return;
+    }
+    for g in groups.iter_mut() {
+        let sub = format!("{path}{}/", g.name);
+        link_folder(
+            &mut g.sections,
+            &mut g.groups,
+            nonce,
+            &sub,
+            targets,
+            depth + 1,
+        );
+    }
+}
+
+fn link_section(
+    s: &mut ExportSection,
+    file: &str,
+    nonce: &str,
+    path: &str,
+    targets: &mut Vec<LinkTarget>,
+) {
+    let guid = guid_for(&format!("{nonce}|section|{path}{}", s.name));
+    s.guid = Some(guid.clone());
+    for (i, p) in s.pages.iter_mut().enumerate() {
+        let page_guid = guid_for(&format!("{nonce}|page|{path}{}|{i}|{}", s.name, p.title));
+        p.guid = Some(page_guid.clone());
+        if p.path.is_empty() {
+            continue;
+        }
+        targets.push(LinkTarget {
+            id: p.path.clone(),
+            path: p.path.clone(),
+            title: p.title.clone(),
+            section_file: file.to_owned(),
+            section_guid: guid.clone(),
+            page_guid: Some(page_guid),
+        });
+    }
+}
+
+fn link_set(
+    sections: &mut [ExportSection],
+    groups: &mut [ExportGroup],
+    map: &std::sync::Arc<LinkMap>,
+    depth: usize,
+) {
+    for s in sections.iter_mut() {
+        for p in &mut s.pages {
+            p.links = Some(map.clone());
+        }
+    }
+    if depth > 16 {
+        return;
+    }
+    for g in groups.iter_mut() {
+        link_set(&mut g.sections, &mut g.groups, map, depth + 1);
+    }
+}
+
+/// Give the sections and pages their GUIDs and every page the map of the pages a `[[link]]`
+/// can point to, so a link between pages of the export is a OneNote page link
+/// (docs/onenote-write.md section 24.2). The GUIDs are new for each export (a copy of a
+/// notebook opened beside the first would otherwise be taken for the same notebook).
+fn link_pass(nb: &mut ExportNotebook, chosen: &mut Option<ExportSection>, root: &Path) {
+    let nonce = format!(
+        "{}|{}",
+        root.display(),
+        crate::onenote_store::unix_seconds()
+    );
+    let mut targets: Vec<LinkTarget> = Vec::new();
+    match chosen {
+        Some(s) => {
+            let file = notecraft_onenote::write::notebook::section_file_names(&[s.name.as_str()])
+                .into_iter()
+                .next()
+                .unwrap_or_default();
+            link_section(s, &file, &nonce, "", &mut targets);
+            let map = LinkMap::shared(targets);
+            for p in &mut s.pages {
+                p.links = Some(map.clone());
+            }
+        }
+        None => {
+            link_folder(
+                &mut nb.sections,
+                &mut nb.groups,
+                &nonce,
+                "",
+                &mut targets,
+                0,
+            );
+            let map = LinkMap::shared(targets);
+            link_set(&mut nb.sections, &mut nb.groups, &map, 0);
+        }
+    }
 }
 
 /// What an export wrote: the bytes and what could not be expressed.
@@ -539,6 +665,7 @@ impl Collected {
             self.notebook.sections.iter().map(|s| s.name.as_str()),
         );
         self.notebook.sections.push(ExportSection {
+            guid: None,
             name,
             scope: String::new(),
             color: None,

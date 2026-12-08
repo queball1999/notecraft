@@ -23,15 +23,28 @@ pub fn page_path<'a>(notebook: &str, page_id: &'a str) -> Option<&'a str> {
 /// Every page of a notebook as a link target, in navigation order. `aliases` maps a page id
 /// to the aliases of its frontmatter.
 pub fn link_pages(notebook: &Notebook, aliases: &dyn Fn(&str) -> Vec<String>) -> Vec<LinkPage> {
+    link_pages_with(notebook, aliases, &|id, _title| {
+        page_path(&notebook.id, id).map(str::to_owned)
+    })
+}
+
+/// [`link_pages`] with the path of each page chosen by the caller (`path_of` gets the page id
+/// and its title). A notebook stored in OneNote format names a page by its title, which a
+/// rename changes while the page id stays, so its paths come from the titles.
+pub fn link_pages_with(
+    notebook: &Notebook,
+    aliases: &dyn Fn(&str) -> Vec<String>,
+    path_of: &dyn Fn(&str, &str) -> Option<String>,
+) -> Vec<LinkPage> {
     let mut out = Vec::new();
-    collect(notebook, &notebook.sections, aliases, 0, &mut out);
+    collect(&notebook.sections, aliases, path_of, 0, &mut out);
     out
 }
 
 fn collect(
-    notebook: &Notebook,
     nodes: &[SectionNode],
     aliases: &dyn Fn(&str) -> Vec<String>,
+    path_of: &dyn Fn(&str, &str) -> Option<String>,
     depth: usize,
     out: &mut Vec<LinkPage>,
 ) {
@@ -42,17 +55,14 @@ fn collect(
         match node {
             SectionNode::Section(section) => {
                 for page in &section.pages {
-                    if let Some(path) = page_path(&notebook.id, &page.id) {
+                    if let Some(path) = path_of(&page.id, &page.title) {
                         out.push(
-                            LinkPage::new(page.id.clone(), path.to_owned())
-                                .with_aliases(aliases(&page.id)),
+                            LinkPage::new(page.id.clone(), path).with_aliases(aliases(&page.id)),
                         );
                     }
                 }
             }
-            SectionNode::Group(group) => {
-                collect(notebook, &group.children, aliases, depth + 1, out)
-            }
+            SectionNode::Group(group) => collect(&group.children, aliases, path_of, depth + 1, out),
         }
     }
 }
