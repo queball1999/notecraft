@@ -218,7 +218,7 @@ fn every_structure_change_undoes_and_redoes_through_the_files() {
     let (nb, mut session) = onenote_notebook(tmp.path());
     let notebook = session.notebooks()[0].id.clone();
     // The first time NoteCraft writes a table of contents it writes it in its own form (the
-    // converter's differs by one GUID), so the baseline is taken after one change that is
+    // converter's differs), so the baseline is taken after one change that is
     // made and deleted again. From then on every write is byte for byte reproducible.
     let warm = id_of(
         &run(
