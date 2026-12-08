@@ -179,6 +179,21 @@ impl<'a> Space<'a> {
     }
 }
 
+/// The source path written for an embedded file: the one given, kept as it is (a file read from
+/// OneNote and written again keeps its path), else a full path made from the file name,
+/// `C:\name`, the shape of the files that opened without a sync mark. OneNote's own files
+/// always have the full path the file had when it was inserted, never a bare name. `None` when
+/// the file has neither a source path nor a name.
+pub(crate) fn source_path_of(f: &EmbeddedFile) -> Option<String> {
+    fn given(s: &Option<String>) -> Option<&str> {
+        s.as_deref().map(str::trim).filter(|p| !p.is_empty())
+    }
+    if let Some(p) = given(&f.source_path) {
+        return Some(p.to_owned());
+    }
+    given(&f.name).map(|n| format!("C:\\{n}"))
+}
+
 /// A link target as it goes into a field code: no double quote (it ends the target), no control
 /// characters, at most [`MAX_TARGET`] characters.
 fn clean_target(t: &str) -> String {
@@ -800,7 +815,10 @@ impl PageWriter<'_, '_> {
         ps.oid(pid::PICTURE_CONTAINER, c);
         let name = f.name.clone().unwrap_or_default();
         ps.wz(pid::EMBEDDED_FILE_NAME, &name);
-        ps.opt_wz(pid::SOURCE_FILEPATH, &f.source_path);
+        // SourceFilepath: OneNote writes the full path the file had when it was inserted, never
+        // a bare name (observed on every embedded file; the files that opened without a sync
+        // mark had a drive path). docs/onenote-write.md section 25.
+        ps.opt_wz(pid::SOURCE_FILEPATH, &source_path_of(f));
         // RichEditTextUnicode MUST be set; observed: the file name and one more character.
         let text: String = name
             .chars()

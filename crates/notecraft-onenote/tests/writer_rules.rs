@@ -151,6 +151,69 @@ fn an_attachment_always_has_an_icon_and_text() {
 }
 
 #[test]
+fn an_attachment_source_path_is_kept_or_made_from_the_name() {
+    // A given path is kept as it is; a file with none gets a full path made from its name,
+    // because OneNote's own files never have a bare one (docs/onenote-write.md section 25).
+    let make = |name: &str, source: Option<&str>| EmbeddedFile {
+        name: Some(name.into()),
+        source_path: source.map(str::to_owned),
+        data: Some(Arc::new(b"data".to_vec())),
+        ..EmbeddedFile::default()
+    };
+    let s = section_with(
+        "Paths",
+        vec![
+            element(
+                vec![ElementContent::File(make("bare.txt", Some("bare.txt")))],
+                vec![],
+            ),
+            element(vec![ElementContent::File(make("none.txt", None))], vec![]),
+            element(
+                vec![ElementContent::File(make(
+                    "kept.txt",
+                    Some("D:\\docs\\kept.txt"),
+                ))],
+                vec![],
+            ),
+            element(
+                vec![ElementContent::File(make(
+                    "unix.txt",
+                    Some("/home/a/unix.txt"),
+                ))],
+                vec![],
+            ),
+        ],
+    );
+    let w = write_section(&s, &WriteOptions::default()).unwrap();
+    let back = read_section(&w.bytes, &NoFiles, &ReadOptions::default())
+        .unwrap()
+        .value;
+    let mut paths = Vec::new();
+    for c in &back.pages[0].content {
+        if let PageContent::Outline(o) = c {
+            for ch in &o.children {
+                if let OutlineChild::Element(e) = ch {
+                    for ec in &e.content {
+                        if let ElementContent::File(f) = ec {
+                            paths.push(f.source_path.clone().unwrap_or_default());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(
+        paths,
+        vec![
+            "bare.txt".to_owned(),
+            "C:\\none.txt".to_owned(),
+            "D:\\docs\\kept.txt".to_owned(),
+            "/home/a/unix.txt".to_owned(),
+        ]
+    );
+}
+
+#[test]
 fn a_given_icon_is_kept() {
     let f = EmbeddedFile {
         name: Some("a.bin".into()),
