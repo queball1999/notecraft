@@ -115,8 +115,12 @@ ALTER TABLE pages ADD COLUMN tags_hash INTEGER;
 /// again by id (PR 2.3). Null means the page has no id.
 const V8: &str = "ALTER TABLE pages ADD COLUMN fm_id TEXT;";
 
+/// Version 9: no schema change. Page search text now leaves out HTML comments (NoteCraft
+/// container markers) and HTML tags, so every page's full-text row is built again.
+const V9: &str = "UPDATE pages SET text_hash = NULL;";
+
 /// Migrations in order. Index `n` upgrades version `n` to `n + 1`.
-pub(super) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8];
+pub(super) const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9];
 
 /// The schema version this build writes.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
