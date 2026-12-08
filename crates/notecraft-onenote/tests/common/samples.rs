@@ -10,7 +10,7 @@ use notecraft_onenote::pid::{jcid, prop};
 pub const FILETIME_2010: u64 = 129_067_776_000_000_000 + 12 * 3600 * 10_000_000;
 pub const GUID_SECTION: u8 = 0x11;
 
-fn o(space: u8, n: u32) -> ExGuid {
+pub fn o(space: u8, n: u32) -> ExGuid {
     eg(space, n)
 }
 

@@ -285,8 +285,9 @@ fn an_exported_notebook_is_copied_again_unchanged_and_survives_the_trip_back() {
         &mut back,
         json!({ "scope": "notebook", "path": again.to_string_lossy() }),
     );
-    // The hidden empty header of a table is not written to OneNote as a row, so the trip adds
-    // no empty row (docs/onenote-write.md 28.6): the tables compare equal.
+    // The table header comes back as the header (its bold first row in OneNote,
+    // docs/onenote-write.md 29.3), with no empty header and no added row (28.6): the tables
+    // compare equal.
     let strip = |t: String| -> String {
         t.lines()
             .filter(|l| !l.starts_with("created:") && !l.starts_with("modified:"))
@@ -294,7 +295,9 @@ fn an_exported_notebook_is_copied_again_unchanged_and_survives_the_trip_back() {
             .join("\n")
     };
     let rich = text_of(&again, "Work/Rich.notecraft");
-    assert_eq!(rich.matches("|  |  |").count(), 1, "{rich}");
+    assert_eq!(rich.matches("| A | B |").count(), 1, "{rich}");
+    assert_eq!(rich.matches("|  |  |").count(), 0, "{rich}");
+    assert!(!rich.contains("**A**"), "{rich}");
     for page in [
         "Work/Rich.notecraft",
         "Home/List.notecraft",

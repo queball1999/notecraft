@@ -16,7 +16,7 @@ use notecraft_onenote::pid::{jcid, prop};
 use notecraft_onenote::store::read_store;
 use notecraft_onenote::tree::*;
 use notecraft_onenote::{
-    read_section, sniff, FileKind, Limits, NoFiles, ReadErrorKind, ReadOptions, WarnKind,
+    read_section, sniff, ExGuid, FileKind, Limits, NoFiles, ReadErrorKind, ReadOptions, WarnKind,
 };
 
 fn opts() -> ReadOptions {
@@ -78,6 +78,43 @@ fn example_section_of_ms_one_3_1() {
     assert_eq!(o.y, Some(2.4));
     assert_eq!(o.width, Some(6.0));
     assert!(p.unreadable.is_none());
+}
+
+/// A null reference (CompactID 0) in a revision whose global identification table has an
+/// entry at index 0, as a page NoteCraft wrote and OneNote then edited has (hand check on
+/// 662690f, docs/onenote-write.md section 29): it refers to no object, so it is skipped
+/// without a DanglingObjectReference warning, and the paragraphs around it are read.
+#[test]
+fn a_null_reference_with_a_table_entry_at_index_0_is_no_object() {
+    let page = page_space(
+        3,
+        "Null ref",
+        1,
+        false,
+        &|ids, objs| {
+            let normal = o(3, 4);
+            let f = (o(3, 6), o(3, 7));
+            let a = text_paragraph(ids, 3, "Before", normal, f, objs);
+            let b = text_paragraph(ids, 3, "After", normal, f, objs);
+            vec![a, ExGuid::NULL, b, ExGuid::NULL]
+        },
+        Vec::new(),
+    );
+    let bytes = build_store_gid_from_zero(&section_spec("Nulls", vec![(3, 1, page)], 0));
+    let r = read_section(&bytes, &NoFiles, &opts()).unwrap();
+    let dangling: Vec<_> = r
+        .warnings
+        .iter()
+        .chain(r.value.warnings.iter())
+        .chain(r.value.pages.iter().flat_map(|p| p.warnings.iter()))
+        .filter(|w| w.kind == WarnKind::DanglingObjectReference)
+        .collect();
+    assert!(dangling.is_empty(), "{dangling:?}");
+    let p = &r.value.pages[0];
+    let PageContent::Outline(out) = &p.content[0] else {
+        panic!("not an outline")
+    };
+    assert_eq!(out.children.len(), 2);
 }
 
 #[test]

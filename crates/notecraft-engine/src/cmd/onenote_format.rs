@@ -16,12 +16,15 @@ use super::export::{bad_for, bool_arg, string_arg, target_path};
 use super::file::register_notebook;
 use super::{ids, CommandError, CommandId, CommandOutput, Map, Value};
 use crate::convert_files::{self, Swap, SwapError, CONVERT_DIR};
-use crate::convert_report::{report_markdown, unique_title, write_backup, Backup, ReportInput};
+use crate::convert_report::{
+    report_markdown, unique_title, write_backup, Backup, ReportInput, REPORT_TITLE,
+};
 use crate::onenote_export::ExportScope;
-use crate::onenote_import::{map_file_with, write_nodes};
+use crate::onenote_import::{map_file_with, write_nodes, write_section_dir};
 use crate::onenote_store::find_toc;
 use crate::open::open_folder_for_navigation;
 use crate::session::{SaveOutcome, Session};
+use notecraft_onenote_import::{ImportNode, ImportPage, ImportSection};
 use notecraft_storage::StorageKind;
 
 pub(super) fn current(session: &Session, id: CommandId) -> Result<(String, PathBuf), CommandError> {
@@ -119,23 +122,95 @@ fn copy_notebook_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// What [`onenote_to_markdown`] wrote.
+struct ToMarkdown {
+    /// The names of the top-level entries.
+    top: Vec<String>,
+    /// Attachments that could not be stored.
+    failed: Vec<String>,
+    /// The top-level "Conversion report" section of an earlier conversion, not written yet:
+    /// the new report page goes into it, so a conversion back and forth keeps one report
+    /// section (hand check A.6, docs/onenote-write.md section 29).
+    report: Option<ImportSection>,
+}
+
 /// Write the pages of the OneNote notebook at `root` as a Markdown notebook folder into `dir`
-/// (no `.notecraft` folder). Returns the names of the top-level entries.
+/// (no `.notecraft` folder). With `hold_report`, a top-level "Conversion report" section is
+/// returned instead of written.
 fn onenote_to_markdown(
     session: &Session,
     id: CommandId,
     root: &Path,
     dir: &Path,
-) -> Result<(String, Vec<String>, Vec<String>), CommandError> {
+    hold_report: bool,
+) -> Result<ToMarkdown, CommandError> {
     let toc = find_toc(root)
         .ok_or_else(|| bad_for(id, "The notebook has no table of contents file to read."))?;
-    let imported =
+    let mut imported =
         map_file_with(&toc, session.tags(), false).map_err(|err| bad_for(id, err.to_string()))?;
     fs::create_dir_all(dir).map_err(|err| io_err(id, "The folder could not be made", err))?;
+    let top = imported.nodes.iter().map(|n| n.dir().to_owned()).collect();
+    let held = if hold_report {
+        imported.nodes.iter().position(|n| {
+            matches!(n, ImportNode::Section(s) if s.name.trim().eq_ignore_ascii_case(REPORT_TITLE))
+        })
+    } else {
+        None
+    };
+    let report = match held.map(|at| imported.nodes.remove(at)) {
+        Some(ImportNode::Section(s)) => Some(s),
+        _ => None,
+    };
     let mut failed: Vec<String> = Vec::new();
     write_nodes(dir, &imported.nodes, &mut failed).map_err(|err| bad_for(id, err.to_string()))?;
-    let top = imported.nodes.iter().map(|n| n.dir().to_owned()).collect();
-    Ok((imported.name, top, failed))
+    Ok(ToMarkdown {
+        top,
+        failed,
+        report,
+    })
+}
+
+/// Put the report page `text` into `section` (the report section of an earlier conversion):
+/// it replaces the page titled "Conversion report", or goes first when there is none. Other
+/// pages the person added to the section stay.
+fn put_report_page(section: &mut ImportSection, text: String) {
+    let at = section
+        .pages
+        .iter()
+        .position(|p| p.title.trim().eq_ignore_ascii_case(REPORT_TITLE));
+    match at {
+        Some(at) => {
+            if let Some(page) = section.pages.get_mut(at) {
+                page.text = text;
+                page.attachments.clear();
+                page.level = 0;
+            }
+        }
+        None => {
+            let mut file = format!("{REPORT_TITLE}.md");
+            let mut n = 2;
+            while section
+                .pages
+                .iter()
+                .any(|p| p.file.eq_ignore_ascii_case(&file))
+                && n < 1_000
+            {
+                file = format!("{REPORT_TITLE} {n}.md");
+                n += 1;
+            }
+            section.pages.insert(
+                0,
+                ImportPage {
+                    file,
+                    title: REPORT_TITLE.to_owned(),
+                    level: 0,
+                    text,
+                    attachments: Vec::new(),
+                    guid: None,
+                },
+            );
+        }
+    }
 }
 
 pub(super) fn check_new_folder(id: CommandId, dir: &Path) -> Result<(), CommandError> {
@@ -569,8 +644,9 @@ fn stage_files(
             crate::onenote_export::write_folder(staging, &out.files).map_err(|e| e.to_string())
         }
         StorageKind::Markdown => {
-            let (_, top, failed) =
-                onenote_to_markdown(session, id, root, staging).map_err(|e| e.to_string())?;
+            let written = onenote_to_markdown(session, id, root, staging, report.is_some())
+                .map_err(|e| e.to_string())?;
+            let failed = written.failed;
             let book = session
                 .current_notebook()
                 .and_then(|nb| session.onenote_book(&nb.id));
@@ -579,13 +655,25 @@ fn stage_files(
             staged.lines = markdown_lines(&failed);
             staged.findings = failed.len();
             if let Some(ctx) = &report {
-                let name = unique_title(top.iter().map(String::as_str));
-                let dir = staging.join(&name);
-                fs::create_dir_all(&dir)
-                    .map_err(|e| format!("The report could not be made: {e}"))?;
-                let text = page_text(staged, ctx);
-                craft_atomic::atomic_write(&dir.join(format!("{name}.md")), text.as_bytes())
+                // The report section of an earlier conversion is reused; a new one is made
+                // like any other section, with its `.section.toml`.
+                let mut section = written.report.unwrap_or_else(|| {
+                    let name = unique_title(written.top.iter().map(String::as_str));
+                    ImportSection {
+                        dir: name,
+                        name: REPORT_TITLE.to_owned(),
+                        color: None,
+                        guid: None,
+                        pages: Vec::new(),
+                    }
+                });
+                put_report_page(&mut section, page_text(staged, ctx));
+                let mut lost: Vec<String> = Vec::new();
+                write_section_dir(&staging.join(&section.dir), &section, &mut lost)
                     .map_err(|e| format!("The report could not be written: {e}"))?;
+                if !lost.is_empty() {
+                    tracing::warn!(count = lost.len(), "report section attachments not stored");
+                }
             }
             Ok(())
         }

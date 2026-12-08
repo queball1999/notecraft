@@ -297,8 +297,9 @@ fn a_conversion_adds_a_conversion_report_page_both_ways() {
     assert!(text.contains("Conversion report"), "{text}");
     assert!(text.contains("OneNote format"), "{text}");
 
-    // And back: a markdown "Conversion report" section; the first report is a normal section
-    // now, so the new one is numbered.
+    // And back (hand check A.6): the "Conversion report" section of the first conversion is
+    // reused, not duplicated, and it is a full section folder with its `.section.toml`.
+    let count = section_names(&session).len();
     let back = run(
         &mut session,
         "notebook.convert",
@@ -306,13 +307,49 @@ fn a_conversion_adds_a_conversion_report_page_both_ways() {
     )
     .unwrap();
     assert_eq!(back["converted"], json!(true));
-    assert!(nb.join("Conversion report 2").is_dir());
-    let page = fs::read_to_string(nb.join("Conversion report 2/Conversion report 2.md")).unwrap();
+    assert!(!nb.join("Conversion report 2").exists());
+    assert!(nb.join("Conversion report/.section.toml").is_file());
+    assert_eq!(section_names(&session).len(), count);
+    let reports: Vec<_> = fs::read_dir(nb.join("Conversion report"))
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+        .collect();
+    assert_eq!(reports.len(), 1, "one report page");
+    let page = fs::read_to_string(reports[0].path()).unwrap();
     assert!(page.contains("a Markdown folder"), "{page}");
     assert!(
         page.contains(".notecraft/history/convert/onenote-"),
         "{page}"
     );
+
+    // Converting once more keeps one report section in OneNote format too.
+    let mut third = open(&nb);
+    run(
+        &mut third,
+        "notebook.convert",
+        json!({ "to": "onenote", "yes": true }),
+    )
+    .unwrap();
+    let names = section_names(&third);
+    assert_eq!(names.len(), count, "{names:?}");
+    let report = third
+        .current_notebook()
+        .unwrap()
+        .all_sections()
+        .into_iter()
+        .find(|s| s.name == "Conversion report")
+        .unwrap()
+        .pages
+        .clone();
+    assert_eq!(report.len(), 1);
+    run(
+        &mut third,
+        "notebook.convert",
+        json!({ "to": "markdown", "yes": true }),
+    )
+    .unwrap();
+    drop(third);
 
     // The page can be left out.
     let mut again = open(&nb);

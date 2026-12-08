@@ -71,10 +71,14 @@ impl GidTable {
     }
 
     /// Resolve a CompactID ([MS-ONESTORE] 2.2.2): n is the low 8 bits, guidIndex the high 24.
-    /// Zero is the null object unless the table has an entry at index 0 (the specification
-    /// does not say whether index 0 is used; the corpus will tell).
+    /// Zero is always the null object. OneNote's tables and NoteCraft's start at index 0
+    /// (observed), but no object is ever declared with n = 0 (none in the samples, and the
+    /// writer starts n at 1), while OneNote writes 0 for a null reference: reading 0 as the
+    /// object `{guid at index 0, 0}` gave "object ... is not declared" warnings on a page
+    /// OneNote edited (hand check on 662690f, docs/onenote-write.md section 29). The packaged
+    /// layout reads 0 as null too ([MS-ONESTORE] 2.7.8).
     pub fn resolve(&self, compact: u32) -> ExGuid {
-        if compact == 0 && self.get(0).is_none() {
+        if compact == 0 {
             return ExGuid::NULL;
         }
         let n = compact & 0xFF;
@@ -978,9 +982,10 @@ mod tests {
         let e = t.resolve((5 << 8) | 3);
         assert_eq!(e, ExGuid::new(g, 3));
         assert_eq!(t.resolve((9 << 8) | 1), ExGuid::NULL);
-        // An entry at index 0 is a real entry.
+        // An entry at index 0 is a real entry, but CompactID 0 is still the null object.
         t.insert(0, Guid([3; 16]));
-        assert_eq!(t.resolve(0), ExGuid::new(Guid([3; 16]), 0));
+        assert_eq!(t.resolve(0), ExGuid::NULL);
+        assert_eq!(t.resolve(1), ExGuid::new(Guid([3; 16]), 1));
     }
 
     #[test]

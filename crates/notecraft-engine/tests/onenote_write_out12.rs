@@ -134,7 +134,8 @@ fn a_simple_html_block_is_written_as_onenote_content() {
         "{text}"
     );
     assert!(
-        text.contains("**A**") && text.contains("| 1 | 2 |"),
+        // The header cells come back as the header (docs/onenote-write.md 29.3).
+        text.contains("| A | B |") && text.contains("| 1 | 2 |"),
         "{text}"
     );
     assert!(rep.items.iter().any(|e| e.kind == ReportKind::Emulated));

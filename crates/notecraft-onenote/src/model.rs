@@ -142,6 +142,10 @@ impl<'s> Walk<'s> {
 
     /// Visit an object: depth and total object caps, lookup, JCID, property set.
     fn load(&mut self, oid: ExGuid, depth: usize) -> Option<(ViewObj<'s>, PropSet)> {
+        // A null reference refers to no object; it is not a dangling one.
+        if oid.is_null() {
+            return None;
+        }
         if depth > self.limits.max_depth {
             self.warn_once(
                 WarnKind::LimitReached,
