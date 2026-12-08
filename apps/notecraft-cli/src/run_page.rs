@@ -4,8 +4,7 @@
 
 use std::process::ExitCode;
 
-use notecraft_engine::cmd::{Registry, Value};
-use notecraft_engine::open::notebook_from_tree;
+use notecraft_engine::cmd::Value;
 use notecraft_engine::{SaveOutcome, Session};
 
 use crate::notebook::{self, Failure};
@@ -91,10 +90,10 @@ pub fn run_on_page(globals: &Globals, query: &str, cmds: Vec<(String, Value)>) -
         Err(failure) => return fail(globals, &failure),
     };
 
-    let registry = Registry::builtin();
-    let mut session = Session::new();
-    session.open_notebook(notebook_from_tree(&notebook.tree));
-    session.set_notebook_root(&notebook.tree.id, &notebook.root);
+    let crate::pagejob::Opened {
+        registry,
+        mut session,
+    } = crate::pagejob::fresh(&notebook);
     if let Err(error) = registry.run(
         &mut session,
         "nav.page.select",
@@ -132,6 +131,8 @@ pub fn run_on_page(globals: &Globals, query: &str, cmds: Vec<(String, Value)>) -
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    use notecraft_engine::cmd::Registry;
+    use notecraft_engine::open::notebook_from_tree;
 
     fn sample() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();

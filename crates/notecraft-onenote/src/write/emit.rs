@@ -493,6 +493,29 @@ impl PageWriter<'_, '_> {
             ps.put(pid::TEXT_RUN_INDEX, PropValue::Bytes(idx));
         }
         ps.put(pid::TEXT_RUN_FORMATTING, PropValue::Oids(fmts));
+        // The built-up structure of an equation: one entry per run (observed, docs/
+        // onenote-import.md section 13.9). It is only written when it lines up with the runs.
+        if !rt.math.is_empty() && rt.math.len() == runs.len() {
+            let sets: Vec<PropSet> = rt
+                .math
+                .iter()
+                .map(|m| {
+                    let mut s = Ps::new();
+                    s.u32(observed::prop::MATH_KIND, m.kind);
+                    if let Some(a) = m.args {
+                        s.u32(observed::prop::MATH_ARGS, a);
+                    }
+                    if let Some(c) = m.ch {
+                        s.u16(observed::prop::MATH_CHAR, c);
+                    }
+                    if let Some(c) = m.ch2 {
+                        s.u16(observed::prop::MATH_CHAR2, c);
+                    }
+                    s.set()
+                })
+                .collect();
+            ps.put(observed::prop::MATH_NODES, PropValue::Array(sets));
+        }
         if rt
             .runs
             .iter()

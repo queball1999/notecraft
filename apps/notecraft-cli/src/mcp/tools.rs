@@ -276,7 +276,10 @@ fn find_section(nb: &Notebook, query: &str) -> Result<String, ToolError> {
     let bare = trimmed
         .strip_prefix(&format!("{}/", nb.tree.id))
         .unwrap_or(&trimmed);
-    if nb.tree.sections().iter().any(|s| s.rel_path == bare) {
+    if let Some(id) = nb.onenote.as_ref().and_then(|o| o.section_ids.get(bare)) {
+        return Ok(id.clone());
+    }
+    if nb.onenote.is_none() && nb.tree.sections().iter().any(|s| s.rel_path == bare) {
         Ok(format!("{}/{bare}", nb.tree.id))
     } else {
         Err(ToolError::new(

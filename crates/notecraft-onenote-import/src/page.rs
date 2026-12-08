@@ -307,7 +307,7 @@ pub(crate) fn map_page(shared: &mut Shared, input: Planned<'_>) -> ImportPage {
         parts.push(format!(
             "{}\n{}",
             marker_line(&id),
-            blocks_to_markdown(&blocks, LineEnding::Lf)
+            crate::native::unmark(blocks_to_markdown(&blocks, LineEnding::Lf))
         ));
         ids.push(id);
     }

@@ -28,6 +28,7 @@ pub mod onenote_ops;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod onenote_search;
 pub mod onenote_store;
+pub mod onenote_view;
 pub mod open;
 pub mod panes;
 pub mod printout;

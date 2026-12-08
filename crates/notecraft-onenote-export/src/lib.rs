@@ -19,6 +19,10 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 #![forbid(unsafe_code)]
 
+mod html;
+mod math;
+mod native;
+
 use notecraft_markdown::{
     parse, parse_frontmatter, tags::scan_tags, Align, Block, BlockKind, ListItem as MdListItem,
     ListKind, Math, Run, Script, TagDef, TagIcon, TagSet,
@@ -136,6 +140,9 @@ pub struct ExportNotebook {
 pub enum ReportKind {
     /// A markdown construct with no OneNote form, written as plain text.
     ConstructAsText,
+    /// A markdown construct OneNote has no form for, written as the look a OneNote user would
+    /// make (footnotes, a definition list, a simple HTML block; docs/onenote-write.md section 22).
+    Emulated,
     /// A link whose target is not an address OneNote opens (a relative path or an anchor): the
     /// text is written and the target is not.
     LinkTargetNotWritten,
@@ -231,6 +238,7 @@ pub fn kind_label(k: ReportKind) -> &'static str {
 fn kind_text(k: ReportKind) -> &'static str {
     match k {
         ReportKind::ConstructAsText => "Markdown construct written as plain text",
+        ReportKind::Emulated => "Markdown construct written as its OneNote look-alike",
         ReportKind::LinkTargetNotWritten => "Link target not written",
         ReportKind::PageLinkAsText => "Page link written as text",
         ReportKind::EquationAsText => "Equation written as text",
@@ -268,6 +276,15 @@ struct Mapper<'a> {
     scope: String,
     report: &'a mut ExportReport,
     page: String,
+    /// The text the blocks being mapped were parsed from (their spans index it).
+    src: String,
+    /// Footnote definitions of the page, and the labels in the order they are first used.
+    foot_defs: Vec<native::FootnoteDef>,
+    foot_labels: Vec<String>,
+    foot_order: Vec<String>,
+    /// References `[^label]` are replaced by numbers (off while the notes themselves are
+    /// written).
+    foot_on: bool,
 }
 
 fn text_of(runs: &[TextRun]) -> String {
@@ -387,6 +404,9 @@ fn unknown_note_tag(slug: &str, set: &TagSet) -> NoteTag {
         ..NoteTag::default()
     }
 }
+
+/// Underscores in the line written for a thematic break.
+const RULE_LEN: usize = 60;
 
 /// The most tags OneNote keeps on one paragraph ([MS-ONE] 2.2.88).
 const MAX_TAGS_ON_PARAGRAPH: usize = 9;
@@ -536,8 +556,52 @@ impl Mapper<'_> {
                 f.font = Some(fam.clone());
             }
             if r.math != Math::None {
-                f.math = true;
-                self.note(ReportKind::EquationAsText, r.text.clone());
+                // An equation inside a line of text: no sample shows how OneNote keeps one
+                // among ordinary runs, so it is written as linear UnicodeMath text in math
+                // runs (docs/onenote-write.md section 22.5). One that cannot be read keeps
+                // its LaTeX.
+                match math::linear_text(&r.text) {
+                    Some(linear) => {
+                        let mut mf = math::linear_format();
+                        mf.size = f.size;
+                        self.note(ReportKind::EquationAsText, "inline equation as linear text");
+                        out.push(TextRun {
+                            text: linear,
+                            format: mf,
+                        });
+                    }
+                    None => {
+                        f.math = true;
+                        self.note(ReportKind::EquationAsText, r.text.clone());
+                        out.push(TextRun {
+                            text: r.text.clone(),
+                            format: f,
+                        });
+                    }
+                }
+                continue;
+            }
+            if self.foot_on && !r.code && r.link.is_none() && r.page_link.is_none() {
+                let pieces = native::split_refs(&r.text, &self.foot_labels);
+                if pieces.iter().any(|(_, is_ref)| *is_ref) {
+                    for (piece, is_ref) in pieces {
+                        if is_ref {
+                            let n = self.foot_number(piece);
+                            let mut sup = f.clone();
+                            sup.superscript = true;
+                            out.push(TextRun {
+                                text: n.to_string(),
+                                format: sup,
+                            });
+                        } else {
+                            out.push(TextRun {
+                                text: piece.to_owned(),
+                                format: f.clone(),
+                            });
+                        }
+                    }
+                    continue;
+                }
             }
             if let Some(p) = &r.page_link {
                 self.note(ReportKind::PageLinkAsText, p.clone());
@@ -577,6 +641,11 @@ impl Mapper<'_> {
                 ..CharFormat::default()
             })
             .unwrap_or_default();
+        if style.is_none() {
+            if let Some(e) = self.equation_paragraph(runs, level) {
+                return e;
+            }
+        }
         let (runs, tags) = self.split_tags(runs);
         let (tr, images) = self.inline(&runs, &base);
         let mut content = Vec::new();
@@ -587,6 +656,152 @@ impl Mapper<'_> {
         }
         content.extend(images.into_iter().map(ElementContent::Image));
         element(content, level)
+    }
+
+    /// A paragraph that holds one equation and nothing else: the equation as OneNote keeps a
+    /// built-up one (docs/onenote-write.md section 22.5). `None` when the paragraph is anything
+    /// else, or the LaTeX is not understood (the usual path then writes and reports it).
+    fn equation_paragraph(&mut self, runs: &[Run], level: usize) -> Option<OutlineElement> {
+        let mut real = runs
+            .iter()
+            .filter(|r| r.math != Math::None || !r.text.trim().is_empty() || r.image);
+        let only = real.next()?;
+        if real.next().is_some() || only.math == Math::None {
+            return None;
+        }
+        let built = math::build(&only.text)?;
+        if built.linear {
+            self.note(
+                ReportKind::EquationAsText,
+                "part of the equation as linear text",
+            );
+        }
+        let mut rt = rich(built.runs, None);
+        rt.math = built.marks;
+        // The invariant language the maintainer's equation paragraphs carry.
+        rt.language = Some(0x7F);
+        Some(element(vec![ElementContent::Text(rt)], level))
+    }
+
+    /// The number of footnote `label`: its place in the order the page first uses it.
+    fn foot_number(&mut self, label: &str) -> usize {
+        match self.foot_order.iter().position(|l| l == label) {
+            Some(i) => i + 1,
+            None => {
+                self.foot_order.push(label.to_owned());
+                self.foot_order.len()
+            }
+        }
+    }
+
+    /// Run `f` with the text blocks are parsed from replaced by `src` (their spans index it).
+    fn with_src<T>(&mut self, src: String, f: impl FnOnce(&mut Self) -> T) -> T {
+        let saved = std::mem::replace(&mut self.src, src);
+        let out = f(self);
+        self.src = saved;
+        out
+    }
+
+    /// The runs of a line of markdown that is written on its own (a term, a definition, a
+    /// footnote).
+    fn runs_of_text(text: &str) -> Vec<Run> {
+        let doc = parse(text);
+        match doc.blocks.first().map(|b| &b.kind) {
+            Some(BlockKind::Paragraph { runs }) => runs.clone(),
+            _ => vec![Run::plain(text)],
+        }
+    }
+
+    /// The definition list that starts at block `at`, with the number of blocks it takes.
+    fn definition_list_at(
+        &self,
+        blocks: &[Block],
+        at: usize,
+    ) -> Option<(Vec<native::DefItem>, usize)> {
+        let first = blocks.get(at)?;
+        if !matches!(first.kind, BlockKind::Paragraph { .. }) {
+            return None;
+        }
+        let mut text = first.source(&self.src).to_owned();
+        let mut used = 1;
+        // A blank line may sit between a term and its `: definition` paragraph.
+        while let Some(next) = blocks.get(at + used) {
+            let t = next.source(&self.src);
+            if !matches!(next.kind, BlockKind::Paragraph { .. }) || !native::starts_definition(t) {
+                break;
+            }
+            text.push('\n');
+            text.push_str(t);
+            used += 1;
+        }
+        native::definition_list(&text).map(|items| (items, used))
+    }
+
+    /// A definition list as OneNote people write one: the term in bold, each definition an
+    /// indented paragraph below it.
+    fn definition_list(&mut self, items: &[native::DefItem], level: usize) -> Vec<OutlineChild> {
+        let mut out = Vec::new();
+        for item in items {
+            let mut term = Self::runs_of_text(&item.term);
+            for r in &mut term {
+                r.bold = true;
+            }
+            let mut e = self.paragraph(&term, None, level);
+            for d in &item.defs {
+                let runs = Self::runs_of_text(d);
+                let p = self.paragraph(&runs, None, level + 1);
+                e.children.push(OutlineChild::Element(Box::new(p)));
+            }
+            out.push(OutlineChild::Element(Box::new(e)));
+        }
+        self.note(
+            ReportKind::Emulated,
+            format!("definition list of {} terms", items.len()),
+        );
+        out
+    }
+
+    /// The "Notes" list at the end of the page: a heading and the footnotes as a numbered list,
+    /// in the order the text first uses them (then any no text uses).
+    fn notes_list(&mut self) -> Vec<OutlineChild> {
+        if self.foot_defs.is_empty() {
+            return Vec::new();
+        }
+        let defs = std::mem::take(&mut self.foot_defs);
+        let mut order: Vec<&native::FootnoteDef> = Vec::new();
+        for l in &self.foot_order {
+            if let Some(d) = defs.iter().find(|d| &d.label == l) {
+                order.push(d);
+            }
+        }
+        for d in &defs {
+            if !self.foot_order.contains(&d.label) {
+                order.push(d);
+            }
+        }
+        self.foot_on = false;
+        let f = style_format(24, true, false, "Calibri");
+        let heading = self.paragraph(&[Run::plain("Notes")], Some(("h3", f)), 0);
+        let mut out = vec![OutlineChild::Element(Box::new(heading))];
+        for d in &order {
+            let blocks = parse(&d.text).blocks;
+            let item = MdListItem {
+                span: notecraft_markdown::Span::default(),
+                task: None,
+                blocks,
+            };
+            let text = d.text.clone();
+            let kids = self.with_src(text, |m| {
+                m.list(ListKind::Ordered(1), std::slice::from_ref(&item), 0, 0)
+            });
+            out.extend(kids);
+        }
+        self.note(
+            ReportKind::Emulated,
+            format!("{} footnotes written as a numbered Notes list", order.len()),
+        );
+        self.foot_defs = defs;
+        out
     }
 
     fn table(&mut self, t: &notecraft_markdown::Table) -> Table {
@@ -714,7 +929,16 @@ impl Mapper<'_> {
             self.note(ReportKind::Dropped, "nesting too deep");
             return out;
         }
-        for b in blocks {
+        let mut at = 0usize;
+        while let Some(b) = blocks.get(at) {
+            at += 1;
+            if !quote {
+                if let Some((items, used)) = self.definition_list_at(blocks, at - 1) {
+                    out.extend(self.definition_list(&items, level));
+                    at += used - 1;
+                    continue;
+                }
+            }
             match &b.kind {
                 BlockKind::Heading { level: h, runs } => {
                     let (size, italic) = match h {
@@ -769,10 +993,15 @@ impl Mapper<'_> {
                     out.extend(self.blocks(blocks, level, depth + 1, true));
                 }
                 BlockKind::Rule => {
-                    self.note(ReportKind::ConstructAsText, "thematic break");
+                    // OneNote has no horizontal line in the text, and a shape sits at a fixed
+                    // place on the page, not in the flow of the text. A line of underscores is
+                    // what a OneNote user types (docs/onenote-write.md section 22.3).
                     let run = TextRun {
-                        text: "______".to_owned(),
-                        format: CharFormat::default(),
+                        text: "_".repeat(RULE_LEN),
+                        format: CharFormat {
+                            color: Some(Rgb(0x80, 0x80, 0x80)),
+                            ..CharFormat::default()
+                        },
                     };
                     out.push(OutlineChild::Element(Box::new(element(
                         vec![ElementContent::Text(rich(vec![run], None))],
@@ -792,6 +1021,17 @@ impl Mapper<'_> {
                         .filter(|l| !l.trim().is_empty())
                         .all(is_marker)
                     {
+                        continue;
+                    }
+                    if let Some(md) = html::to_markdown(literal) {
+                        self.note(
+                            ReportKind::Emulated,
+                            "HTML block written as OneNote content",
+                        );
+                        let doc = parse(&md);
+                        let kids =
+                            self.with_src(md, |m| m.blocks(&doc.blocks, level, depth + 1, quote));
+                        out.extend(kids);
                         continue;
                     }
                     self.note(ReportKind::ConstructAsText, "HTML block");
@@ -923,7 +1163,10 @@ fn map_page(
     media: &dyn Media,
     report: &mut ExportReport,
 ) -> Page {
-    let doc = parse(&p.source);
+    // Footnote definitions are taken out of the text first: the markdown parser has no
+    // footnotes and would read `[^1]: word` as a link definition.
+    let (source, foot_defs) = native::extract_footnotes(&p.source);
+    let doc = parse(&source);
     if p.ink_textured > 0 {
         report.push(
             ReportKind::InkApproximated,
@@ -937,8 +1180,14 @@ fn map_page(
         scope: scope.to_owned(),
         report,
         page: format!("{section} / {}", p.title),
+        src: source,
+        foot_labels: foot_defs.iter().map(|d| d.label.clone()).collect(),
+        foot_on: !foot_defs.is_empty(),
+        foot_defs,
+        foot_order: Vec::new(),
     };
-    let children = m.blocks(&doc.blocks, 0, 0, false);
+    let mut children = m.blocks(&doc.blocks, 0, 0, false);
+    children.extend(m.notes_list());
     let mut content = Vec::new();
     // The outline sits where the text sits on the NoteCraft page, in the unit OneNote measures
     // positions in (half inches: 48 page units), so ink drawn over the text lands on it. Ink
@@ -1159,7 +1408,8 @@ mod tests {
         let linked = format!("{:?}", page.content);
         assert!(linked.contains("https://example.org"), "{linked}");
         assert!(kinds.contains(&ReportKind::TableAlignmentNotWritten));
-        assert!(kinds.contains(&ReportKind::ConstructAsText));
+        // A thematic break is written as a line, not reported.
+        assert!(!kinds.contains(&ReportKind::ConstructAsText));
     }
 
     #[test]

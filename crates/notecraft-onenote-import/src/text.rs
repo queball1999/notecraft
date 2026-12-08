@@ -364,7 +364,15 @@ impl PageCtx<'_> {
         } else {
             let plain = crate::math::plain_text(&text);
             let plain = plain.trim();
-            (!plain.is_empty()).then(|| plain.to_owned())
+            // Linear UnicodeMath (what the export writes for an equation inside a line of
+            // text) is read back to LaTeX; anything else stays as it is.
+            let linear =
+                if !plain.contains('\\') && notecraft_markdown::math_linear::looks_linear(plain) {
+                    notecraft_markdown::math_linear::unicodemath_to_latex(plain)
+                } else {
+                    None
+                };
+            linear.or_else(|| (!plain.is_empty()).then(|| plain.to_owned()))
         };
         let fits = src
             .as_ref()

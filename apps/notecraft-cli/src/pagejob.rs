@@ -94,8 +94,15 @@ pub fn run_cmd(opened: &mut Opened, id: &str, args: Value) -> Result<Value, Fail
 
 pub fn fresh(notebook: &Notebook) -> Opened {
     let mut session = Session::new();
-    session.open_notebook(notebook_from_tree(&notebook.tree));
-    session.set_notebook_root(&notebook.tree.id, &notebook.root);
+    if notebook.onenote.is_some() {
+        // The session opens the folder itself: its page ids are the ones the tree shows.
+        if let Ok(opened) = notecraft_engine::onenote_view::open_session(&notebook.root) {
+            session = opened;
+        }
+    } else {
+        session.open_notebook(notebook_from_tree(&notebook.tree));
+        session.set_notebook_root(&notebook.tree.id, &notebook.root);
+    }
     Opened {
         registry: Registry::builtin(),
         session,

@@ -44,6 +44,7 @@ mod markup_tests;
 pub mod math;
 #[cfg(test)]
 mod math_hostile_tests;
+pub mod math_linear;
 #[cfg(test)]
 mod math_tests;
 pub mod objects;

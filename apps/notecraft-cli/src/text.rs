@@ -12,6 +12,19 @@ use crate::{bad_args, code, err, fail, out, Globals};
 
 /// Read a page file through the storage layer.
 pub fn read_page(notebook: &Notebook, page: &PageInfo<'_>) -> Result<PageText, Failure> {
+    if let Some(one) = &notebook.onenote {
+        return match one.texts.get(&page.id) {
+            Some(text) => Ok(PageText {
+                text: text.clone(),
+                encoding: notecraft_storage::PageEncoding::Utf8,
+                truncated: false,
+            }),
+            None => Err(Failure::new(
+                code::NOT_FOUND,
+                format!("page not found: {}", page.entry.rel_path),
+            )),
+        };
+    }
     read_page_file(&notebook.root.join(&page.entry.rel_path)).map_err(|e| match e {
         PageReadError::NotFound | PageReadError::NotAFile => Failure::new(
             code::NOT_FOUND,
