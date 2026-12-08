@@ -429,7 +429,7 @@ impl PageCtx<'_> {
                 self.shared.summary.links_dropped += 1;
                 None
             }
-            LinkKind::Other => {
+            LinkKind::Other | LinkKind::Section => {
                 self.note(Kind::LinkMoved, "");
                 Some(Run {
                     text: url.to_owned(),

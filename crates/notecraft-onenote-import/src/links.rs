@@ -15,6 +15,10 @@ pub(crate) enum LinkKind {
     Other,
     /// A page of the imported notebook: the `[[...]]` target.
     Page(String),
+    /// An `onenote:` link to a section (no page id): NoteCraft has no section link, so it
+    /// stays an ordinary link whose address is written back as it is (docs/onenote-write.md
+    /// section 24.6).
+    Section,
     /// An `onenote:` link that names nothing in this notebook.
     Outside,
 }
@@ -22,6 +26,9 @@ pub(crate) enum LinkKind {
 #[derive(Default)]
 pub(crate) struct PageLinks {
     by_guid: HashMap<String, String>,
+    /// The ways a link to the page can be written (`Plan`, `Work/Plan`), by GUID: link text
+    /// that is one of them is kept as the target, so `[[Work/Plan]]` comes back as written.
+    forms: HashMap<String, Vec<String>>,
 }
 
 /// A GUID in text form as lowercase hex with no braces or dashes, or `None`.
@@ -71,6 +78,25 @@ fn guids_in(text: &str) -> Vec<String> {
 }
 
 impl PageLinks {
+    /// Remember another way to write a link to the page with `guid`.
+    pub(crate) fn add_form(&mut self, guid: &str, form: String) {
+        if let Some(key) = normalize(guid) {
+            self.forms.entry(key).or_default().push(form);
+        }
+    }
+
+    /// The form of the link to the page `url` names that `shown` spells, when it is one.
+    pub(crate) fn form_of(&self, url: &str, shown: &str) -> Option<String> {
+        let shown = shown.trim();
+        guids_in(url).into_iter().find_map(|g| {
+            self.forms
+                .get(&g)?
+                .iter()
+                .find(|f| f.eq_ignore_ascii_case(shown))
+                .cloned()
+        })
+    }
+
     /// Remember that the page with `guid` is written as `[[target]]`.
     pub(crate) fn insert(&mut self, guid: &str, target: String) {
         if let Some(key) = normalize(guid) {
@@ -91,7 +117,10 @@ impl PageLinks {
                 return LinkKind::Page(target.clone());
             }
         }
-        LinkKind::Outside
+        match notecraft_onenote::observed::links::parse_onenote(url) {
+            Some(t) if t.section_id.is_some() && t.page_id.is_none() => LinkKind::Section,
+            _ => LinkKind::Outside,
+        }
     }
 }
 
@@ -120,6 +149,10 @@ mod tests {
             LinkKind::Outside
         );
         assert_eq!(links().classify("onenote:#no-guid"), LinkKind::Outside);
+        assert_eq!(
+            links().classify("onenote:A.one#section-id={99999999-2222-3333-4444-555555555555}&end"),
+            LinkKind::Section
+        );
         assert_eq!(links().classify("https://example.com/"), LinkKind::Other);
         assert_eq!(links().classify(""), LinkKind::Other);
     }

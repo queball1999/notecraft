@@ -141,6 +141,52 @@ fn push_merged(out: &mut Vec<Run>, run: Run) {
     out.push(run);
 }
 
+/// Push a text run. Text that reads `[[Page]]` or `[[Page|shown]]` is a page link: it is what
+/// the export writes for a link that points to no page (docs/onenote-write.md section 24.3),
+/// and what a person types in OneNote.
+fn push_text(out: &mut Vec<Run>, run: Run) {
+    if run.page_link.is_some() || run.link.is_some() || run.code || !run.text.contains("[[") {
+        push_merged(out, run);
+        return;
+    }
+    let links = notecraft_markdown::find_page_links(&run.text, 0);
+    if links.is_empty() {
+        push_merged(out, run);
+        return;
+    }
+    let mut at = 0usize;
+    for link in links {
+        let (start, end) = (link.span.start, link.span.end);
+        if let Some(before) = run.text.get(at..start).filter(|t| !t.is_empty()) {
+            push_merged(
+                out,
+                Run {
+                    text: before.to_owned(),
+                    ..run.clone()
+                },
+            );
+        }
+        push_merged(
+            out,
+            Run {
+                text: link.shown().to_owned(),
+                page_link: Some(link.target.clone()),
+                ..Run::default()
+            },
+        );
+        at = end;
+    }
+    if let Some(rest) = run.text.get(at..).filter(|t| !t.is_empty()) {
+        push_merged(
+            out,
+            Run {
+                text: rest.to_owned(),
+                ..run
+            },
+        );
+    }
+}
+
 impl PageCtx<'_> {
     /// The runs of `rt` in markdown form. `heading` text takes no bold or font of its own.
     pub(crate) fn text_runs(&mut self, rt: &RichText, heading: bool, breaks: Breaks) -> Vec<Run> {
@@ -223,28 +269,49 @@ impl PageCtx<'_> {
             match self.shared.links.classify(trimmed) {
                 LinkKind::Page(target) => {
                     self.shared.summary.links_rewritten += 1;
+                    // The text of the link is kept: `[[Plan|shown]]`. Text that is a way of
+                    // writing the link (`Plan`, `Work/Plan`) is the link itself.
+                    let target = self.shared.links.form_of(trimmed, text).unwrap_or(target);
+                    // A typed or pasted address has no field code: the text is the address, not
+                    // the words the link shows.
+                    let shown = if fmt.link.is_some() { text } else { "" };
+                    let core = shown.trim();
+                    let lead = shown
+                        .get(..shown.len() - shown.trim_start().len())
+                        .unwrap_or("");
+                    let trail = shown.get(shown.trim_end().len()..).unwrap_or("");
+                    if !lead.is_empty() {
+                        push_merged(out, Run::plain(lead));
+                    }
                     push_merged(
                         out,
                         Run {
-                            text: target.clone(),
+                            text: if core.is_empty() {
+                                target.clone()
+                            } else {
+                                core.to_owned()
+                            },
                             page_link: Some(target),
                             ..Run::default()
                         },
                     );
+                    if !trail.is_empty() {
+                        push_merged(out, Run::plain(trail));
+                    }
                     return;
                 }
                 LinkKind::Outside => {
                     self.note(Kind::LinkOutside, clip(text.trim(), 120));
                     self.shared.summary.links_dropped += 1;
                 }
-                LinkKind::Other if fmt.link.is_some() => {
+                LinkKind::Other | LinkKind::Section if fmt.link.is_some() => {
                     link_url = fmt.link.clone();
                 }
                 LinkKind::Other if is_web_url(trimmed) => {
                     // Typed or pasted address: the text is the target (observed).
                     link_url = Some(trimmed.to_owned());
                 }
-                LinkKind::Other => {
+                LinkKind::Other | LinkKind::Section => {
                     self.shared.summary.links_dropped += 1;
                     self.note(Kind::LinkDropped, "");
                 }
@@ -285,7 +352,7 @@ impl PageCtx<'_> {
         }
         let has_edge_marks = base.bold || base.italic || base.strike;
         if !has_edge_marks {
-            push_merged(
+            push_text(
                 out,
                 Run {
                     text: text.to_owned(),
@@ -296,7 +363,7 @@ impl PageCtx<'_> {
         }
         let core = text.trim();
         if core.is_empty() {
-            push_merged(out, Run::plain(text));
+            push_text(out, Run::plain(text));
             return;
         }
         let lead = text
@@ -311,7 +378,7 @@ impl PageCtx<'_> {
             ..base.clone()
         };
         if !lead.is_empty() {
-            push_merged(
+            push_text(
                 out,
                 Run {
                     text: lead.to_owned(),
@@ -319,7 +386,7 @@ impl PageCtx<'_> {
                 },
             );
         }
-        push_merged(
+        push_text(
             out,
             Run {
                 text: core.to_owned(),
@@ -327,7 +394,7 @@ impl PageCtx<'_> {
             },
         );
         if !trail.is_empty() {
-            push_merged(
+            push_text(
                 out,
                 Run {
                     text: trail.to_owned(),

@@ -133,29 +133,27 @@ impl Session {
         let Some(nb) = self.notebooks.iter().find(|nb| nb.id == notebook) else {
             return Vec::new();
         };
-        crate::links::link_pages(nb, &|id| {
-            self.link_aliases.get(id).cloned().unwrap_or_default()
-        })
-        .into_iter()
-        .map(|page| {
-            let (old, new) = if back {
-                let old = renames
-                    .iter()
-                    .find(|(_, new)| *new == page.path)
-                    .map_or_else(|| page.path.clone(), |(old, _)| old.clone());
-                (old, page.path.clone())
-            } else {
-                (page.path.clone(), mapped(&page.path, renames))
-            };
-            PlanPage {
-                rel: page.path,
-                old,
-                new,
-                id: page.id,
-                aliases: page.aliases,
-            }
-        })
-        .collect()
+        self.link_pages_of(nb)
+            .into_iter()
+            .map(|page| {
+                let (old, new) = if back {
+                    let old = renames
+                        .iter()
+                        .find(|(_, new)| *new == page.path)
+                        .map_or_else(|| page.path.clone(), |(old, _)| old.clone());
+                    (old, page.path.clone())
+                } else {
+                    (page.path.clone(), mapped(&page.path, renames))
+                };
+                PlanPage {
+                    rel: page.path,
+                    old,
+                    new,
+                    id: page.id,
+                    aliases: page.aliases,
+                }
+            })
+            .collect()
     }
 
     /// The link edits for a step that renames or moves files (`renames`: old path to new

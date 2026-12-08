@@ -83,6 +83,7 @@ fn page(title: &str, level: u8, src: &str) -> ExportPage {
 
 fn section(name: &str, pages: Vec<ExportPage>) -> ExportSection {
     ExportSection {
+        guid: None,
         name: name.into(),
         scope: String::new(),
         color: Some((0x4A, 0x90, 0xD9)),
@@ -147,6 +148,7 @@ fn picture(x: Option<f32>, y: Option<f32>) -> Image {
 fn export_input(imp: &notecraft_onenote_import::Imported) -> ExportNotebook {
     fn pages(s: &notecraft_onenote_import::ImportSection) -> ExportSection {
         ExportSection {
+            guid: None,
             name: s.name.clone(),
             scope: String::new(),
             color: s.color.map(|c| ((c >> 16) as u8, (c >> 8) as u8, c as u8)),

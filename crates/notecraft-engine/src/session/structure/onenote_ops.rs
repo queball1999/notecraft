@@ -314,7 +314,8 @@ impl Session {
                     .unwrap_or_default(),
             })
             .collect();
-        match write_section_plan(&ctx.root, &ctx.one, &save, plan) {
+        let plan = self.onenote_plan_with_links(&ctx.owner, plan);
+        match write_section_plan(&ctx.root, &ctx.one, &save, &plan) {
             Ok(WriteOutcome::Written(done)) => Ok(done),
             Ok(WriteOutcome::NeedsConfirm(needs)) => {
                 let what = needs
