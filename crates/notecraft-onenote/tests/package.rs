@@ -265,6 +265,58 @@ fn notebook_in_toc_order_with_groups_and_skipped_sections() {
         .any(|w| w.kind == WarnKind::SkippedSection));
 }
 
+/// OneNote appends a new entry for every section after the old ones when it opens a notebook
+/// another program wrote (docs/onenote-write.md section 27): each section is read once.
+#[test]
+fn a_table_of_contents_with_repeated_entries_lists_each_section_once() {
+    let mut m = Mem::default();
+    let toc = build_store(&toc_spec(&[
+        "A.one", "B.one", "C", "A.one", "b.one", "C.one",
+    ]));
+    m.0.insert("Notebook.onetoc2".into(), toc.clone());
+    for name in ["A", "B", "C"] {
+        m.0.insert(format!("{name}.one"), section_with_title(name));
+    }
+    let r = read_notebook(&toc, &m, &ReadOptions::default()).unwrap();
+    assert_eq!(names(&r.value.entries), vec!["A", "B", "C"]);
+    let t = notecraft_onenote::read_toc(&toc, &ReadOptions::default()).unwrap();
+    let files: Vec<&str> = t
+        .value
+        .sections
+        .iter()
+        .map(|s| s.file_name.as_str())
+        .collect();
+    assert_eq!(files, vec!["A.one", "b.one", "C.one"]);
+}
+
+/// A section renamed in OneNote: the file has the new name, the old table of contents entry
+/// names a file that is gone, and the file still holds the old display name.
+#[test]
+fn a_section_renamed_in_onenote_is_read_once_under_the_file_name() {
+    let mut m = Mem::default();
+    let toc = build_store(&toc_spec(&["Old.one"]));
+    m.0.insert("Notebook.onetoc2".into(), toc.clone());
+    // The entry's FileIdentityGuid is the guidFile of the section (guid(0x60) in toc_spec).
+    let mut spec = section_spec("Old", vec![(0x30, 1, example_page(0x30, "Old", 1))], 1);
+    spec.guid_file = guid(0x60);
+    m.0.insert("New.one".into(), build_store(&spec));
+    let r = read_notebook(&toc, &m, &ReadOptions::default()).unwrap();
+    assert_eq!(names(&r.value.entries), vec!["New"]);
+}
+
+#[test]
+fn the_display_name_counts_only_while_it_matches_the_file_name() {
+    use notecraft_onenote::notebook::section_name_for_file as name;
+    assert_eq!(
+        name(Some("Work: plan"), "Work_ plan").as_deref(),
+        Some("Work: plan")
+    );
+    assert_eq!(name(Some("Beta"), "Gamma").as_deref(), Some("Gamma"));
+    assert_eq!(name(None, "Gamma").as_deref(), Some("Gamma"));
+    assert_eq!(name(Some("Beta"), "").as_deref(), Some("Beta"));
+    assert_eq!(name(Some("  "), "").as_deref(), None);
+}
+
 #[test]
 fn onepkg_end_to_end() {
     let toc = build_store(&toc_spec(&["Two.one", "One.one"]));

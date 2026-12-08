@@ -98,7 +98,7 @@ pub fn read_toc(bytes: &[u8], opts: &ReadOptions) -> Result<Read<Toc>> {
             entries.push(toc_entry(&eps, entries.len() as u32, limits, &mut warnings));
         }
         if !entries.is_empty() && !found_entries {
-            toc.sections = entries;
+            toc.sections = dedupe_entries(entries);
             found_entries = true;
         }
     }
@@ -118,6 +118,70 @@ pub fn read_toc(bytes: &[u8], opts: &ReadOptions) -> Result<Read<Toc>> {
         value: toc,
         warnings: warnings.finish(),
     })
+}
+
+/// A file name as a table of contents entry compares: lowercase, without `.one`.
+fn entry_key(name: &str) -> String {
+    let lower = name.to_lowercase();
+    lower.strip_suffix(".one").unwrap_or(&lower).to_owned()
+}
+
+/// One entry per file name. OneNote adds a new entry object for every section when it opens a
+/// notebook another program wrote, and the list of the table of contents then holds the old
+/// entries followed by the new ones (observed, docs/onenote-write.md section 27). OneNote shows
+/// each section once, so the last entry of a name wins: it takes the place of the last one,
+/// and it keeps the color of an earlier one when it has none of its own.
+fn dedupe_entries(entries: Vec<TocSection>) -> Vec<TocSection> {
+    let mut last: HashMap<String, usize> = HashMap::new();
+    for (i, e) in entries.iter().enumerate() {
+        if !e.file_name.is_empty() {
+            last.insert(entry_key(&e.file_name), i);
+        }
+    }
+    if last.len() + entries.iter().filter(|e| e.file_name.is_empty()).count() == entries.len() {
+        return entries;
+    }
+    let mut colors: HashMap<String, crate::tree::Rgb> = HashMap::new();
+    for e in &entries {
+        if let Some(c) = e.color {
+            colors.insert(entry_key(&e.file_name), c);
+        }
+    }
+    entries
+        .into_iter()
+        .enumerate()
+        .filter(|(i, e)| e.file_name.is_empty() || last.get(&entry_key(&e.file_name)) == Some(i))
+        .map(|(_, mut e)| {
+            if e.color.is_none() {
+                e.color = colors.get(&entry_key(&e.file_name)).copied();
+            }
+            e
+        })
+        .collect()
+}
+
+/// The name of a section read from the file `file_stem` (its name without `.one`). OneNote
+/// names a section after its file: renaming a section in OneNote renames the file and leaves
+/// any SectionDisplayName ([MS-ONE] 2.2.91) in it as it was (observed, docs/onenote-write.md
+/// section 27). So the display name is used only while it still matches the file name (the
+/// file name is the display name with the characters a file name cannot hold replaced);
+/// otherwise the file name is the section name.
+pub fn section_name_for_file(display: Option<&str>, file_stem: &str) -> Option<String> {
+    let stem = file_stem.trim();
+    let display = display.map(str::trim).filter(|d| !d.is_empty());
+    if stem.is_empty() {
+        return display.map(str::to_owned);
+    }
+    let fold = |s: &str| -> String {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    match display {
+        Some(d) if fold(d) == fold(stem) => Some(d.to_owned()),
+        _ => Some(stem.to_owned()),
+    }
 }
 
 fn toc_entry(
@@ -250,17 +314,37 @@ fn assemble(
     let mut used: BTreeSet<String> = BTreeSet::new();
     let mut entries = Vec::new();
     let mut group_colors: BTreeMap<String, Option<crate::tree::Rgb>> = BTreeMap::new();
+    let mut file_guids: Option<Vec<String>> = None;
     if let Some(toc) = toc {
         for s in toc.sections.iter().filter(|s| !hidden_name(&s.file_name)) {
             let candidates = [s.file_name.clone(), format!("{}.one", s.file_name)];
-            let found = candidates
-                .iter()
-                .find(|c| !c.is_empty() && (here.contains(c.as_str()) || here.is_empty()));
+            // The file as the folder spells it (names compare ignoring case, as on Windows).
+            let found: Option<String> = candidates.iter().filter(|c| !c.is_empty()).find_map(|c| {
+                if here.is_empty() {
+                    return Some(c.clone());
+                }
+                here.get(c.as_str())
+                    .or_else(|| here.iter().find(|h| h.eq_ignore_ascii_case(c)))
+                    .map(|h| (*h).to_owned())
+            });
+            let found = found.as_ref();
+            if found.is_some_and(|name| used.contains(name)) {
+                // Two entries for one file: the section is read once.
+                continue;
+            }
             let mut chosen: Option<(String, Vec<u8>)> = None;
             if let Some(name) = found {
                 if let Some(b) = folder.read(&join(dir, name)) {
                     chosen = Some((name.clone(), b));
                 }
+            }
+            if chosen.is_none()
+                && !here.is_empty()
+                && renamed(&s.guid, &here, dir, folder, &mut file_guids)
+            {
+                // The entry names a file that is gone, and its section file is here under
+                // another name (renamed in OneNote): that file is the section, read below.
+                continue;
             }
             match chosen {
                 Some((name, bytes)) => {
@@ -354,6 +438,33 @@ fn assemble(
     (entries, groups)
 }
 
+/// Whether a `.one` file of this folder carries `guid` as its guidFile ([MS-ONESTORE] 2.3.1):
+/// the section of a table of contents entry whose file was renamed. The GUIDs of the folder's
+/// files are read once, on the first call.
+fn renamed(
+    guid: &str,
+    here: &BTreeSet<&str>,
+    dir: &str,
+    folder: &dyn Folder,
+    cache: &mut Option<Vec<String>>,
+) -> bool {
+    if guid.is_empty() {
+        return false;
+    }
+    let guids = cache.get_or_insert_with(|| {
+        here.iter()
+            .filter(|n| n.to_lowercase().ends_with(".one"))
+            .filter_map(|n| folder.read(&join(dir, n)))
+            .filter(|b| sniff(b) == FileKind::Section)
+            .filter_map(|b| {
+                let g: [u8; 16] = b.get(16..32)?.try_into().ok()?;
+                Some(crate::guid::Guid(g).to_string())
+            })
+            .collect()
+    });
+    guids.iter().any(|g| g.eq_ignore_ascii_case(guid))
+}
+
 /// Whether `name` is a subfolder of `dir` that holds files (a section group, observed).
 fn is_group_dir(all: &[String], dir: &str, name: &str) -> bool {
     if name.is_empty() || name.contains('/') {
@@ -385,17 +496,10 @@ fn read_one(
                 section.color = toc_color;
             }
             // A real section file has no SectionDisplayName (observed): OneNote shows the file
-            // name without its extension as the section name.
-            if section
-                .display_name
-                .as_deref()
-                .is_none_or(|n| n.trim().is_empty())
-            {
-                let from_file = stem(name).trim();
-                if !from_file.is_empty() {
-                    section.display_name = Some(from_file.to_owned());
-                }
-            }
+            // name without its extension as the section name, also after a rename that left
+            // an older display name in the file.
+            section.display_name =
+                section_name_for_file(section.display_name.as_deref(), stem(name));
             NotebookEntry::Section(Box::new(section))
         }
         Err(e) => {

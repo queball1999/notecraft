@@ -240,7 +240,20 @@ pub fn parse_header(data: &[u8], warnings: &mut Warnings) -> Result<Header> {
             return Err(ReadError::new(ReadErrorKind::BadReference, off, name));
         }
     }
-    if expected_file_length != data.len() as u64 {
+    if expected_file_length < data.len() as u64 {
+        // OneNote appends to a file it has open and writes the length later (observed,
+        // docs/onenote-write.md section 27). The length is not used to limit the reading:
+        // every reference is checked against the real input, and the transaction log says
+        // which appended nodes are committed.
+        warnings.push(
+            WarnKind::Other,
+            0xC4,
+            format!(
+                "cbExpectedFileLength is {expected_file_length}, the input has {} bytes: the file grew after the header was written (OneNote may still have it open)",
+                data.len()
+            ),
+        );
+    } else if expected_file_length != data.len() as u64 {
         warnings.push(
             WarnKind::TruncatedFile,
             0xC4,

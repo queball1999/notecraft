@@ -302,8 +302,11 @@ fn a_section_file_added_by_another_program_is_not_dropped_by_a_table_of_contents
     assert!(nb.join("Dropped in.one").is_file());
     let t = tree(&open(&nb));
     assert!(has(&t, "S Added elsewhere"), "{t:?}");
-    // The file nobody listed is a section of its own (named by what is inside: a copy of Home).
-    assert_eq!(t.iter().filter(|l| *l == "S Home").count(), 2, "{t:?}");
+    // The file nobody listed is a section of its own. It is a copy of Home, so the display name
+    // inside it says Home; OneNote names a section after its file, and so does NoteCraft when
+    // the two disagree (docs/onenote-write.md 27).
+    assert_eq!(t.iter().filter(|l| *l == "S Home").count(), 1, "{t:?}");
+    assert!(has(&t, "S Dropped in"), "{t:?}");
     assert!(has(&t, "S Mine"), "{t:?}");
     assert!(has(&t, "S Jobs"), "{t:?}");
 }
