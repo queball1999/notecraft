@@ -1,8 +1,10 @@
-//! `export <notebook> --format zip|html|pdf`: a whole notebook, or one section, to files.
+//! `export <notebook> --format zip|html|pdf|markdown`: a whole notebook, or one section, to
+//! files.
 //!
 //! The zip is `file.export_zip` (the engine's `zip_notebook`); HTML and PDF run the same
 //! `file.export_html` and `file.export_pdf` commands as the File tab with the section scope,
-//! once per section, so no rendering code is repeated here.
+//! once per section, so no rendering code is repeated here. Markdown is `file.export_markdown`
+//! for a page, a section, or the notebook (docs/onenote-write.md section 26).
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -23,6 +25,7 @@ enum Format {
     OneSection,
     OnePackage,
     OneNotebook,
+    Markdown,
 }
 
 impl Format {
@@ -34,6 +37,7 @@ impl Format {
             Self::OneSection => "onenote-section",
             Self::OnePackage => "onenote-package",
             Self::OneNotebook => "onenote-notebook",
+            Self::Markdown => "markdown",
         }
     }
 
@@ -62,6 +66,7 @@ pub fn export(globals: &Globals, rest: &[String]) -> ExitCode {
     let mut folder = None;
     let mut format = None;
     let mut section: Option<String> = None;
+    let mut page: Option<String> = None;
     let mut target: Option<String> = None;
     let mut layout = LayoutOptions::default();
     let mut args = rest.iter();
@@ -76,14 +81,16 @@ pub fn export(globals: &Globals, rest: &[String]) -> ExitCode {
                         "onenote-section" => Format::OneSection,
                         "onenote-package" => Format::OnePackage,
                         "onenote-notebook" => Format::OneNotebook,
+                        "markdown" => Format::Markdown,
                         other => {
                             return Err(bad(format!(
-                                "--format must be zip, html, pdf, onenote-section, onenote-package, or onenote-notebook, not `{other}`"
+                                "--format must be zip, html, pdf, markdown, onenote-section, onenote-package, or onenote-notebook, not `{other}`"
                             )))
                         }
                     });
                 }
                 "--section" => section = Some(pagejob::value_of(arg, &mut args)?.to_owned()),
+                "--page" => page = Some(pagejob::value_of(arg, &mut args)?.to_owned()),
                 "--out" => target = Some(pagejob::value_of(arg, &mut args)?.to_owned()),
                 other if layout.take(other, &mut args)? => {}
                 other if other.starts_with("--") => {
@@ -107,9 +114,15 @@ pub fn export(globals: &Globals, rest: &[String]) -> ExitCode {
     }
     let Some(format) = format else {
         return bad_args(
-            "export needs --format zip, html, pdf, onenote-section, onenote-package, or onenote-notebook",
+            "export needs --format zip, html, pdf, markdown, onenote-section, onenote-package, or onenote-notebook",
         );
     };
+    if page.is_some() && format != Format::Markdown {
+        return bad_args("--page applies to markdown only");
+    }
+    if page.is_some() && section.is_some() {
+        return bad_args("--page and --section cannot be used together");
+    }
     if matches!(
         format,
         Format::Zip | Format::OnePackage | Format::OneNotebook
@@ -131,8 +144,11 @@ pub fn export(globals: &Globals, rest: &[String]) -> ExitCode {
     match run(
         &notebook,
         format,
-        section.as_deref(),
-        target.as_deref(),
+        Request {
+            section: section.as_deref(),
+            page: page.as_deref(),
+            target: target.as_deref(),
+        },
         &layout,
     ) {
         Ok(report) => {
@@ -151,13 +167,70 @@ struct Report {
     skipped: Vec<String>,
 }
 
+/// What the command line asked to export.
+struct Request<'a> {
+    section: Option<&'a str>,
+    page: Option<&'a str>,
+    target: Option<&'a str>,
+}
+
+/// `file.export_markdown` for a page (`--page`), a section (`--section`), or the notebook.
+fn run_markdown(notebook: &Notebook, request: &Request<'_>) -> Result<Report, Failure> {
+    let name = file_stem(&notebook.tree.name);
+    let mut opened = pagejob::fresh(notebook);
+    let (scope, default, extra) = if let Some(query) = request.page {
+        let pages = notebook.pages();
+        let found = crate::notebook::resolve(&pages, query)?;
+        (
+            "page",
+            format!("{}.md", file_stem(found.stem())),
+            ("page", json!(found.id)),
+        )
+    } else if let Some(section) = request.section {
+        let rel = section.trim().trim_matches('/').replace('\\', "/");
+        if !notebook.tree.sections().iter().any(|s| s.rel_path == rel) {
+            return Err(Failure::new(
+                code::NOT_FOUND,
+                format!("no section `{rel}` in the notebook"),
+            ));
+        }
+        (
+            "section",
+            format!("{}-markdown", file_stem(&rel.replace('/', " - "))),
+            ("section", json!(rel)),
+        )
+    } else {
+        (
+            "notebook",
+            format!("{name}-markdown"),
+            ("scope", json!("notebook")),
+        )
+    };
+    let path = request.target.map_or(default, str::to_owned);
+    let mut args = json!({ "scope": scope, "path": path });
+    set(&mut args, extra.0, extra.1);
+    let value = run_cmd(&mut opened, "file.export_markdown", args)?;
+    // A page with attachments is a folder named like the file; say where it really went.
+    let wrote = field(&value, "path").as_str().unwrap_or(&path).to_owned();
+    Ok(Report {
+        target: wrote,
+        files: vec![value],
+        skipped: Vec::new(),
+    })
+}
+
 fn run(
     notebook: &Notebook,
     format: Format,
-    section: Option<&str>,
-    target: Option<&str>,
+    request: Request<'_>,
     layout: &LayoutOptions,
 ) -> Result<Report, Failure> {
+    let Request {
+        section, target, ..
+    } = request;
+    if format == Format::Markdown {
+        return run_markdown(notebook, &request);
+    }
     let name = file_stem(&notebook.tree.name);
     if format.is_onenote() {
         let (id, default) = match format {
@@ -314,6 +387,28 @@ fn print_report(globals: &Globals, format: Format, notebook: &Notebook, report: 
     }
     for skipped in &report.skipped {
         crate::err(&format!("notecraft-cli: skipped section {skipped}"));
+    }
+    if format == Format::Markdown {
+        let value = report.files.first().unwrap_or(&Value::Null);
+        out(&format!(
+            "Wrote {} ({} sections, {} pages).",
+            report.target,
+            field(value, "sections").as_u64().unwrap_or(0),
+            field(value, "pages").as_u64().unwrap_or(0)
+        ));
+        let lines: Vec<&str> = field(value, "report")
+            .as_array()
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
+        if lines.is_empty() {
+            out("Nothing was left out.");
+        } else {
+            out("Markdown has no form for everything on these pages:");
+            for line in lines {
+                out(&format!("  {line}"));
+            }
+        }
+        return;
     }
     if format.is_onenote() {
         let value = report.files.first().unwrap_or(&Value::Null);

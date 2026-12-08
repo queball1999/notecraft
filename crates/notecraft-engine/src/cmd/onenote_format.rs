@@ -24,7 +24,7 @@ use crate::open::open_folder_for_navigation;
 use crate::session::{SaveOutcome, Session};
 use notecraft_storage::StorageKind;
 
-fn current(session: &Session, id: CommandId) -> Result<(String, PathBuf), CommandError> {
+pub(super) fn current(session: &Session, id: CommandId) -> Result<(String, PathBuf), CommandError> {
     let nb = session
         .current_notebook()
         .map(|nb| nb.id.clone())
@@ -50,7 +50,7 @@ fn io_err(id: CommandId, what: &str, err: impl std::fmt::Display) -> CommandErro
 
 /// Save every unsaved page; an error when one cannot be saved (the notebook must be at rest
 /// before it is copied or converted).
-fn settle(session: &mut Session, id: CommandId) -> Result<(), CommandError> {
+pub(super) fn settle(session: &mut Session, id: CommandId) -> Result<(), CommandError> {
     for (page, outcome) in session.save_dirty() {
         match outcome {
             SaveOutcome::Saved | SaveOutcome::Unchanged | SaveOutcome::NotDirty => {}
@@ -72,7 +72,7 @@ fn settle(session: &mut Session, id: CommandId) -> Result<(), CommandError> {
 }
 
 /// Copy a folder tree; the index, the media cache, and the history are left out.
-fn copy_tree(src: &Path, dst: &Path, top: bool) -> std::io::Result<()> {
+pub(super) fn copy_tree(src: &Path, dst: &Path, top: bool) -> std::io::Result<()> {
     fs::create_dir_all(dst)?;
     for entry in fs::read_dir(src)? {
         let entry = entry?;
@@ -138,7 +138,7 @@ fn onenote_to_markdown(
     Ok((imported.name, top, failed))
 }
 
-fn check_new_folder(id: CommandId, dir: &Path) -> Result<(), CommandError> {
+pub(super) fn check_new_folder(id: CommandId, dir: &Path) -> Result<(), CommandError> {
     if dir.exists() {
         let empty = dir.is_dir()
             && fs::read_dir(dir)
@@ -223,42 +223,25 @@ pub(super) fn save_as(
                 value: json!({ "path": path.trim(), "format": format, "findings": 0 }),
             })
         }
-        "markdown" => {
-            let dir = Path::new(path.trim());
-            check_new_folder(id, dir)?;
-            if from_onenote {
-                let (name, top, _) = onenote_to_markdown(session, id, &root, dir)?;
-                write_markdown_config(dir, &name, &top)
-                    .map_err(|err| io_err(id, "The notebook settings could not be saved", err))?;
-            } else {
-                copy_tree(&root, dir, true)
-                    .map_err(|err| io_err(id, "The notebook could not be copied", err))?;
-            }
-            Ok(CommandOutput {
-                value: json!({ "path": path.trim(), "format": format, "findings": 0 }),
-            })
+        "markdown" | "markdown-section" | "markdown-page" => {
+            // A copy: the notebook, section, or page written as Markdown (docs/markdown.md 12).
+            // Save As Markdown, which also opens the copy, is `file.save_as_markdown`.
+            let mut export = args.clone();
+            export.insert(
+                "scope".to_owned(),
+                Value::from(match format.as_str() {
+                    "markdown-section" => "section",
+                    "markdown-page" => "page",
+                    _ => "notebook",
+                }),
+            );
+            super::markdown_export::export_markdown(session, &export)
         }
         other => Err(bad_for(
             id,
-            format!("format {other} is not known; use markdown, onenote-section, onenote-package, or onenote-notebook"),
+            format!("format {other} is not known; use markdown, markdown-section, markdown-page, onenote-section, onenote-package, or onenote-notebook"),
         )),
     }
-}
-
-fn write_markdown_config(dir: &Path, name: &str, top: &[String]) -> Result<(), String> {
-    let config = notecraft_storage::NotebookConfig {
-        id: Some(notecraft_storage::notebook_dir::derived_id(dir)),
-        name: Some(name.to_owned()),
-        sections: top.to_vec(),
-        ..notecraft_storage::NotebookConfig::default()
-    };
-    notecraft_storage::structure::write_text(
-        &dir.join(".notecraft").join("notebook.toml"),
-        Some(&notecraft_storage::structure::render_notebook_config(
-            &config,
-        )),
-    )
-    .map_err(|err| err.to_string())
 }
 
 /// `file.sync_onenote`: write every unsaved page now.

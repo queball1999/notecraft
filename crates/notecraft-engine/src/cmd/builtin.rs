@@ -11,8 +11,8 @@ use super::shape;
 use super::touch;
 use super::{
     attach, canvas, draw, edit, equation, export, file, find, format, history, ids, layout, links,
-    nav, onenote, onenote_export, onenote_format, print, spell, stamp, structure, table,
-    tag_summary, tags, templates, text, theme, url, window, ArgKind, ArgSpec, CommandId,
+    markdown_export, nav, onenote, onenote_export, onenote_format, print, spell, stamp, structure,
+    table, tag_summary, tags, templates, text, theme, url, window, ArgKind, ArgSpec, CommandId,
     CommandSpec, Handler,
 };
 
@@ -299,14 +299,58 @@ const SAVE_AS_ARGS: &[ArgSpec] = &[
     ArgSpec::optional(
         "format",
         ArgKind::String,
-        "markdown (a notebook folder), onenote-section, onenote-package, or onenote-notebook (a folder of OneNote files).",
+        "markdown (a notebook folder), markdown-section (a section folder), markdown-page (a page file), onenote-section, onenote-package, or onenote-notebook (a folder of OneNote files). The markdown formats are copies; Save As Markdown (file.save_as_markdown) also opens the copy.",
     ),
     ArgSpec::optional(
         "section",
         ArgKind::String,
-        "For onenote-section: the section folder path or id (the section shown by default).",
+        "For onenote-section and markdown-section: the section folder path or id (the section shown by default).",
+    ),
+    ArgSpec::optional(
+        "page",
+        ArgKind::String,
+        "For markdown-page: the page id or path (the page shown by default).",
     ),
     EXPORT_ONENOTE_REPORT_ARG,
+];
+const EXPORT_MARKDOWN_ARGS: &[ArgSpec] = &[
+    ArgSpec::optional(
+        "scope",
+        ArgKind::String,
+        "page (the default), section, or notebook.",
+    ),
+    ArgSpec::optional(
+        "path",
+        ArgKind::String,
+        "A page: the .md file to write (a folder of that name when the page has attachments). A section or notebook: a new or empty folder. The app asks when omitted.",
+    ),
+    ArgSpec::optional(
+        "page",
+        ArgKind::String,
+        "For scope page: the page id or path (the page shown by default).",
+    ),
+    ArgSpec::optional(
+        "section",
+        ArgKind::String,
+        "For scope section: the section id or folder path (the section shown by default).",
+    ),
+    ArgSpec::optional(
+        "report",
+        ArgKind::String,
+        "A text file to write the export report to (what Markdown has no form for).",
+    ),
+];
+const SAVE_AS_MARKDOWN_ARGS: &[ArgSpec] = &[
+    ArgSpec::optional(
+        "path",
+        ArgKind::String,
+        "A new or empty folder for the Markdown notebook; the app asks when omitted.",
+    ),
+    ArgSpec::optional(
+        "report",
+        ArgKind::String,
+        "A text file to write the export report to (what Markdown has no form for).",
+    ),
 ];
 const NOTEBOOK_ID_ARGS: &[ArgSpec] = &[ArgSpec::optional(
     "id",
@@ -1341,6 +1385,20 @@ pub(super) static SPECS: &[CommandSpec] = &[
         "Save the notebook as a folder of OneNote files (.onetoc2 and .one) that OneNote can open.",
     )
     .args(EXPORT_ONENOTE_NOTEBOOK_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::FILE_EXPORT_MARKDOWN,
+        "Export to Markdown",
+        "Save the page, section, or notebook shown as Markdown, with a report of what Markdown has no form for. The notebook stays as it is.",
+    )
+    .args(EXPORT_MARKDOWN_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::FILE_SAVE_AS_MARKDOWN,
+        "Save As Markdown",
+        "Write the notebook as a Markdown notebook folder and open it in place of this one. The original notebook is kept.",
+    )
+    .args(SAVE_AS_MARKDOWN_ARGS)
     .ready(),
     CommandSpec::new(
         ids::FILE_SAVE_AS,
@@ -3160,6 +3218,11 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (
         ids::FILE_EXPORT_ONENOTE_NOTEBOOK,
         onenote_export::export_onenote_notebook,
+    ),
+    (ids::FILE_EXPORT_MARKDOWN, markdown_export::export_markdown),
+    (
+        ids::FILE_SAVE_AS_MARKDOWN,
+        markdown_export::save_as_markdown,
     ),
     (ids::FILE_SAVE_AS, onenote_format::save_as),
     (ids::FILE_SYNC_ONENOTE, onenote_format::sync_now),

@@ -36,6 +36,8 @@ pub mod icons;
 mod insert_table;
 #[cfg(test)]
 mod link_tests;
+#[cfg(test)]
+mod markdown_export_tests;
 mod missing_item;
 pub mod nav;
 mod notebook_props;

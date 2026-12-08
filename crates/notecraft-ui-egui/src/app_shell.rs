@@ -193,6 +193,27 @@ fn onenote_export_done_text(value: &Value) -> String {
     )
 }
 
+/// The toast after an export to Markdown or a Save As Markdown.
+fn markdown_export_done_text(value: &Value, saved_as: bool) -> String {
+    let n = |key: &str| value.get(key).and_then(Value::as_u64).unwrap_or(0);
+    let path = value
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    tr_args(
+        if saved_as {
+            "toast-save-as-markdown-done"
+        } else {
+            "toast-export-markdown-done"
+        },
+        &[
+            ("pages", n("pages").into()),
+            ("path", path.into()),
+            ("findings", n("findings").into()),
+        ],
+    )
+}
+
 /// The toast after `file.export_zip`.
 fn export_zip_done_text(value: &Value) -> String {
     let files = value.get("files").and_then(Value::as_u64).unwrap_or(0);
@@ -812,6 +833,8 @@ impl AppShell {
             || id == ids::FILE_EXPORT_ONENOTE_PACKAGE.as_str()
             || id == ids::FILE_EXPORT_ONENOTE_NOTEBOOK.as_str()
             || id == ids::FILE_SAVE_AS.as_str()
+            || id == ids::FILE_EXPORT_MARKDOWN.as_str()
+            || id == ids::FILE_SAVE_AS_MARKDOWN.as_str()
             || id == ids::NOTEBOOK_CONVERT.as_str()
         {
             // These read the files as they are on disk: save what is open first.
@@ -861,6 +884,16 @@ impl AppShell {
                 self.toasts.push(onenote_export_done_text(&output.value));
                 self.onenote_dialogs
                     .show_report(report_lines(&output.value));
+            } else if id == ids::FILE_EXPORT_MARKDOWN.as_str()
+                || id == ids::FILE_SAVE_AS_MARKDOWN.as_str()
+            {
+                self.ribbon.close_backstage();
+                self.toasts.push(markdown_export_done_text(
+                    &output.value,
+                    id == ids::FILE_SAVE_AS_MARKDOWN.as_str(),
+                ));
+                self.onenote_dialogs
+                    .show_markdown_report(report_lines(&output.value));
             } else if id == ids::NOTEBOOK_CONVERT.as_str() {
                 let v = &output.value;
                 if v.get("converted").and_then(Value::as_bool) == Some(true) {
@@ -1090,6 +1123,28 @@ impl AppShell {
             );
             self.picker
                 .save_onenote_section(&tr("picker-title-export-onenote-section"), &name)
+        } else if id == ids::FILE_EXPORT_MARKDOWN.as_str() {
+            let scope = map.get("scope").and_then(Value::as_str).unwrap_or("page");
+            match scope {
+                "section" => self
+                    .picker
+                    .pick_folder(&tr("picker-title-export-markdown-section")),
+                "notebook" => self
+                    .picker
+                    .pick_folder(&tr("picker-title-export-markdown-notebook")),
+                _ => {
+                    let name = format!(
+                        "{}.md",
+                        self.session
+                            .pdf_file_stem(notecraft_engine::session::PdfScope::Page)
+                    );
+                    self.picker
+                        .save_markdown(&tr("picker-title-export-markdown-page"), &name)
+                }
+            }
+        } else if id == ids::FILE_SAVE_AS_MARKDOWN.as_str() {
+            self.picker
+                .pick_folder(&tr("picker-title-save-as-markdown"))
         } else if id == ids::FILE_EXPORT_ONENOTE_PACKAGE.as_str()
             || (id == ids::FILE_SAVE_AS.as_str()
                 && map.get("format").and_then(Value::as_str) == Some("onenote-package"))

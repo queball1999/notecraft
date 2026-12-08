@@ -136,6 +136,29 @@ pub(super) fn show(
     egui::CentralPanel::default()
         .frame(Frame::NONE.fill(t.canvas_bg).inner_margin(Margin::same(32)))
         .show(ui, |ui| {
+            // The page scrolls, so the last items of a long page (Export) are never cut off in
+            // a short window.
+            egui::ScrollArea::vertical()
+                .id_salt("backstage_page")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    backstage_page(ui, t, &look, current, about, recents, out)
+                });
+        });
+}
+
+/// The body of the page for the File item `current`.
+fn backstage_page(
+    ui: &mut Ui,
+    t: &crate::themes::ThemeTokens,
+    look: &Look<'_>,
+    current: Option<&Item>,
+    about: &AppInfo,
+    recents: &Recents,
+    out: &mut Vec<Clicked>,
+) {
+    {
+        {
             let Some(item) = current else {
                 return;
             };
@@ -163,11 +186,11 @@ pub(super) fn show(
                 return;
             }
             if item.command == ids::FILE_EXPORT {
-                export_page(ui, t, &look, out);
+                export_page(ui, t, look, out);
                 return;
             }
             if item.command == ids::FILE_SAVE_AS {
-                save_as_page(ui, t, &look, out);
+                save_as_page(ui, t, look, out);
                 return;
             }
             let spec = look.registry.get(item.command.as_str());
@@ -211,7 +234,8 @@ pub(super) fn show(
                 ui.add_space(8.0);
                 ui.label(RichText::new(tr("ribbon-coming-soon")).color(t.text_muted));
             }
-        });
+        }
+    }
 }
 
 /// The notebook's storage format and the button that switches it (PR 3.20). The button asks
@@ -287,9 +311,49 @@ fn save_as_page(
         ui.add_space(6.0);
         let button = start::framed(&label, 14.0, t).min_size(egui::vec2(260.0, 34.0));
         if ui.add(button).clicked() {
+            // Markdown is saved as a notebook that then replaces this one (Save As); the other
+            // formats are copies.
+            out.push(if format == "markdown" {
+                Clicked::new(ids::FILE_SAVE_AS_MARKDOWN, &[])
+            } else {
+                Clicked {
+                    command: ids::FILE_SAVE_AS,
+                    args: serde_json::json!({ "format": format }),
+                }
+            });
+        }
+    }
+}
+
+/// The Markdown exports of the Export page (PR 3.21 step e): a page, a section, a notebook.
+fn export_markdown(ui: &mut Ui, t: &crate::themes::ThemeTokens, out: &mut Vec<Clicked>) {
+    ui.add_space(28.0);
+    ui.label(RichText::new(tr("export-markdown-intro")).color(t.text));
+    for (label, scope, hint) in [
+        (
+            tr("export-markdown-page"),
+            "page",
+            tr("export-markdown-page-hint"),
+        ),
+        (
+            tr("export-markdown-section"),
+            "section",
+            tr("export-markdown-section-hint"),
+        ),
+        (
+            tr("export-markdown-notebook"),
+            "notebook",
+            tr("export-markdown-notebook-hint"),
+        ),
+    ] {
+        ui.add_space(16.0);
+        ui.label(RichText::new(hint).color(t.text_muted));
+        ui.add_space(6.0);
+        let button = start::framed(&label, 14.0, t).min_size(egui::vec2(260.0, 34.0));
+        if ui.add(button).clicked() {
             out.push(Clicked {
-                command: ids::FILE_SAVE_AS,
-                args: serde_json::json!({ "format": format }),
+                command: ids::FILE_EXPORT_MARKDOWN,
+                args: serde_json::json!({ "scope": scope }),
             });
         }
     }
@@ -354,6 +418,7 @@ fn export_page(
         }
     }
     export_web_and_zip(ui, t, out);
+    export_markdown(ui, t, out);
     // A notebook already in OneNote format is copied with Save As instead.
     if look.storage_onenote != Some(true) {
         export_onenote(ui, t, out);

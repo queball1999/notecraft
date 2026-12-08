@@ -33,6 +33,7 @@ pub const BLOCKED: &[&str] = &[
     "file.new_notebook",
     "file.import_onenote",
     "file.save_as",
+    "file.save_as_markdown",
     "file.notebook_open_folder",
     "notebook.convert",
     "file.close_notebook",

@@ -105,6 +105,11 @@ fn the_export_page_exports_a_section_and_a_package_as_onenote_files() {
     let mut s = setup();
     open_page(&mut s, ids::FILE_EXPORT);
     let _ = s.harness.get_by_label("Export Notebook as OneNote Folder");
+    // The Export page scrolls; bring the item into view first.
+    s.harness
+        .get_by_label("Export Section as OneNote Section")
+        .scroll_to_me();
+    s.harness.run_steps(30);
     s.harness
         .get_by_label("Export Section as OneNote Section")
         .click();
@@ -125,6 +130,10 @@ fn the_export_page_exports_a_section_and_a_package_as_onenote_files() {
     assert!(!s.harness.state().ribbon().backstage_open());
 
     open_page(&mut s, ids::FILE_EXPORT);
+    s.harness
+        .get_by_label("Export Notebook as OneNote Package")
+        .scroll_to_me();
+    s.harness.run_steps(30);
     s.harness
         .get_by_label("Export Notebook as OneNote Package")
         .click();
@@ -210,7 +219,7 @@ fn a_page_that_would_lose_content_asks_before_it_is_saved() {
         ids::NAV_PAGE_SELECT.as_str(),
         serde_json::json!({ "id": page }),
     );
-    s.harness.run_steps(2);
+    s.harness.run_steps(30);
     let text = s
         .harness
         .state()

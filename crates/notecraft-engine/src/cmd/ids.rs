@@ -56,6 +56,10 @@ command_ids! {
     FILE_EXPORT_ONENOTE_PACKAGE = "file.export_onenote_package";
     /// Export the notebook as a folder of OneNote files (.onetoc2 and .one).
     FILE_EXPORT_ONENOTE_NOTEBOOK = "file.export_onenote_notebook";
+    /// Export the page, section, or notebook shown as Markdown (a copy; the notebook stays).
+    FILE_EXPORT_MARKDOWN = "file.export_markdown";
+    /// Save the notebook shown as a Markdown notebook folder and open that folder instead.
+    FILE_SAVE_AS_MARKDOWN = "file.save_as_markdown";
     /// Save a copy of the notebook or section in another format.
     FILE_SAVE_AS = "file.save_as";
     /// Write the unsaved pages of a notebook stored in OneNote format to its files now.

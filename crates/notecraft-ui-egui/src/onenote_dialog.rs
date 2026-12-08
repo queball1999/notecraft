@@ -20,7 +20,7 @@ const MAX_LINES: usize = 2000;
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Dialog {
     /// What an export left out.
-    Report { lines: Vec<String> },
+    Report { lines: Vec<String>, markdown: bool },
     /// What a finished format switch could not carry over.
     Converted {
         lines: Vec<String>,
@@ -50,7 +50,22 @@ impl OneNoteDialogs {
             return;
         }
         let lines = lines.into_iter().take(MAX_LINES).collect();
-        self.open = Some(Dialog::Report { lines });
+        self.open = Some(Dialog::Report {
+            lines,
+            markdown: false,
+        });
+    }
+
+    /// Show the report of an export to Markdown: what Markdown has no form for.
+    pub(crate) fn show_markdown_report(&mut self, lines: Vec<String>) {
+        if lines.is_empty() {
+            return;
+        }
+        let lines = lines.into_iter().take(MAX_LINES).collect();
+        self.open = Some(Dialog::Report {
+            lines,
+            markdown: true,
+        });
     }
 
     /// Show what a format switch left out (always opens, so the backup is named).
@@ -98,8 +113,13 @@ impl OneNoteDialogs {
             .show(ctx, |ui| {
                 ui.set_width(WIDTH);
                 match &dialog {
-                    Dialog::Report { lines } => {
-                        ui.label(RichText::new(tr("onenote-report-intro")).color(t.text));
+                    Dialog::Report { lines, markdown } => {
+                        let intro = if *markdown {
+                            tr("markdown-report-intro")
+                        } else {
+                            tr("onenote-report-intro")
+                        };
+                        ui.label(RichText::new(intro).color(t.text));
                         ui.add_space(8.0);
                         lines_area(ui, lines, t);
                         ui.add_space(10.0);
