@@ -680,7 +680,9 @@ impl Mapper<'_> {
         }
         Some(EmbeddedFile {
             extension: links::extension_of(&name),
-            source_path: Some(name.clone()),
+            // OneNote always writes the full path the file had (observed); NoteCraft keeps
+            // none, so a drive path made from the name stands in (docs/onenote-write.md 25).
+            source_path: Some(format!("C:\\{name}")),
             name: Some(name),
             data: Some(Arc::new(data)),
             ..EmbeddedFile::default()

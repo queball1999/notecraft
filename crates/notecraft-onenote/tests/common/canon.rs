@@ -38,6 +38,10 @@ pub fn canonical(s: &Section) -> Section {
     }
     fn file(f: &mut EmbeddedFile) {
         f.icon = None;
+        // The writer makes a drive path from the name when the file has no source path.
+        if f.source_path.as_deref() == f.name.as_ref().map(|n| format!("C:\\{n}")).as_deref() {
+            f.source_path = None;
+        }
         if f.name.as_deref() == Some("") {
             f.name = None;
         }
