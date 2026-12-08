@@ -398,6 +398,10 @@ pub fn read_store<'a>(
                     continue;
                 };
                 let gosid = c.exguid()?;
+                // A later reference to the same object space replaces the earlier one (the
+                // rule 2.1.6 gives for revision manifest list references), so a space is never
+                // read twice.
+                space_refs.retain(|(g, _, _)| *g != gosid);
                 space_refs.push((gosid, r, n.offset));
             }
             fid::OBJECT_SPACE_MANIFEST_ROOT => {

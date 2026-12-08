@@ -258,7 +258,13 @@ pub fn map_file_with(
                     .then(|| fs::read(full).ok())
                     .flatten()
             };
-            let read = read_section(&bytes, &files, &opts).map_err(|e| read_failure(&e))?;
+            let mut read = read_section(&bytes, &files, &opts).map_err(|e| read_failure(&e))?;
+            // OneNote names a section after its file, also after a rename that left an older
+            // display name inside (docs/onenote-write.md section 27).
+            read.value.display_name = notecraft_onenote::notebook::section_name_for_file(
+                read.value.display_name.as_deref(),
+                &file_stem(source),
+            );
             Ok(import_section(
                 &read.value,
                 &read.warnings,
