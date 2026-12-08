@@ -358,6 +358,28 @@ impl Session {
         }
     }
 
+    /// The date and time shown under the title of page `page`: when it was created, as
+    /// `Wednesday, October 14, 2026` and `3:27 PM`, read in the clock's zone (the engine clock
+    /// is local time). `None` when the page is not loaded or its text has no readable
+    /// `created` time and no file (a plain markdown page shows when its file was made).
+    pub fn page_created_display(&self, page: &str) -> Option<(String, String)> {
+        let offset = self.clock.offset_minutes();
+        let from_text = self
+            .page_text(page)
+            .and_then(created_of)
+            .map(|c| self.local_created(c))
+            .and_then(|c| crate::stamp::Stamp::parse_rfc3339(&c))
+            .map(|(stamp, _)| stamp);
+        // A page without a stamp (a plain markdown page) shows when its file was made.
+        let stamp = from_text.or_else(|| {
+            let meta = std::fs::metadata(self.page_file_path(page)?).ok()?;
+            let at = meta.created().or_else(|_| meta.modified()).ok()?;
+            let secs = at.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+            crate::stamp::Stamp::from_unix(i64::try_from(secs).ok()? + i64::from(offset) * 60)
+        })?;
+        Some((stamp.long_date(), stamp.time()))
+    }
+
     fn pdf_page(&self, notebook: &str, page: &PageRef) -> PdfPage {
         let path = crate::links::page_path(notebook, &page.id)
             .unwrap_or_default()
@@ -452,6 +474,30 @@ fn created_of(text: &str) -> Option<String> {
 
 #[cfg(test)]
 mod local_created_tests {
+    #[test]
+    fn the_header_shows_the_created_time_of_the_page() {
+        use crate::stamp::Stamp;
+        let stamp = Stamp::new(2026, 10, 14, 15, 27).expect("a valid stamp");
+        assert_eq!(stamp.long_date(), "Wednesday, October 14, 2026");
+        assert_eq!(stamp.time(), "3:27 PM");
+        let mut session = Session::new();
+        session.set_clock(Clock::zoned(|| Some(0), || -420));
+        session.load_onenote_page(
+            "nb/S/A.notecraft",
+            "---\ncreated: 2026-11-05T22:15:42Z\n---\nbody\n".to_owned(),
+        );
+        assert_eq!(
+            session.page_created_display("nb/S/A.notecraft"),
+            Some((
+                "Thursday, November 5, 2026".to_owned(),
+                "3:15 PM".to_owned()
+            ))
+        );
+        session.load_onenote_page("nb/S/B.notecraft", "no frontmatter\n".to_owned());
+        assert_eq!(session.page_created_display("nb/S/B.notecraft"), None);
+        assert_eq!(session.page_created_display("nb/S/none.notecraft"), None);
+    }
+
     use crate::session::Session;
     use crate::stamp::Clock;
 

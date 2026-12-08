@@ -9,13 +9,27 @@
 )]
 
 use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::OnceLock;
 
+use notecraft_onenote::tree::{ElementContent, Notebook, NotebookEntry, OutlineChild, PageContent};
+use notecraft_onenote::write::notebook::notebook_files;
+use notecraft_onenote::write::WriteOptions;
+use notecraft_onenote_export::{export_section, ExportPage, ExportReport, ExportSection, NoMedia};
 use serde_json::{json, Value};
+
+/// NoteCraft's data folder for these runs, so the tests never touch the user's own.
+fn data_dir() -> PathBuf {
+    static DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
+    DIR.get_or_init(|| tempfile::tempdir().unwrap())
+        .path()
+        .to_path_buf()
+}
 
 fn cli(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_notecraft-cli"))
+        .env("NOTECRAFT_DATA_DIR", data_dir())
         .args(args)
         .output()
         .unwrap()
@@ -29,7 +43,7 @@ fn make(dir: &Path) {
     std::fs::create_dir_all(dir.join("Work")).unwrap();
     std::fs::write(
         dir.join("Work/Plan.md"),
-        "# Plan\n\nBudget review with [[Notes]].\n",
+        "# Plan\n\nBudget review with [[Notes]].\n\n- [ ] file taxes #todo\n",
     )
     .unwrap();
     std::fs::write(dir.join("Work/Notes.md"), "# Notes\n\nOther page.\n").unwrap();
@@ -73,10 +87,119 @@ fn read_commands_work_on_a_onenote_notebook() {
     assert!(html.status.success(), "{}", text(&html.stderr));
     assert!(text(&html.stdout).contains("Budget review"));
 
-    // Tag search needs the tag index, which a OneNote format notebook does not have yet.
-    let tags = run(nb, &["search", "x", "--tag", "todo"]);
-    assert_eq!(tags.status.code(), Some(2));
-    assert!(text(&tags.stderr).contains("OneNote format"));
+    // Tag search: tagged items with no query, and pages that carry a tag with one.
+    let tagged = run(nb, &["--json", "search", "--tag", "todo"]);
+    assert!(tagged.status.success(), "{}", text(&tagged.stderr));
+    let v: Value = serde_json::from_str(text(&tagged.stdout).trim()).unwrap();
+    assert_eq!(v["count"], 1, "{v}");
+    assert_eq!(v["items"][0]["tag"], "todo");
+    assert_eq!(v["items"][0]["path"], "Work/Plan.md");
+    assert_eq!(v["items"][0]["text"], "file taxes");
+    let with_query = run(nb, &["--json", "search", "budget", "--tag", "todo"]);
+    assert!(with_query.status.success(), "{}", text(&with_query.stderr));
+    let v: Value = serde_json::from_str(text(&with_query.stdout).trim()).unwrap();
+    assert_eq!(v["count"], 1, "{v}");
+    assert_eq!(v["hits"][0]["path"], "Work/Plan.md");
+    let none = run(nb, &["--json", "search", "budget", "--tag", "idea"]);
+    let v: Value = serde_json::from_str(text(&none.stdout).trim()).unwrap();
+    assert_eq!(v["count"], 0);
+    // The index summary counts the tags.
+    let index = run(nb, &["--json", "index"]);
+    let v: Value = serde_json::from_str(text(&index.stdout).trim()).unwrap();
+    assert_eq!(v["tagged_items"], 1, "{v}");
+}
+
+/// A OneNote notebook folder whose page `Notes` links to the page `Plan` with a OneNote page
+/// link (the form OneNote writes), so the link is in the file.
+fn make_linked(dir: &Path) {
+    const PLAN: &str = "{2B1E64A0-5C3D-4F0A-9A57-0C6D1E2F3A4B}";
+    let page = |title: &str, source: &str| ExportPage {
+        title: title.into(),
+        level: 1,
+        created: Some(1_760_000_000),
+        modified: Some(1_760_003_600),
+        source: source.into(),
+        ..ExportPage::default()
+    };
+    let section = ExportSection {
+        name: "Work".into(),
+        pages: vec![
+            page("Plan", "Budget review.\n"),
+            page(
+                "Notes",
+                "Second page, see [the plan](https://example.org/plan).\n",
+            ),
+        ],
+        ..ExportSection::default()
+    };
+    let mut tree = export_section(&section, &NoMedia, &mut ExportReport::default());
+    tree.pages[0].guid = Some(PLAN.to_owned());
+    let target = format!(
+        "onenote:#Plan&section-id={{AAAAAAAA-0000-0000-0000-000000000000}}&page-id={PLAN}&end"
+    );
+    for content in &mut tree.pages[1].content {
+        let PageContent::Outline(outline) = content else {
+            continue;
+        };
+        for child in &mut outline.children {
+            let OutlineChild::Element(element) = child else {
+                continue;
+            };
+            for part in &mut element.content {
+                if let ElementContent::Text(text) = part {
+                    for run in &mut text.runs {
+                        if run.format.link.as_deref() == Some("https://example.org/plan") {
+                            run.format.link = Some(target.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let nb = Notebook {
+        name: Some("Linked".into()),
+        color: None,
+        entries: vec![NotebookEntry::Section(Box::new(tree))],
+        groups: Vec::new(),
+    };
+    let (files, _) = notebook_files(&nb, &WriteOptions::default()).unwrap();
+    for f in files {
+        let at = dir.join(f.path.replace('\\', "/"));
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, f.data).unwrap();
+    }
+    std::fs::write(
+        dir.join("notecraft.toml"),
+        "storage = \"onenote\"\nformat = 2\nuuid = \"5d7a3e50-2f0c-4a36-8c2b-1f7a6a9d0c11\"\n",
+    )
+    .unwrap();
+}
+
+#[test]
+fn the_mcp_server_lists_backlinks_of_a_onenote_notebook() {
+    let tmp = tempfile::tempdir().unwrap();
+    make_linked(tmp.path());
+    let nb = tmp.path().to_str().unwrap();
+    let info = run(nb, &["--json", "info"]);
+    let v: Value = serde_json::from_str(text(&info.stdout).trim()).unwrap();
+    assert_eq!(v["storage"], "onenote", "{v}");
+    let mut client = Client::start(nb);
+    client.ask(
+        1,
+        "initialize",
+        json!({ "protocolVersion": "2025-06-18", "capabilities": {},
+                "clientInfo": { "name": "e2e", "version": "1" } }),
+    );
+    let back = client.call(2, "get_backlinks", json!({ "page": "Plan" }));
+    assert_eq!(back["count"], 1, "{back}");
+    assert_eq!(back["backlinks"][0]["title"], "Notes");
+    assert_eq!(back["backlinks"][0]["path"], "Work/Notes.md");
+    let none = client.call(3, "get_backlinks", json!({ "page": "Notes" }));
+    assert_eq!(none["count"], 0, "{none}");
+    let links = client.call(4, "get_links", json!({ "page": "Notes" }));
+    assert_eq!(links["count"], 1, "{links}");
+    drop(client.stdin.take());
+    client.child.wait().unwrap();
 }
 
 #[test]
@@ -135,6 +258,7 @@ struct Client {
 impl Client {
     fn start(nb: &str) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_notecraft-cli"))
+            .env("NOTECRAFT_DATA_DIR", data_dir())
             .args(["--notebook", nb, "mcp"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

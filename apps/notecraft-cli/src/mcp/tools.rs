@@ -1068,7 +1068,7 @@ impl Server {
         let found = search::run_search(&request, &nb, &mut |_| {}).map_err(|f| failure(&f))?;
         let value = match &found {
             Outcome::Ranked(r) => search::ranked_json(&request, &nb, r),
-            Outcome::Tagged(t) => search::tagged_json(&request, t),
+            Outcome::Tagged(t) => search::tagged_json(&request, &nb, t),
         };
         Ok(ToolOutput::json(&value))
     }

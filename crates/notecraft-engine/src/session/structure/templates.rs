@@ -8,6 +8,13 @@
 //! `default_template` key of its `.section.toml`; setting it is one undo step too, and New Page
 //! in that section starts from it. The built-in text and the user's template files are in
 //! `crate::templates`.
+//!
+//! A notebook stored in OneNote format works the same way (docs/onenote-write.md section 23).
+//! A page made from a template is written into the section file by the OneNote store, with its
+//! text, page color, and rule lines. The section file has no place for a default template, so it
+//! is kept in a file of NoteCraft's own data for the notebook (`section_templates.txt`, one
+//! `<section key><TAB><template id>` line per section, keyed by the section's identity in the
+//! file so a rename or move keeps it), and setting it is an undo step.
 
 use notecraft_i18n::t as tr;
 use std::path::{Path, PathBuf};
@@ -24,7 +31,11 @@ use crate::templates::{
     user_files_dir, user_name, user_text, TemplateFile, TemplateInfo, TemplateText, BLANK_ID,
     MAX_TEMPLATE_BYTES, MAX_TEMPLATE_FILES, MAX_TEMPLATE_FILE_BYTES, USER_PREFIX,
 };
-use crate::undo::{Scope, Transaction};
+use crate::undo::{Action, Scope, Transaction};
+
+/// The file of NoteCraft's own data for a notebook stored in OneNote format that holds the
+/// default template of each section.
+const ONENOTE_DEFAULTS_FILE: &str = "section_templates.txt";
 
 /// A page's file text as a template: everything is kept (text, container markers, page style,
 /// and the canvas block with ink, shapes, container places, and placed pictures) except the
@@ -193,10 +204,9 @@ impl Session {
         if user_file(&dir, &stem).is_some() {
             return Err(EditError(format!("a template named {stem} already exists")));
         }
-        // Pictures and files the page links, from the folder of its section.
-        let from = self
-            .page_file_path(&page)
-            .and_then(|file| file.parent().map(|p| p.join("attachments")));
+        // Pictures and files the page links, from the folder of its section (for a page of a
+        // notebook stored in OneNote format, from the media cache of the section).
+        let from = self.template_attachment_dir(&page);
         let mut files: Vec<(String, PathBuf)> = Vec::new();
         let mut total = 0u64;
         for link in attachment_links(&body) {
@@ -259,8 +269,76 @@ impl Session {
         Ok(())
     }
 
+    /// The folder the pictures and files `page` links are kept in.
+    fn template_attachment_dir(&self, page: &str) -> Option<PathBuf> {
+        if let Some(owner) = self.onenote_owner(page) {
+            let book = self.onenote.get(owner)?;
+            let section = self
+                .notebooks
+                .iter()
+                .find_map(|nb| nb.section_of_page(page))?;
+            let one = book.section(&section.id)?;
+            return Some(book.media_root().join(&one.dir).join("attachments"));
+        }
+        self.page_file_path(page)
+            .and_then(|file| file.parent().map(|p| p.join("attachments")))
+    }
+
+    /// The sidecar file and line key of the default template of a OneNote section.
+    fn onenote_default_file(&self, section: &str) -> Option<(PathBuf, String)> {
+        let owner = self.onenote_owner(section)?;
+        let book = self.onenote.get(owner)?;
+        let one = book.section(section)?;
+        let key = one
+            .guid
+            .as_deref()
+            .map_or_else(|| format!("dir:{}", one.dir), |g| format!("guid:{g}"));
+        Some((
+            notecraft_storage::meta::meta_path(&book.root, ONENOTE_DEFAULTS_FILE),
+            key,
+        ))
+    }
+
+    /// Set or clear the default template of a section of a notebook stored in OneNote format,
+    /// without recording a step.
+    pub(crate) fn write_onenote_default_template(
+        &mut self,
+        section: &str,
+        template: Option<&str>,
+    ) -> Result<(), EditError> {
+        let Some((path, key)) = self.onenote_default_file(section) else {
+            return fail(tr("edit-a-default-template-is-set-on"));
+        };
+        let mut lines: Vec<String> = std::fs::read_to_string(&path)
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| line.split('\t').next() != Some(key.as_str()))
+            .map(str::to_owned)
+            .collect();
+        if let Some(template) = template {
+            lines.push(format!("{key}\t{template}"));
+        }
+        let mut text = lines.join("\n");
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        crate::onenote_ops::atomic(&path, text.as_bytes()).map_err(EditError)?;
+        self.mark_changed();
+        Ok(())
+    }
+
     /// The template id new pages in `section` start from, if the section has one.
     pub fn section_default_template(&self, section: &str) -> Option<String> {
+        if self.onenote_owner(section).is_some() {
+            let (path, key) = self.onenote_default_file(section)?;
+            return std::fs::read_to_string(path)
+                .ok()?
+                .lines()
+                .find_map(|line| {
+                    let (k, id) = line.split_once('\t')?;
+                    (k == key && !id.trim().is_empty()).then(|| id.trim().to_owned())
+                });
+        }
         let (_, root, rel) = self.section_folder(section)?;
         read_section_config(&root.join(rel).join(SECTION_FILE_NAME))
             .0
@@ -304,6 +382,26 @@ impl Session {
             if self.template_text(id).is_none() {
                 return fail(tr("edit-that-template-is-not-available"));
             }
+        }
+        if self.onenote_owner(section).is_some() {
+            let wanted = id.map(str::to_owned);
+            let current = self.section_default_template(section);
+            if current == wanted {
+                return Ok(());
+            }
+            self.write_onenote_default_template(section, wanted.as_deref())?;
+            self.record_onenote(
+                "Default template",
+                Action::DefaultTemplate {
+                    section: section.to_owned(),
+                    template: wanted,
+                },
+                Action::DefaultTemplate {
+                    section: section.to_owned(),
+                    template: current,
+                },
+            );
+            return Ok(());
         }
         let mut plan = Plan::owning(self, section)?;
         if plan.notebook.section(section).is_none() {

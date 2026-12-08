@@ -104,7 +104,16 @@ impl Session {
             return fail(tr("edit-that-item-is-not-in-the"));
         };
         if self.onenote.contains_key(&notebook) {
-            return self.onenote_restore(&notebook, &item);
+            let restored = self.onenote_restore(&notebook, &item)?;
+            self.record_onenote_restore(
+                item.kind,
+                &restored.id,
+                crate::undo::BinKey {
+                    kind: item.kind,
+                    original: item.original.clone(),
+                },
+            );
+            return Ok(restored);
         }
         let mut plan = Plan::new(self, &notebook)?;
         let note_path = format!("{TRASH_DIR}/{}/origin.toml", item.slot);

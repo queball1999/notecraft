@@ -32,6 +32,7 @@ use crate::onenote_store::{
 };
 use crate::open::DEFAULT_SECTION_COLORS;
 use crate::session::Session;
+use crate::undo::FileColor;
 
 /// A section of a notebook stored in OneNote format, as a structure change sees it.
 struct SecCtx {
@@ -376,6 +377,154 @@ impl Session {
         }
     }
 
+    /// Bring the page list of `section` up to date with its file when another session, the
+    /// command line, or another program (OneNote) wrote the file since this session last read
+    /// or wrote it (docs/onenote-write.md section 23.4). The tree this session holds is behind
+    /// the file then, and a change written from it would be refused (the section was "changed
+    /// outside NoteCraft"), or, were it not, would drop what the other writer added.
+    ///
+    /// The file is the truth for which pages the section has, in what order, at what level,
+    /// and with what title: every change made here was written at once, so the only thing
+    /// held in memory that the file lacks is the text of a page being edited. A page the
+    /// session knows (by its OneNote identity) keeps its id and its text; a page that is only
+    /// in the file is added; a page that is only here is left out (it was deleted elsewhere).
+    /// When a page being edited was changed in the file too, nothing is merged and the write is
+    /// refused as before, so neither change is lost silently.
+    fn onenote_sync_page(&mut self, page: &str) -> Result<(), EditError> {
+        let section = self
+            .notebooks
+            .iter()
+            .find_map(|nb| nb.section_of_page(page).map(|s| s.id.clone()));
+        match section {
+            Some(section) => self.onenote_sync_section(&section),
+            None => Ok(()),
+        }
+    }
+
+    fn onenote_sync_section(&mut self, section: &str) -> Result<(), EditError> {
+        let ctx = self.onenote_ctx(section)?;
+        let Ok(bytes) = std::fs::read(ctx.root.join(&ctx.one.file)) else {
+            return Ok(());
+        };
+        if crate::onenote_store::hash_bytes(&bytes) == ctx.one.hash {
+            return Ok(());
+        }
+        let Ok(loaded) = load_section_file(&ctx.root, &ctx.owner, &ctx.one.file, &ctx.one.dir)
+        else {
+            return Ok(());
+        };
+        let (SectionNode::Section(disk), Some(disk_one)) = (&loaded.node, loaded.sections.first())
+        else {
+            return Ok(());
+        };
+        let by_guid = |guid: &str| {
+            ctx.one
+                .pages
+                .iter()
+                .find(|p| p.guid.as_deref() == Some(guid))
+        };
+        // A page being edited that the file changed as well: leave it to the conflict bar.
+        for (dp, dop) in disk.pages.iter().zip(&disk_one.pages) {
+            let Some(known) = dop.guid.as_deref().and_then(by_guid) else {
+                continue;
+            };
+            if !self.is_page_dirty(&known.id) {
+                continue;
+            }
+            let base = self
+                .onenote
+                .get(&ctx.owner)
+                .and_then(|b| b.texts.get(&known.id))
+                .cloned();
+            if base.is_some() && base.as_ref() != loaded.texts.get(&dp.id) {
+                return Ok(());
+            }
+        }
+        let mut taken: Vec<String> = Vec::new();
+        for (_, dop) in disk.pages.iter().zip(&disk_one.pages) {
+            if let Some(known) = dop.guid.as_deref().and_then(by_guid) {
+                taken.push(base(&known.id).to_owned());
+            }
+        }
+        let mut pages: Vec<PageRef> = Vec::new();
+        let mut one_pages: Vec<OnePage> = Vec::new();
+        let mut added: Vec<(String, String)> = Vec::new();
+        for (dp, dop) in disk.pages.iter().zip(&disk_one.pages) {
+            let known = dop.guid.as_deref().and_then(by_guid);
+            match known {
+                Some(known) => {
+                    let mine = ctx.model.page(&known.id);
+                    let title = if self.is_page_dirty(&known.id) {
+                        mine.map_or_else(|| dp.title.clone(), |p| p.title.clone())
+                    } else {
+                        dp.title.clone()
+                    };
+                    let mut page = PageRef::new(known.id.clone(), title, dp.level);
+                    page.collapsed = mine.is_some_and(|p| p.collapsed);
+                    pages.push(page);
+                    one_pages.push(known.clone());
+                }
+                None => {
+                    let wanted = base(&dp.id).to_owned();
+                    let (stem, ext) = wanted
+                        .rsplit_once('.')
+                        .map_or((wanted.as_str(), "md"), |(s, e)| (s, e));
+                    let refs: Vec<&str> = taken.iter().map(String::as_str).collect();
+                    let file = unique_file_name(stem, ext, &refs);
+                    taken.push(file.clone());
+                    let id = format!("{}/{file}", ctx.model.id);
+                    pages.push(PageRef::new(id.clone(), dp.title.clone(), dp.level));
+                    one_pages.push(OnePage {
+                        id: id.clone(),
+                        guid: dop.guid.clone(),
+                    });
+                    if let Some(text) = loaded.texts.get(&dp.id) {
+                        added.push((id, text.clone()));
+                    }
+                }
+            }
+        }
+        let gone: Vec<String> = ctx
+            .model
+            .pages
+            .iter()
+            .filter(|p| !pages.iter().any(|q| q.id == p.id))
+            .map(|p| p.id.clone())
+            .collect();
+        if let Some(book) = self.onenote.get_mut(&ctx.owner) {
+            book.errors.remove(&ctx.one.id);
+            if let Some(sec) = book.section_mut(&ctx.one.id) {
+                sec.hash = disk_one.hash;
+                sec.ours = false;
+                sec.pages = one_pages;
+            }
+        }
+        if let Some(nb) = self.notebooks.iter_mut().find(|nb| nb.id == ctx.owner) {
+            if let Some(sec) = section_mut(&mut nb.sections, &ctx.one.id, 0) {
+                sec.pages = pages;
+            }
+        }
+        for (id, text) in added {
+            self.load_onenote_page(&id, text);
+        }
+        let shown_gone = self
+            .selection
+            .page
+            .as_deref()
+            .is_some_and(|p| gone.iter().any(|g| g == p));
+        for id in &gone {
+            self.saving.forget_notebook(id, &BTreeSet::new());
+        }
+        if shown_gone {
+            self.selection.page = None;
+            self.reselect_current();
+        }
+        self.recycle.stale = true;
+        self.bump_tree_generation(&ctx.owner);
+        self.mark_changed();
+        Ok(())
+    }
+
     // ---- pages ------------------------------------------------------------------------
 
     /// `create_page_full` in a notebook stored in OneNote format.
@@ -386,6 +535,7 @@ impl Session {
         body: &dyn Fn(&str) -> String,
         files: &[(String, PathBuf)],
     ) -> Result<String, EditError> {
+        self.onenote_sync_section(section)?;
         let ctx = self.onenote_ctx(section)?;
         let title = title
             .map(str::trim)
@@ -409,6 +559,13 @@ impl Session {
             style.rule_lines = self.default_rule_lines();
         }
         let text = super::super::page_style::text_with_style(&body_text, &style);
+        // The page records when it was made (local time with its offset), so the header
+        // under the title shows it before the first read back.
+        let when = self
+            .clock
+            .now()
+            .map(|stamp| stamp.rfc3339(self.clock.offset_minutes()));
+        let text = super::super::page_ids::text_with_stamps(&text, when.as_deref(), None, false);
         let media = self.onenote_media_dir(&ctx);
         for (name, source) in files {
             let to = media.join("attachments").join(name);
@@ -458,6 +615,7 @@ impl Session {
         if title.is_empty() || title.chars().any(char::is_control) {
             return fail("A page needs a title.");
         }
+        self.onenote_sync_page(page)?;
         let Some(section) = self
             .notebooks
             .iter()
@@ -500,6 +658,7 @@ impl Session {
     /// Delete a page (and its subpages when they are folded away): each goes to the Recycle
     /// Bin as a one page section file, then the section file is written without them.
     pub(super) fn onenote_delete_page(&mut self, page: &str) -> Result<(), EditError> {
+        self.onenote_sync_page(page)?;
         let Some(section) = self
             .notebooks
             .iter()
@@ -596,6 +755,8 @@ impl Session {
         section: &str,
         index: usize,
     ) -> Result<String, EditError> {
+        self.onenote_sync_page(page)?;
+        self.onenote_sync_section(section)?;
         let Some(from) = self
             .notebooks
             .iter()
@@ -733,6 +894,7 @@ impl Session {
         page: &str,
         level: u8,
     ) -> Result<u8, EditError> {
+        self.onenote_sync_page(page)?;
         let Some(section) = self
             .notebooks
             .iter()
@@ -1181,8 +1343,17 @@ impl Session {
         }
     }
 
-    /// Set the tab color of a section (or the color of a group's entry).
-    pub(super) fn onenote_set_color(&mut self, id: &str, color: u32) -> Result<(), EditError> {
+    /// Set the tab color of a section (or the color of a group's entry). `file` says what the
+    /// section file itself gets: [`FileColor::Leave`] keeps it byte for byte (only the table of
+    /// contents changes), `Set(c)` writes `c` into it (`Set(None)` takes the color out), and
+    /// `Bytes` puts exactly those bytes there. Undo uses the last two to give a file back
+    /// exactly. Returns the color the file held before (`None` when it was not read).
+    pub(super) fn onenote_set_color_in(
+        &mut self,
+        id: &str,
+        color: u32,
+        file: FileColor,
+    ) -> Result<Option<Option<u32>>, EditError> {
         let Some(notebook) = self.onenote_owner(id).map(str::to_owned) else {
             return fail("No section with that id is open.");
         };
@@ -1202,17 +1373,29 @@ impl Session {
             )
         };
         if !is_group {
-            if current == color {
-                return Ok(());
+            if current == color && file == FileColor::Leave {
+                return Ok(None);
             }
             let Some(one) = book.section(id).cloned() else {
                 return fail("No section with that id is open.");
             };
-            let changed = rewrite_section(&root, &one, |s| {
-                s.color = Some(crate::onenote_ops::tree_color(color));
-                true
-            })
-            .map_err(io)?;
+            let mut before: Option<Option<u32>> = None;
+            let changed = match file {
+                FileColor::Set(wanted) => rewrite_section(&root, &one, |s| {
+                    before =
+                        Some(s.color.map(|c| {
+                            (u32::from(c.0) << 16) | (u32::from(c.1) << 8) | u32::from(c.2)
+                        }));
+                    s.color = wanted.map(crate::onenote_ops::tree_color);
+                    true
+                })
+                .map_err(io)?,
+                FileColor::Bytes(bytes) => {
+                    atomic(&root.join(&one.file), &bytes).map_err(io)?;
+                    Some(crate::onenote_store::hash_bytes(&bytes))
+                }
+                FileColor::Leave => None,
+            };
             if let (Some(hash), Some(sec)) = (changed, book.section_mut(id)) {
                 sec.hash = hash;
                 sec.ours = true;
@@ -1221,6 +1404,8 @@ impl Session {
                 s.color = color;
             }
             Self::onenote_write_toc(&root, &nodes, &book, parent.as_deref(), &[])?;
+            self.onenote_install(&notebook, nodes, book);
+            return Ok(before);
         } else {
             let Some(one) = book.group(id).cloned() else {
                 return fail("No section group with that id is open.");
@@ -1237,7 +1422,7 @@ impl Session {
             write_folder_toc(&root, &folder, &entries, &[]).map_err(io)?;
         }
         self.onenote_install(&notebook, nodes, book);
-        Ok(())
+        Ok(None)
     }
 
     /// Delete a section or group: its files go to the Recycle Bin.

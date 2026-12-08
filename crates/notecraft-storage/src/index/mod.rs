@@ -25,7 +25,7 @@ pub use search::{
     MARK_START, MAX_HITS,
 };
 pub use tags::{TagRow, TagScope, TaggedRow, MAX_TAGGED_ROWS};
-pub use virtual_tree::VirtualPage;
+pub use virtual_tree::{PageFacts, VirtualFile, VirtualPage, VirtualState};
 pub use worker::{refresh_or_rebuild, IndexWorker, WorkerReport};
 
 /// One section or group row, in sidebar order.

@@ -586,7 +586,7 @@ const MAX_PAGE_ATTACHMENT_LINKS: usize = 1_000;
 /// `attachments/<stored name>` next to the page (percent-encoded), so a link is that text
 /// right after `(`, a quote, `<`, `[`, or white space.
 #[cfg(not(target_arch = "wasm32"))]
-fn attachment_links(source: &str, page_path: &str) -> Vec<String> {
+pub(crate) fn attachment_links(source: &str, page_path: &str) -> Vec<String> {
     const MARKER: &str = "attachments/";
     let folder = page_path.rsplit_once('/').map_or("", |(dir, _)| dir);
     let mut out: Vec<String> = Vec::new();
@@ -678,11 +678,20 @@ pub fn index_notebook(root: &std::path::Path, rebuild: bool) -> Result<IndexSumm
             notecraft_storage::index::delete_database_files(&notecraft_storage::index_path(root));
         }
         let done = crate::onenote_search::index_folder(root)?;
+        let index = notecraft_storage::index::Index::open(&notecraft_storage::index_path(root))
+            .map_err(|err| err.to_string())?;
+        let links = index.all_links().map_err(|err| err.to_string())?;
+        let counts = index
+            .tag_counts(&TagScope::Notebook)
+            .map_err(|err| err.to_string())?;
         return Ok(IndexSummary {
             pages: done.pages,
             text_built: done.text_built,
+            links: links.len(),
+            unresolved_links: links.iter().filter(|l| l.resolved_page.is_none()).count(),
+            tagged_items: counts.iter().map(|(_, n)| n).sum(),
+            tags: counts.len(),
             rebuilt: rebuild,
-            ..IndexSummary::default()
         });
     }
     let db = notecraft_storage::index_path(root);

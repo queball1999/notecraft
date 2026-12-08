@@ -21,6 +21,7 @@ use notecraft_storage::structure::{
 };
 
 mod onenote_ops;
+mod onenote_undo;
 mod recycle;
 mod templates;
 
@@ -859,7 +860,7 @@ impl Session {
     ) -> Result<String, EditError> {
         let _ = ext;
         if self.onenote_owner(section).is_some() {
-            return self.onenote_create_page(section, title, body, files);
+            return self.onenote_create_page_undoable(section, title, body, files);
         }
         let mut plan = Plan::owning(self, section)?;
         let Some(target) = plan.notebook.section(section).cloned() else {
@@ -909,7 +910,7 @@ impl Session {
     /// numbered if the name is taken). Returns the new id. One undo step.
     pub fn rename_page(&mut self, page: &str, title: &str) -> Result<String, EditError> {
         if self.onenote_owner(page).is_some() {
-            return self.onenote_rename_page(page, title);
+            return self.onenote_rename_page_undoable(page, title);
         }
         let (mut plan, section, index) = self.page_parts(page)?;
         let dir = plan.rel(&section.id).to_owned();
@@ -952,7 +953,7 @@ impl Session {
     /// where Undo, and in Phase 3 the Recycle Bin, bring it back. One undo step.
     pub fn delete_page(&mut self, page: &str) -> Result<(), EditError> {
         if self.onenote_owner(page).is_some() {
-            return self.onenote_delete_page(page);
+            return self.onenote_delete_page_undoable(page);
         }
         let (mut plan, section, index) = self.page_parts(page)?;
         let dir = plan.rel(&section.id).to_owned();
@@ -1001,7 +1002,7 @@ impl Session {
         index: usize,
     ) -> Result<String, EditError> {
         if self.onenote_owner(page).is_some() {
-            return self.onenote_move_page(page, section, index);
+            return self.onenote_move_page_undoable(page, section, index);
         }
         let has_disk = self
             .notebooks
@@ -1138,7 +1139,7 @@ impl Session {
     /// the page before it. Returns the level that was set. One undo step.
     pub fn set_page_level(&mut self, page: &str, level: u8) -> Result<u8, EditError> {
         if self.onenote_owner(page).is_some() {
-            return self.onenote_set_page_level(page, level);
+            return self.onenote_set_page_level_undoable(page, level);
         }
         let (mut plan, section, index) = self.page_parts(page)?;
         let before = index.checked_sub(1).and_then(|i| section.pages.get(i));
@@ -1196,7 +1197,7 @@ impl Session {
         group: bool,
     ) -> Result<String, EditError> {
         if self.onenote.contains_key(notebook) {
-            return self.onenote_create_node(notebook, parent, name, group);
+            return self.onenote_create_node_undoable(notebook, parent, name, group);
         }
         let mut plan = Plan::new(self, notebook)?;
         let nb = plan.notebook.clone();
@@ -1281,7 +1282,7 @@ impl Session {
     /// step.
     pub fn rename_section(&mut self, id: &str, name: &str) -> Result<String, EditError> {
         if self.onenote_owner(id).is_some() {
-            return self.onenote_rename_node(id, name);
+            return self.onenote_rename_node_undoable(id, name);
         }
         let mut plan = Plan::owning(self, id)?;
         let nb = plan.notebook.clone();
@@ -1318,7 +1319,7 @@ impl Session {
     /// Set a section's tab color. One undo step.
     pub fn set_section_color(&mut self, id: &str, color: u32) -> Result<(), EditError> {
         if self.onenote_owner(id).is_some() {
-            return self.onenote_set_color(id, color);
+            return self.onenote_set_color_undoable(id, color);
         }
         let mut plan = Plan::owning(self, id)?;
         let nb = plan.notebook.clone();
@@ -1348,7 +1349,7 @@ impl Session {
     /// Delete a section or section group: its folder moves to the trash folder. One undo step.
     pub fn delete_section(&mut self, id: &str) -> Result<(), EditError> {
         if self.onenote_owner(id).is_some() {
-            return self.onenote_delete_node(id);
+            return self.onenote_delete_node_undoable(id);
         }
         let mut plan = Plan::owning(self, id)?;
         let nb = plan.notebook.clone();
@@ -1408,7 +1409,7 @@ impl Session {
         index: usize,
     ) -> Result<String, EditError> {
         if self.onenote_owner(id).is_some() {
-            return self.onenote_move_node(id, parent, index);
+            return self.onenote_move_node_undoable(id, parent, index);
         }
         let mut plan = Plan::owning(self, id)?;
         let nb = plan.notebook.clone();

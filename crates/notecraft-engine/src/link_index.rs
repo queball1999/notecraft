@@ -88,7 +88,7 @@ pub fn stored_aliases(
 
 /// Resolve every stored link against the pages in the index and store the pages they point
 /// to. Only rows whose answer changed are written.
-fn resolve_stored_links(index: &mut Index) -> Result<(), String> {
+pub(crate) fn resolve_stored_links(index: &mut Index) -> Result<(), String> {
     let pages: Vec<LinkPage> = index
         .link_pages()
         .map_err(|err| err.to_string())?

@@ -76,6 +76,46 @@ impl Stamp {
         )
     }
 
+    /// `Thursday, November 5, 2026`: the long date OneNote shows under a page title.
+    pub fn long_date(&self) -> String {
+        const DAYS: [&str; 7] = [
+            "Sunday",
+            "Monday",
+            "Tuesday",
+            "Wednesday",
+            "Thursday",
+            "Friday",
+            "Saturday",
+        ];
+        const MONTHS: [&str; 12] = [
+            "January",
+            "February",
+            "March",
+            "April",
+            "May",
+            "June",
+            "July",
+            "August",
+            "September",
+            "October",
+            "November",
+            "December",
+        ];
+        // 1970-01-01 was a Thursday.
+        let days = self.to_unix(0).div_euclid(86_400);
+        let weekday = usize::try_from((days + 4).rem_euclid(7)).unwrap_or(0);
+        let month = MONTHS
+            .get(usize::from(self.month).saturating_sub(1))
+            .copied()
+            .unwrap_or("");
+        format!(
+            "{}, {month} {}, {}",
+            DAYS.get(weekday).copied().unwrap_or(""),
+            self.day,
+            self.year
+        )
+    }
+
     /// `11/5/2026 3:07 PM`: the date, a space, then the time.
     pub fn date_time(&self) -> String {
         format!("{} {}", self.date(), self.time())
