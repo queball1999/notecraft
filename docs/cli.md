@@ -1,6 +1,6 @@
 # notecraft-cli reference
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-12-08. Change: `search --tag` and a search without a query work on a notebook stored in OneNote format (feat/onenote-native-gaps-2); earlier: the subcommands work on a notebook stored in OneNote format (feat/onenote-native-gaps-1); earlier: `run` loads and saves custom note tags in the app's settings file, an in-session search refreshes a stale index, and the session clock is local time (fix/hands-on-report-1); earlier: `convert` adds a Conversion report page (`--no-report-page` leaves it out), falls back for the backup zip, and repairs an interrupted conversion on open (feat/notebook-properties); earlier: `export --format onenote-*`, `export-onenote`, and `convert` landed (PR 3.20); earlier: `import-onenote` landed (PR 3.17); earlier: `mcp` landed (PR 3.15); earlier: `render`, `export`, and `print` landed (PR 3.14); earlier: Phase 2 close review (stage line, review date); earlier: `search` and `index` landed (PR 2.11) and `check` resolves page links with the app's LinkIndex; earlier: opening a page file shows it (fix/open-page-file): the notebook it belongs to, else a loose page view; a missing path is an error with an offer to drop the recent entry; earlier: PR 1.16 landed (info, text, check, run --page); the CLI follows the related craft apps; `commands` and `run` landed (PR 0.13); the other subcommands are scheduled in Phases 1 to 3; the desktop app's arguments are documented.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-12-08. Change: `export --format markdown [--page <page>|--section <path>]` (feat/markdown-export-saveas); earlier: `search --tag` and a search without a query work on a notebook stored in OneNote format (feat/onenote-native-gaps-2); earlier: the subcommands work on a notebook stored in OneNote format (feat/onenote-native-gaps-1); earlier: `run` loads and saves custom note tags in the app's settings file, an in-session search refreshes a stale index, and the session clock is local time (fix/hands-on-report-1); earlier: `convert` adds a Conversion report page (`--no-report-page` leaves it out), falls back for the backup zip, and repairs an interrupted conversion on open (feat/notebook-properties); earlier: `export --format onenote-*`, `export-onenote`, and `convert` landed (PR 3.20); earlier: `import-onenote` landed (PR 3.17); earlier: `mcp` landed (PR 3.15); earlier: `render`, `export`, and `print` landed (PR 3.14); earlier: Phase 2 close review (stage line, review date); earlier: `search` and `index` landed (PR 2.11) and `check` resolves page links with the app's LinkIndex; earlier: opening a page file shows it (fix/open-page-file): the notebook it belongs to, else a loose page view; a missing path is an error with an offer to drop the recent entry; earlier: PR 1.16 landed (info, text, check, run --page); the CLI follows the related craft apps; `commands` and `run` landed (PR 0.13); the other subcommands are scheduled in Phases 1 to 3; the desktop app's arguments are documented.
 
 `notecraft-cli` is the command-line companion to the desktop app. It runs the same engine without a window, so it is good for scripts, CI, and agents.
 
@@ -42,7 +42,7 @@ notecraft [--help] [--version] [<notebook folder or page file>]
 | `notecraft-cli search <query> [--tag <t>]... [--limit <n>] [--scope <s> --in <path>] [<folder>]` | Ranked full-text search, or tagged items | Phase 2, PR 2.11 (landed) |
 | `notecraft-cli index [--rebuild] [<folder>]` | Update or rebuild `index.sqlite` | Phase 2, PR 2.11 (landed) |
 | `notecraft-cli render <page> --format pdf\|html\|png [--out <file>] [--paper <p>] [--orientation <o>]` | Render a page | Phase 3, PR 3.14 (landed) |
-| `notecraft-cli export [<notebook>] --format zip\|html\|pdf [--section <path>] [--out <path>]` | Export a whole notebook | Phase 3, PR 3.14 (landed) |
+| `notecraft-cli export [<notebook>] --format zip\|html\|pdf\|markdown [--page <page>] [--section <path>] [--out <path>]` | Export a whole notebook | Phase 3, PR 3.14 (landed) |
 | `notecraft-cli import-onenote <file> --out <folder>` | Convert a OneNote file into a new notebook folder | Phase 3, PR 3.17 (landed) |
 | `notecraft-cli print <page> --printer <name> [--copies <n>]`, `print --list-printers` | Print through craft-print | Phase 3, PR 3.14 (landed) |
 | `notecraft-cli mcp [--notebook <path>] [--allow-destructive]` | MCP server over stdio, headless | Phase 3, PR 3.15 (landed) |
@@ -92,7 +92,7 @@ notecraft-cli run --sample --cmd 'view.zoom={"percent":150}' --cmd view.zoom_in
 
 ### `export`
 
-`notecraft-cli export [<notebook folder>] --format zip|html|pdf [--section <path>] [--out <path>]` exports the notebook (the folder is the trailing argument or `--notebook`, not both).
+`notecraft-cli export [<notebook folder>] --format zip|html|pdf|markdown [--page <page>] [--section <path>] [--out <path>]` exports the notebook (the folder is the trailing argument or `--notebook`, not both).
 
 - `zip` runs `file.export_zip`: the notebook folder minus the search index, nested under one folder named after the notebook. `--out` is the file (default `<notebook name>.zip` in the current folder).
 - `html` and `pdf` write one file per section that has pages, into the folder `--out` (default `<notebook name>-html` or `<notebook name>-pdf`, created if needed). Files are named after the section path (`Projects/Alpha` becomes `Projects - Alpha.pdf`). With `--section <path>` (a section folder path relative to the notebook), one section is written to the file `--out` (default `<section>.html` or `.pdf` in the current folder). An unknown section is exit 3. Empty sections are skipped and named on stderr. `--paper` and `--orientation` apply to `pdf`.
@@ -101,6 +101,10 @@ notecraft-cli run --sample --cmd 'view.zoom={"percent":150}' --cmd view.zoom_in
 #### OneNote formats
 
 `--format onenote-section|onenote-package|onenote-notebook` writes OneNote files (`file.export_onenote_section`, `file.export_onenote_package`, `file.export_onenote_notebook`). `--out` is the `.one` file, the `.onepkg` file, or a new or empty folder (defaults: `<notebook name>.one`, `.onepkg`, `<notebook name>-onenote`). `--section <path>` picks the section for `onenote-section` (a bad combination with the other formats is exit 2). The result lists what OneNote cannot hold per page (`report` in `--json`). `notecraft-cli export-onenote` is `export` with `onenote-package` as the default format.
+
+#### Markdown
+
+`--format markdown` runs `file.export_markdown`: the notebook (default `--out` `<name>-markdown`), one section (`--section`, default `<section>-markdown`), or one page (`--page`, a page id, title, or path; default `<page>.md`, or a folder of that name when the page has attachments). It works on a Markdown notebook (a copy) and on one stored in OneNote format (through the import mapping). Text output prints `Wrote ...` and the lines Markdown has no form for; `--json` has the same in `files[0]` (`findings`, `report`). `--page` is for markdown only and cannot be combined with `--section` (exit 2); an unknown section or page is exit 3. See docs/onenote-write.md section 26.
 
 ### `convert`
 
@@ -177,3 +181,4 @@ notecraft-cli --notebook ~/Notes/Work run --page "Meeting notes" --cmd page.add_
 | 2026-12-08 | 3 | `run` and `run --page` keep custom note tags in `config.toml` (`[tags]`, shared with the app); a search inside a session re-reads changed pages first; stamps and created times use local time; a notebook opened for a session follows the folder when the index is behind (fix/hands-on-report-1). |
 | 2026-12-08 | 3 | `info`, `text`, `check`, `search`, `index`, `render`, `export`, and `run --page` (and so the MCP server) work on a notebook stored in OneNote format; tag search does not (feat/onenote-native-gaps-1). |
 | 2026-12-08 | 3 | `search --tag` and a search without a query work on a notebook stored in OneNote format; the index holds note tags, links, and attachments there (feat/onenote-native-gaps-2). |
+| 2026-12-08 | 3 | `export --format markdown` with `--page` and `--section` (feat/markdown-export-saveas). |

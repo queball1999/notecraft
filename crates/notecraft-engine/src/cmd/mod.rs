@@ -28,6 +28,7 @@ mod layout;
 mod links;
 #[cfg(test)]
 mod links_tests;
+mod markdown_export;
 mod nav;
 mod onenote;
 mod onenote_export;

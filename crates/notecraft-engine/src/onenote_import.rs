@@ -416,11 +416,20 @@ fn write_section(
     section: &ImportSection,
     failed: &mut Vec<String>,
 ) -> Result<(), ImportError> {
-    let dir = parent.join(&section.dir);
-    fs::create_dir_all(&dir)
+    write_section_dir(&parent.join(&section.dir), section, failed)
+}
+
+/// Write `section` into the folder `dir` itself (made if needed): its pages, attachments, and
+/// `.section.toml`.
+pub(crate) fn write_section_dir(
+    dir: &Path,
+    section: &ImportSection,
+    failed: &mut Vec<String>,
+) -> Result<(), ImportError> {
+    fs::create_dir_all(dir)
         .map_err(|e| ImportError(format!("a section folder could not be made: {e}")))?;
     for page in &section.pages {
-        write_page(&dir, page, failed)?;
+        write_page(dir, page, failed)?;
     }
     let config = SectionConfig {
         kind: Some(SectionKind::Section),
@@ -443,7 +452,11 @@ fn write_section(
     .map_err(|e| ImportError(e.to_string()))
 }
 
-fn write_page(dir: &Path, page: &ImportPage, failed: &mut Vec<String>) -> Result<(), ImportError> {
+pub(crate) fn write_page(
+    dir: &Path,
+    page: &ImportPage,
+    failed: &mut Vec<String>,
+) -> Result<(), ImportError> {
     let mut links: Vec<(String, String)> = Vec::new();
     for a in &page.attachments {
         match store_attachment_bytes(dir, &a.name, &a.data) {

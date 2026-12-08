@@ -760,6 +760,7 @@ fn commands_that_reach_outside_the_notebook_are_never_run() {
         "file.open",
         "file.open_notebook",
         "file.new_notebook",
+        "file.save_as_markdown",
         "file.print",
         "link.open_url",
         "window.close",
@@ -805,6 +806,42 @@ fn an_export_inside_the_notebook_works_and_never_overwrites_without_the_flag() {
     assert_eq!(tool_error(&again), "destructive_refused");
     let allowed = one(dir.path(), true, "execute_command", args);
     assert_eq!(data(&allowed)["ok"], true);
+}
+
+#[test]
+fn a_markdown_export_of_a_page_stays_inside_the_notebook_and_a_notebook_export_is_refused() {
+    let dir = notebook();
+    let page = one(
+        dir.path(),
+        false,
+        "execute_command",
+        json!({ "id": "file.export_markdown", "page": "Notes",
+                "args": { "scope": "page", "path": "Work/notes-copy.md" } }),
+    );
+    assert_eq!(data(&page)["ok"], true);
+    assert!(dir.path().join("Work/notes-copy.md").is_file());
+    // Outside the folder: refused, nothing written.
+    let outside = tempfile::tempdir().unwrap();
+    let target = outside.path().join("out.md");
+    let refused = one(
+        dir.path(),
+        true,
+        "execute_command",
+        json!({ "id": "file.export_markdown", "page": "Notes",
+                "args": { "scope": "page", "path": target.to_str().unwrap() } }),
+    );
+    assert_eq!(tool_error(&refused), "invalid_args");
+    assert!(!target.exists());
+    // A notebook cannot be exported into itself, and Save As Markdown is not offered.
+    let inside = one(
+        dir.path(),
+        true,
+        "execute_command",
+        json!({ "id": "file.export_markdown",
+                "args": { "scope": "notebook", "path": "export-copy" } }),
+    );
+    assert_eq!(tool_error(&inside), "invalid_args");
+    assert!(!dir.path().join("export-copy").exists());
 }
 
 // ---- destructive tools ----

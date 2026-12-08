@@ -36,6 +36,10 @@ pub trait FilePicker: std::fmt::Debug {
     fn save_onenote_package(&mut self, _title: &str, _file_name: &str) -> Option<String> {
         None
     }
+    /// Where to save a Markdown page (.md), named `file_name` to start with.
+    fn save_markdown(&mut self, _title: &str, _file_name: &str) -> Option<String> {
+        None
+    }
     /// A PDF file to insert as a file printout.
     fn pick_pdf(&mut self, _title: &str) -> Option<String> {
         None
