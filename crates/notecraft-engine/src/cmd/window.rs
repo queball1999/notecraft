@@ -87,7 +87,12 @@ pub(super) fn qat_add(
     let id = ids::QAT_ADD;
     let command = command_arg(id, args)?;
     if !crate::quick_access::is_known(command) {
-        return Err(invalid(id, "no command has that id"));
+        let reason = if crate::cmd::is_known_command(command) {
+            "that command is Coming Soon, so it cannot go on the toolbar yet"
+        } else {
+            "no command has that id"
+        };
+        return Err(invalid(id, reason));
     }
     if session.quick_access().contains(command) {
         return Ok(CommandOutput {

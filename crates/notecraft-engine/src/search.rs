@@ -712,6 +712,21 @@ pub fn index_notebook(root: &std::path::Path, rebuild: bool) -> Result<IndexSumm
     })
 }
 
+/// Refresh the index of the notebook at `root` (text, links, and tags too) only when it no
+/// longer matches the folder: a page was added, removed, or edited since (by modified time and
+/// size). A folder that cannot be read, or an index that cannot be updated, is left alone.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn refresh_if_stale(root: &std::path::Path) {
+    let db = notecraft_storage::index_path(root);
+    let current = db.is_file()
+        && notecraft_storage::index::Index::open(&db).is_ok_and(|index| index.is_current(root));
+    if !current {
+        if let Err(err) = index_notebook(root, false) {
+            tracing::warn!(folder = %root.display(), "cannot refresh the search index: {err}");
+        }
+    }
+}
+
 /// Bring the notebook index at `root` in line with the folder, text included, without the
 /// app running. Returns the number of pages whose search text was built.
 #[cfg(not(target_arch = "wasm32"))]

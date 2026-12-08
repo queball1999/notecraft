@@ -21,6 +21,7 @@ notecraft-onenote.workspace = true
 notecraft-onenote-import.workspace = true
 notecraft-onenote-export.workspace = true
 notecraft-canvas.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 craft-atomic.workspace = true
 krilla.workspace = true
@@ -31,6 +32,10 @@ tracing.workspace = true
 image.workspace = true
 zip.workspace = true
 hayro.workspace = true
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The OS time zone for the local clock (the same crate the desktop app already used).
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 
 [dev-dependencies]
 tempfile.workspace = true

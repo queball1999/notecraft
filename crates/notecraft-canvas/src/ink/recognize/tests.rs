@@ -905,6 +905,60 @@ fn a_triangle_and_a_right_triangle_get_the_right_kind_and_turn() {
 }
 
 #[test]
+fn an_upright_equilateral_triangle_is_stored_upright_whichever_corner_it_started_at() {
+    // The outline is the same from each of its three corners, so a recognizer that picks the
+    // apex by chance can store it turned by 120 degrees (a tilted selection box). It must come
+    // out with a turn of 0, drawn from any corner, in either direction, with a hand's wobble.
+    let c = v(300.0, 300.0);
+    let local = [v(0.0, -138.6), v(120.0, 69.3), v(-120.0, 69.3)];
+    for start in 0..3 {
+        for ccw in [false, true] {
+            for seed in 1..=4 {
+                let mut rng = Rng(seed);
+                let r = recognize(&walk(
+                    &closed_path(&ring_of(c, &local, 0.0), start, ccw, 0.02),
+                    6.0,
+                    1.5,
+                    &mut rng,
+                ))
+                .expect("triangle");
+                assert_eq!(r.kind, ShapeKind::Triangle, "start {start} ccw {ccw}");
+                assert_eq!(r.rot, 0.0, "start {start} ccw {ccw} seed {seed}: {r:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_turn_a_few_degrees_off_a_quarter_turn_is_made_exact() {
+    let near_zero = Recognition {
+        kind: ShapeKind::Ellipse,
+        x: 0.0,
+        y: 0.0,
+        w: 10.0,
+        h: 10.0,
+        rot: 3.5,
+        confidence: 1.0,
+    };
+    assert_eq!(near_zero.clone().squared_up().rot, 0.0);
+    let near_right = Recognition {
+        rot: 93.0,
+        ..near_zero.clone()
+    };
+    assert_eq!(near_right.squared_up().rot, 90.0);
+    let near_full = Recognition {
+        rot: 358.0,
+        ..near_zero.clone()
+    };
+    assert_eq!(near_full.squared_up().rot, 0.0);
+    let turned = Recognition {
+        rot: 30.0,
+        ..near_zero
+    };
+    assert_eq!(turned.squared_up().rot, 30.0);
+}
+
+#[test]
 fn a_turned_trapezoid_and_parallelogram_keep_their_turn() {
     let mut rng = Rng(61);
     let c = v(300.0, 300.0);

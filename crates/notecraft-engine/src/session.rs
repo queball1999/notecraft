@@ -226,10 +226,18 @@ impl Session {
         self.quick_access.set_below(below);
     }
 
-    /// Use `clock` for the time Insert > Date and Time read. The default is UTC; the desktop
-    /// app installs a local-time clock, and tests install a fixed one.
+    /// Use `clock` for the time Insert > Date and Time read. The default is the machine's
+    /// local time ([`Clock::local`](crate::stamp::Clock::local)); tests install a fixed or
+    /// zoned one.
     pub fn set_clock(&mut self, clock: crate::stamp::Clock) {
         self.clock = clock;
+    }
+
+    /// Minutes the session clock's zone is ahead of UTC now (negative when behind). Times
+    /// kept as UTC instants (file modified times, trash and version times) are shown in this
+    /// zone.
+    pub fn clock_offset_minutes(&self) -> i16 {
+        self.clock.offset_minutes()
     }
 
     /// Use `ids` for the ids new `.notecraft` pages get on their first save. Tests install a

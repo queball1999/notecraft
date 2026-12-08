@@ -136,6 +136,16 @@ fn open_from_index(path: &Path) -> Option<NavOpened> {
     let header = read_notebook_header(path);
     let notebook = notebook_from_sidebar(&header, &sidebar)?;
     let titles = titles_of(&sidebar);
+    // The folder is the truth for the structure: when the index is behind it (a page or
+    // section was added, removed, or renamed since the last refresh, perhaps by another
+    // session), the folder reader gives the tree and the index only supplies the titles.
+    if !tree_matches_folder(path, &notebook) {
+        return Some(NavOpened {
+            opened: open_folder(path).ok()?,
+            titles,
+            onenote: None,
+        });
+    }
     Some(NavOpened {
         opened: OpenedNotebook {
             notebook,
@@ -144,6 +154,68 @@ fn open_from_index(path: &Path) -> Option<NavOpened> {
         titles,
         onenote: None,
     })
+}
+
+/// True when the sections, groups, and page files of `notebook` (read from the index) are the
+/// ones the folder holds now. Only names are listed, one folder at a time; nothing is read, so
+/// this stays cheap on a large notebook. A folder that cannot be listed counts as a mismatch.
+#[cfg(not(target_arch = "wasm32"))]
+fn tree_matches_folder(root: &Path, notebook: &Notebook) -> bool {
+    use std::collections::BTreeSet;
+
+    fn base(id: &str) -> &str {
+        id.rsplit_once('/').map_or(id, |(_, name)| name)
+    }
+    /// The names in `dir`: folders (not hidden, not `attachments`) when `dirs`, else the
+    /// page files.
+    fn names(dir: &Path, dirs: bool) -> Option<BTreeSet<String>> {
+        let mut out = BTreeSet::new();
+        for entry in std::fs::read_dir(dir).ok()? {
+            let Ok(entry) = entry else { continue };
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if name.starts_with('.') {
+                continue;
+            }
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let wanted = if dirs {
+                kind.is_dir() && !name.eq_ignore_ascii_case("attachments")
+            } else {
+                kind.is_file() && notecraft_storage::notebook_dir::page_kind(&name).is_some()
+            };
+            if wanted {
+                out.insert(name);
+            }
+        }
+        Some(out)
+    }
+    fn level(dir: &Path, nodes: &[SectionNode], depth: usize) -> bool {
+        if depth > MAX_GROUP_DEPTH {
+            return false;
+        }
+        let listed: BTreeSet<String> = nodes
+            .iter()
+            .map(|node| match node {
+                SectionNode::Section(s) => base(&s.id).to_owned(),
+                SectionNode::Group(g) => base(&g.id).to_owned(),
+            })
+            .collect();
+        if names(dir, true).as_ref() != Some(&listed) {
+            return false;
+        }
+        nodes.iter().all(|node| match node {
+            SectionNode::Group(g) => level(&dir.join(base(&g.id)), &g.children, depth + 1),
+            SectionNode::Section(s) => {
+                let files: BTreeSet<String> =
+                    s.pages.iter().map(|p| base(&p.id).to_owned()).collect();
+                names(&dir.join(base(&s.id)), false).as_ref() == Some(&files)
+            }
+        })
+    }
+    level(root, &notebook.sections, 0)
 }
 
 /// Page id to frontmatter title for the pages that have one.

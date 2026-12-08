@@ -251,8 +251,8 @@ fn show_enabled(
 
     // Right-click: put the button on the Quick Access Toolbar, or take it off. A button whose
     // click runs a command with no arguments goes there as the command; a color picker as its
-    // control.
-    if let Some(item) = super::qat::item_of(button) {
+    // control. A Coming Soon button is not offered: its toolbar button would do nothing.
+    if let Some(item) = super::qat::item_of(button).filter(|_| !coming_soon) {
         let on = look.quick_access.iter().any(|have| have == item);
         // Its own popup id: a color picker button has a menu popup on the default one.
         Popup::context_menu(&response)

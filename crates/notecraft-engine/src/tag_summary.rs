@@ -146,9 +146,22 @@ pub fn date_text(millis: i64) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
+/// `YYYY-MM-DD` for milliseconds since the Unix epoch, as the calendar day in a zone
+/// `offset_minutes` ahead of UTC (negative when behind), so a page edited at 10 PM in a zone
+/// seven hours behind UTC shows that day, not the next.
+pub fn date_text_in(millis: i64, offset_minutes: i16) -> String {
+    date_text(millis.saturating_add(i64::from(offset_minutes) * 60_000))
+}
+
 /// Put `items` (in notebook order) under headings. `multi` says several notebooks are shown,
-/// so a section heading names its notebook too.
-pub fn group_items(items: Vec<SummaryItem>, group: SummaryGroup, multi: bool) -> Vec<ItemGroup> {
+/// so a section heading names its notebook too. `offset_minutes` is the zone the date headings
+/// are read in (see [`date_text_in`]).
+pub fn group_items(
+    items: Vec<SummaryItem>,
+    group: SummaryGroup,
+    multi: bool,
+    offset_minutes: i16,
+) -> Vec<ItemGroup> {
     // (sort key, group key, heading), in first-seen order of the group key.
     let mut order: Vec<(String, String, String)> = Vec::new();
     let mut members: Vec<Vec<SummaryItem>> = Vec::new();
@@ -173,7 +186,7 @@ pub fn group_items(items: Vec<SummaryItem>, group: SummaryGroup, multi: bool) ->
                 item.page_title.clone(),
             ),
             SummaryGroup::Date => {
-                let label = date_text(item.modified);
+                let label = date_text_in(item.modified, offset_minutes);
                 (label.clone(), label.clone(), label)
             }
         };
@@ -204,7 +217,8 @@ pub fn group_items(items: Vec<SummaryItem>, group: SummaryGroup, multi: bool) ->
 
 /// The items of `roots` in `scope`, relative to `context`, grouped by `group`.
 ///
-/// `tag_name` gives the display name of a tag id. A notebook whose index cannot be read is
+/// `tag_name` gives the display name of a tag id, and `offset_minutes` the zone the date
+/// headings are read in. A notebook whose index cannot be read is
 /// skipped. A scope that needs a page or section that is not selected finds nothing.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn tag_summary(
@@ -214,6 +228,7 @@ pub fn tag_summary(
     group: SummaryGroup,
     only_unchecked: bool,
     tag_name: &dyn Fn(&str) -> String,
+    offset_minutes: i16,
 ) -> TagSummary {
     use notecraft_storage::index::{Index, TagScope};
     use notecraft_storage::index_path;
@@ -292,7 +307,7 @@ pub fn tag_summary(
     summary.truncated = items.len() > MAX_ITEMS;
     items.truncate(MAX_ITEMS);
     let multi = roots.len() > 1 && scope == SearchScope::All;
-    summary.groups = group_items(items, group, multi);
+    summary.groups = group_items(items, group, multi, offset_minutes);
     summary
 }
 
@@ -445,16 +460,26 @@ mod tests {
 
     #[test]
     fn grouping_orders_each_way() {
-        let by_tag = group_items(sample(), SummaryGroup::Tag, false);
+        let by_tag = group_items(sample(), SummaryGroup::Tag, false, 0);
         assert_eq!(labels(&by_tag), [("Idea", 1), ("To Do", 2)]);
-        let by_section = group_items(sample(), SummaryGroup::Section, false);
+        let by_section = group_items(sample(), SummaryGroup::Section, false, 0);
         assert_eq!(labels(&by_section), [("Work", 2), ("Home", 1)]);
-        let by_title = group_items(sample(), SummaryGroup::Title, false);
+        let by_title = group_items(sample(), SummaryGroup::Title, false, 0);
         assert_eq!(labels(&by_title), [("Alpha", 2), ("Beta", 1)]);
-        let by_date = group_items(sample(), SummaryGroup::Date, false);
+        let by_date = group_items(sample(), SummaryGroup::Date, false, 0);
         assert_eq!(labels(&by_date), [("1970-01-04", 2), ("1970-01-02", 1)]);
-        let multi = group_items(sample(), SummaryGroup::Section, true);
+        let multi = group_items(sample(), SummaryGroup::Section, true, 0);
         assert_eq!(multi[0].label, "Notes > Work");
+    }
+
+    #[test]
+    fn dates_follow_the_zone() {
+        // 2026-11-06 03:15 UTC is still 11/5 at 8:15 PM in US Mountain time (-07:00).
+        let millis = 1_793_934_900_000;
+        assert_eq!(date_text(millis), "2026-11-06");
+        assert_eq!(date_text_in(millis, -420), "2026-11-05");
+        assert_eq!(date_text_in(millis, 0), "2026-11-06");
+        assert_eq!(date_text_in(millis, 600), "2026-11-06");
     }
 
     #[test]
@@ -477,7 +502,7 @@ mod tests {
         let mut other = item("idea", "Home", "Odd [name]", 0, "from afar");
         other.page_title = "Odd [name] #x".to_owned();
         let summary = TagSummary {
-            groups: group_items(vec![other], SummaryGroup::Tag, false),
+            groups: group_items(vec![other], SummaryGroup::Tag, false, 0),
             ..TagSummary::default()
         };
         let url = "notecraft://open?notebook=nb_2&page=pg_9";
@@ -496,7 +521,7 @@ mod tests {
         let mut items = sample();
         items.push(checked);
         let summary = TagSummary {
-            groups: group_items(items, SummaryGroup::Tag, false),
+            groups: group_items(items, SummaryGroup::Tag, false, 0),
             ..TagSummary::default()
         };
         let text = summary_page_text(&summary, &|it| {

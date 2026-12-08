@@ -86,16 +86,62 @@ fn matching_bracket(text: &str, open: usize) -> Option<usize> {
 /// Rewrite one quoted file name in the `pages` list of `.section.toml` text. Other keys, and
 /// the same text elsewhere in the file, are left alone. `None` when it is not in the list.
 fn rename_in_section_toml(text: &str, old: &str, new: &str) -> Option<String> {
-    let (start, end) = pages_list_span(text)?;
-    let list = text.get(start..end)?;
+    if let Some((start, end)) = pages_list_span(text) {
+        let list = text.get(start..end)?;
+        for quote in ['"', '\''] {
+            let from = format!("{quote}{old}{quote}");
+            if list.contains(&from) {
+                let replaced = list.replace(&from, &format!("{quote}{new}{quote}"));
+                return Some(format!(
+                    "{}{replaced}{}",
+                    text.get(..start)?,
+                    text.get(end..)?
+                ));
+            }
+        }
+        return None;
+    }
+    rename_in_page_tables(text, old, new)
+}
+
+/// The same rewrite for the table form NoteCraft itself writes: one `[[pages]]` table per
+/// page with a `file = "..."` line. Only that line of the matching table changes.
+fn rename_in_page_tables(text: &str, old: &str, new: &str) -> Option<String> {
+    let mut in_pages = false;
+    let mut out = String::with_capacity(text.len() + new.len());
+    let mut changed = false;
+    for line in text.split_inclusive('\n') {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            in_pages = trimmed
+                .split('#')
+                .next()
+                .is_some_and(|header| header.trim() == "[[pages]]");
+        } else if in_pages && !changed {
+            if let Some(rewritten) = rename_file_line(line, old, new) {
+                out.push_str(&rewritten);
+                changed = true;
+                continue;
+            }
+        }
+        out.push_str(line);
+    }
+    changed.then_some(out)
+}
+
+/// `line` (`file = "old"`, any spacing, with an optional trailing comment) with `old` replaced
+/// by `new`, or `None` when the line is not that key with that value.
+fn rename_file_line(line: &str, old: &str, new: &str) -> Option<String> {
+    let rest = line.trim_start().strip_prefix("file")?;
+    let value = rest.trim_start().strip_prefix('=')?.trim_start();
     for quote in ['"', '\''] {
         let from = format!("{quote}{old}{quote}");
-        if list.contains(&from) {
-            let replaced = list.replace(&from, &format!("{quote}{new}{quote}"));
+        if value.starts_with(&from) {
+            let at = line.len() - value.len();
             return Some(format!(
-                "{}{replaced}{}",
-                text.get(..start)?,
-                text.get(end..)?
+                "{}{quote}{new}{quote}{}",
+                line.get(..at)?,
+                value.get(from.len()..)?
             ));
         }
     }
@@ -303,6 +349,23 @@ mod tests_kind {
         let back = change_page_kind(dir.path(), "Sec/A.notecraft", "plain").unwrap();
         assert_eq!(back, "Sec/A.md");
         assert_eq!(std::fs::read_to_string(sec.join("A.md")).unwrap(), "plain");
+    }
+
+    #[test]
+    fn the_table_form_of_the_page_list_follows_a_conversion() {
+        // This is the form NoteCraft writes itself, so `run --page` must keep it current.
+        let dir = tempfile::TempDir::new().unwrap();
+        let sec = dir.path().join("Sec");
+        std::fs::create_dir_all(&sec).unwrap();
+        std::fs::write(sec.join("A.md"), "old").unwrap();
+        let toml = "format = 1\nkind = \"section\"\n\n[[pages]]\nfile = \"B.md\"\nlevel = 0\n\n[[pages]]\nfile = \"A.md\" # mine\nlevel = 1\n\n[other]\nfile = \"A.md\"\n";
+        std::fs::write(sec.join(".section.toml"), toml).unwrap();
+        let rel = change_page_kind(dir.path(), "Sec/A.md", "new").unwrap();
+        assert_eq!(rel, "Sec/A.notecraft");
+        assert_eq!(
+            std::fs::read_to_string(sec.join(".section.toml")).unwrap(),
+            toml.replace("file = \"A.md\" # mine", "file = \"A.notecraft\" # mine")
+        );
     }
 
     #[test]
