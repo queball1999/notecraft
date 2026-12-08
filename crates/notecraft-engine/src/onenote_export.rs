@@ -658,9 +658,39 @@ fn unreadable_items(report: &mut ExportReport, unreadable: &[String]) {
 }
 
 impl Collected {
-    /// Add a section with the conversion report page `source` (markdown text) to the notebook.
-    /// Its name is "Conversion report", numbered when a section has it already.
+    /// Add the conversion report page `source` (markdown text) to the notebook. A top-level
+    /// "Conversion report" section of an earlier conversion is reused: the page replaces its
+    /// page titled "Conversion report" (keeping that page's GUID), or goes first, so converting
+    /// back and forth keeps one report section (hand check A.6, docs/onenote-write.md section
+    /// 29). Otherwise a new section is added.
     pub fn add_report_section(&mut self, source: String) {
+        use crate::convert_report::REPORT_TITLE;
+        let existing = self
+            .notebook
+            .sections
+            .iter_mut()
+            .find(|s| s.name.trim().eq_ignore_ascii_case(REPORT_TITLE));
+        if let Some(section) = existing {
+            let fresh = |guid: Option<String>| ExportPage {
+                title: REPORT_TITLE.to_owned(),
+                level: 1,
+                source: source.clone(),
+                guid,
+                ..ExportPage::default()
+            };
+            match section
+                .pages
+                .iter_mut()
+                .find(|p| p.title.trim().eq_ignore_ascii_case(REPORT_TITLE))
+            {
+                Some(page) => *page = fresh(page.guid.take()),
+                None => {
+                    section.pages.insert(0, fresh(None));
+                    self.pages += 1;
+                }
+            }
+            return;
+        }
         let name = crate::convert_report::unique_title(
             self.notebook.sections.iter().map(|s| s.name.as_str()),
         );

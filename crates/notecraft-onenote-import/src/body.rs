@@ -265,13 +265,31 @@ impl PageCtx<'_> {
             }
             rows.push(cells);
         }
-        let header = vec![
-            Cell {
-                span: Span::default(),
-                runs: Vec::new(),
-            };
-            cols
-        ];
+        // [MS-ONE] gives jcidTableNode (2.2.26) no header row property, and none was found in
+        // a OneNote table (S11, observed). A table whose first row is all bold text is read
+        // as having a header row: that is how NoteCraft writes a markdown header (the only
+        // difference from a body row), and OneNote's own API reports such a table as having
+        // a header row (hand check on 662690f, docs/onenote-write.md section 29). Any other
+        // table gets the empty header NoteCraft hides.
+        let header = match take_bold_header(&mut rows) {
+            Some(mut first) => {
+                first.resize(
+                    cols,
+                    Cell {
+                        span: Span::default(),
+                        runs: Vec::new(),
+                    },
+                );
+                first
+            }
+            None => vec![
+                Cell {
+                    span: Span::default(),
+                    runs: Vec::new(),
+                };
+                cols
+            ],
+        };
         Some(blk(BlockKind::Table(Table {
             align: vec![Align::None; cols],
             header,
@@ -505,4 +523,29 @@ fn push_joined(out: &mut Vec<(Block, Option<Align>)>, b: Block, a: Option<Align>
         }
     }
     out.push((b, a));
+}
+
+/// The first row of `rows` as a markdown header, taken out of `rows`, when it is a header
+/// row: the table has a body row after it, the row has text, and every run with text is
+/// bold (pictures and files are not header text). The bold is dropped, since a markdown
+/// header is shown bold anyway.
+fn take_bold_header(rows: &mut Vec<Vec<Cell>>) -> Option<Vec<Cell>> {
+    if rows.len() < 2 {
+        return None;
+    }
+    let first = rows.first()?;
+    let texts = || {
+        first
+            .iter()
+            .flat_map(|c| c.runs.iter())
+            .filter(|r| !r.text.trim().is_empty() || r.image)
+    };
+    if texts().next().is_none() || !texts().all(|r| r.bold && !r.image && r.link.is_none()) {
+        return None;
+    }
+    let mut first = rows.remove(0);
+    for run in first.iter_mut().flat_map(|c| c.runs.iter_mut()) {
+        run.bold = false;
+    }
+    Some(first)
 }

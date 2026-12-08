@@ -36,8 +36,10 @@ reader changes (record it in docs/onenote-import.md "As built").
    placeholder ids 0x3330, 0x3333, 0x3334. Section color and notebook color are not read.
 3. Section color: NotebookColor on jcidSectionMetaData has no PropertyID in the specifications,
    so `Section.color` is always `None` for now.
-4. Compact ids: `GidTable::resolve` treats compact id 0 as null unless the table has an entry at
-   index 0; the builder starts indices at 1.
+4. Compact ids: `GidTable::resolve` treats compact id 0 as null, also when the table has an
+   entry at index 0 (OneNote's tables start at 0, and no object is declared with n = 0;
+   docs/onenote-write.md section 29). The builder starts indices at 1, or at 0 with
+   `build_store_gid_from_zero`.
 5. `FileDataStoreObject` padding: FileData is padded to 8 bytes, the header part is 36 bytes
    ([MS-ONESTORE] 2.6.13). Check a real `<ifndf>` file.
 6. `<file>` references: the reader asks the caller for the name after the `<file>` prefix and

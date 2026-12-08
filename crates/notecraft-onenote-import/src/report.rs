@@ -235,7 +235,7 @@ impl Report {
         out.push_str("## Never imported\n\n");
         out.push_str("- Ink pen tip and height: NoteCraft pens are round. Shapes OneNote drew (lines, rectangles, ovals) come in as plain strokes of their outline; the shape type, fill, and line weight are not read. Pages that had any are listed above.\n");
         out.push_str("- Section and notebook colors: not carried over.\n");
-        out.push_str("- Table header rows: the files seen so far do not mark them. Picture crop and rotation are already part of the picture data. Merged cells, column widths, shading, and hidden borders are read but a markdown table cannot show them (tables that had them are listed above).\n");
+        out.push_str("- Table header rows: the file has no header row flag, so a first row that is all bold becomes the markdown header. Picture crop and rotation are already part of the picture data. Merged cells, column widths, shading, and hidden borders are read but a markdown table cannot show them (tables that had them are listed above).\n");
         out.push_str("- Page authors, page version history, and the recycle bin: NoteCraft keeps its own history.\n");
         out.push_str("- Password protected sections and pages: unlock them in OneNote first.\n");
         out

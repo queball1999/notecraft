@@ -345,6 +345,28 @@ pub struct Gid {
     pub guids: Vec<Guid>,
 }
 
+thread_local! {
+    /// When set, the global identification tables the builder writes start at index 0, as
+    /// OneNote's and NoteCraft's do (observed), instead of 1.
+    static GID_FROM_ZERO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Build with global identification tables that start at index 0 (see [`GID_FROM_ZERO`]).
+pub fn build_store_gid_from_zero(spec: &StoreSpec) -> Vec<u8> {
+    GID_FROM_ZERO.with(|z| z.set(true));
+    let out = build_store(spec);
+    GID_FROM_ZERO.with(|z| z.set(false));
+    out
+}
+
+fn gid_base() -> u32 {
+    if GID_FROM_ZERO.with(|z| z.get()) {
+        0
+    } else {
+        1
+    }
+}
+
 impl Gid {
     /// Compact id of an extended GUID ([MS-ONESTORE] 2.2.2): n in the low byte, index above.
     pub fn compact(&mut self, e: ExGuid) -> u32 {
@@ -359,7 +381,7 @@ impl Gid {
                 self.guids.len() - 1
             }
         } as u32
-            + 1;
+            + gid_base();
         (idx << 8) | (e.n & 0xFF)
     }
 }
@@ -569,7 +591,7 @@ fn gid_nodes(gid: &Gid, toc: bool) -> Vec<Node> {
         Node::plain(0x022, Vec::new())
     });
     for (i, g) in gid.guids.iter().enumerate() {
-        let mut d = u32le(i as u32 + 1).to_vec();
+        let mut d = u32le(i as u32 + gid_base()).to_vec();
         d.extend_from_slice(&g.0);
         n.push(Node::plain(0x024, d));
     }
