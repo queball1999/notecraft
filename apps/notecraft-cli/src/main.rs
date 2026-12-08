@@ -95,7 +95,9 @@ COMMANDS:
   notecraft-cli run [--sample] --cmd 'id={json}' [--cmd ...]
                                             run commands headlessly, in order, on an empty
                                             session (or the sample notebooks with --sample);
-                                            prints one JSON result per command
+                                            prints one JSON result per command; saves
+                                            nothing, so in a notebook folder it exits 2
+                                            and asks for --page
   notecraft-cli mcp [--allow-destructive]   serve a notebook to AI agents over stdio (Model Context
                                             Protocol, JSON-RPC lines on stdin and stdout);
                                             deleting and moving tools stay off unless
@@ -104,7 +106,8 @@ COMMANDS:
   notecraft-cli --version
 
 EXIT CODES:
-  0 success, 1 error, 2 bad arguments, 3 unknown command, 4 command is Coming Soon,
+  0 success, 1 error, 2 bad arguments (also a page name that matches more than one page),
+  3 not found (notebook, section, page, or command id), 4 command is Coming Soon,
   5 the page file changed on disk (nothing was written), 6 input too large; convert also
   exits 3 when it needs --yes
 ";
@@ -459,7 +462,21 @@ fn run(globals: &Globals, rest: &[String]) -> ExitCode {
         return run_page::run_on_page(globals, page, cmds);
     }
     if globals.notebook.is_some() {
-        return bad_args("--notebook needs --page: run without --page works on an empty session");
+        return bad_args(
+            "--notebook needs --page: run without --page works on an empty session and saves nothing",
+        );
+    }
+    // In a notebook folder a bare `run` would look like it edits that notebook, but it works
+    // on an empty session and saves nothing: refuse rather than drop what was typed.
+    if !sample && notebook::locate(None).is_ok() {
+        return fail(
+            globals,
+            &Failure::new(
+                code::BAD_ARGS,
+                "run without --page works on an empty session and saves nothing; to edit this \
+                 notebook, pass --page <page> (a page id, path, or link target)",
+            ),
+        );
     }
     let registry = Registry::builtin();
     let mut session = Session::new();
@@ -471,6 +488,10 @@ fn run(globals: &Globals, rest: &[String]) -> ExitCode {
     let tags = tags_store::load(&mut session);
     let result = run_commands(&registry, &mut session, cmds, globals.quiet);
     tags.save(&session);
+    // A notebook opened by a command (file.open_notebook) and edited is still not saved here.
+    if session.has_unsaved_changes() && !globals.quiet {
+        err("notecraft-cli: pages were changed but not saved: run without --page saves nothing; use --page <page> to edit and save a page");
+    }
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(code) => ExitCode::from(code),

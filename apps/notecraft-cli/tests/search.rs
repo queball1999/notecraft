@@ -292,6 +292,25 @@ fn search_sees_edits_without_a_separate_index_run() {
 }
 
 #[test]
+fn snippets_are_plain_text_without_markers_or_html() {
+    let nb = notebook();
+    let p = path(&nb);
+    write(
+        nb.path(),
+        "Home/Budget.md",
+        "# Budget\n\n<!-- notecraft:container id=c1 x=10 y=20 -->\nThe **budget** <!-- aside --> review\n\n<details>\nmore budget lines\n</details>\n",
+    );
+    let value = json(&cli(&["search", "budget", "--json", &p]));
+    let snippet = value["hits"][0]["snippet"].as_str().unwrap();
+    assert!(snippet.contains("budget"), "{snippet}");
+    for markup in ["<!--", "-->", "notecraft:", "<details>", "**"] {
+        assert!(!snippet.contains(markup), "{markup} in {snippet}");
+    }
+    let text = stdout(&cli(&["search", "budget", &p]));
+    assert!(!text.contains("<!--"), "{text}");
+}
+
+#[test]
 fn check_separates_ambiguous_missing_and_alias_links() {
     let nb = tempfile::tempdir().unwrap();
     let root = nb.path();

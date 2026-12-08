@@ -426,3 +426,56 @@ fn run_with_a_page_needs_a_notebook_and_rejects_sample() {
     let output = cli(&["run", "--notebook", &path, "--page", "Monday"]);
     assert_eq!(output.status.code(), Some(2));
 }
+
+#[test]
+fn run_without_a_page_in_a_notebook_folder_refuses_instead_of_dropping_the_text() {
+    let nb = basic_copy();
+    let before = std::fs::read_to_string(nb.path().join("Journal").join("Monday.md")).ok();
+    let typed = r#"text.insert={"text":"lost words"}"#;
+    let output = cli_in(nb.path(), &["run", "--cmd", typed]);
+    assert_eq!(output.status.code(), Some(2));
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(message.contains("--page"), "{message}");
+    assert!(message.contains("saves nothing"), "{message}");
+    assert!(stdout(&output).is_empty(), "no command ran");
+    let output = cli_in(nb.path(), &["run", "--json", "--cmd", typed]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(json(&output)["error"], "invalid_args");
+    // Nothing anywhere in the notebook holds the text.
+    assert_eq!(
+        std::fs::read_to_string(nb.path().join("Journal").join("Monday.md")).ok(),
+        before
+    );
+    // --sample is still a sandbox, wherever it runs.
+    let output = cli_in(nb.path(), &["run", "--sample", "--cmd", "view.zoom_in"]);
+    assert_eq!(output.status.code(), Some(0));
+    // With --page the text is typed and saved.
+    let output = cli_in(nb.path(), &["run", "--page", "Monday", "--cmd", typed]);
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let saved = cli_in(nb.path(), &["text", "Monday"]);
+    assert!(stdout(&saved).contains("lost words"), "{}", stdout(&saved));
+}
+
+#[test]
+fn a_missing_page_is_not_found_as_the_help_and_docs_say() {
+    let nb = basic_copy();
+    let output = cli(&[
+        "text",
+        "No such page",
+        "--json",
+        "--notebook",
+        &path_arg(&nb),
+    ]);
+    assert_eq!(output.status.code(), Some(3));
+    assert_eq!(json(&output)["error"], "not_found");
+    let help = stdout(&cli(&["--help"]));
+    assert!(
+        help.contains("3 not found (notebook, section, page, or command id)"),
+        "{help}"
+    );
+    let docs: PathBuf = [env!("CARGO_MANIFEST_DIR"), "..", "..", "docs", "cli.md"]
+        .iter()
+        .collect();
+    let docs = std::fs::read_to_string(docs).unwrap();
+    assert!(docs.contains("| 3 | Not found (notebook, section, page, command id)"));
+}
