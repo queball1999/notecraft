@@ -89,7 +89,17 @@ fn the_customize_menu_adds_and_removes_commands() {
 
 #[test]
 fn a_ribbon_button_can_be_added_from_its_context_menu() {
-    let mut h = harness(AppShell::new());
+    let mut shell = AppShell::new();
+    shell.set_page_source(notecraft_engine::mock::WELCOME_ID, "Some text\n");
+    let mut h = harness(shell);
+    // Cut is grayed out until text is selected, as in OneNote.
+    h.state_mut()
+        .dispatch("text.set_caret", serde_json::json!({ "at": 0 }));
+    h.state_mut().dispatch(
+        "text.set_caret",
+        serde_json::json!({ "at": 4, "extend": true }),
+    );
+    h.run_steps(4);
     h.get_by_label("Cut").click_secondary();
     h.run_steps(4);
     h.get_by_label("Add to Quick Access Toolbar").click();

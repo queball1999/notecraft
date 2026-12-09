@@ -96,6 +96,11 @@ pub struct Look<'a> {
     /// Whether Back and Forward have a page to go to.
     pub can_back: bool,
     pub can_forward: bool,
+    /// Text is selected, so Cut and Copy have something to take; they are grayed out when not,
+    /// as in OneNote.
+    pub can_copy: bool,
+    /// Full Page View is on. Otherwise the View tab shows Normal View pressed.
+    pub full_page: bool,
     /// The command ids on the Quick Access Toolbar, in order.
     pub quick_access: &'a [String],
     /// The Quick Access Toolbar is shown below the ribbon instead of above it.

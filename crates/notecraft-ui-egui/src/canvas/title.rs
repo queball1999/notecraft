@@ -84,6 +84,7 @@ pub(super) fn show(
     if edit.as_ref().is_some_and(|e| e.page != page) || !editable {
         *edit = None;
     }
+    date_label(ui, map, created);
     let Some(editing) = edit.as_mut() else {
         draw(ui.painter(), map, title, created, tokens);
         if !editable {
@@ -158,6 +159,27 @@ pub(super) fn show(
         });
     }
     into_body
+}
+
+/// The date and time line as a label screen readers and UI tests find, as OneNote shows it
+/// under the title ("Thursday, July 24, 2025   8:00 AM"). Nothing for a page with no time.
+fn date_label(ui: &mut egui::Ui, map: PageToScreen, (date, time): (&str, &str)) {
+    if date.is_empty() && time.is_empty() {
+        return;
+    }
+    let at = layout(map);
+    let font = FontId::proportional(DATE_SIZE * map.zoom);
+    let width = |s: &str| {
+        ui.painter()
+            .layout_no_wrap(s.to_owned(), font.clone(), egui::Color32::WHITE)
+            .size()
+    };
+    let (d, t) = (width(date), width(time));
+    let size = egui::vec2(d.x + TIME_GAP * map.zoom + t.x, d.y.max(t.y));
+    let rect = egui::Rect::from_min_size(at.date, size);
+    let response = ui.interact(rect, ui.id().with("page-date"), egui::Sense::hover());
+    let text = format!("{date} {time}");
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &text));
 }
 
 /// Draw the title area for a page titled `title`, created at `date` and `time`.

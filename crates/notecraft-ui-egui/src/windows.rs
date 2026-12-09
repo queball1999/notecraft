@@ -42,6 +42,15 @@ pub(crate) fn title(session: &Session) -> String {
     }
 }
 
+/// The main window's title: the page shown, as OneNote shows "<Page> - OneNote", or just
+/// NoteCraft with no page.
+pub(crate) fn main_title(session: &Session) -> String {
+    match session.current_page().map(|p| p.title.trim()) {
+        Some(page) if !page.is_empty() => tr_args("window-title-page", &[("page", page.into())]),
+        _ => tr("window-title"),
+    }
+}
+
 /// Draw window `id` into `ui`, with its selection already in place in `session`. Pushes the
 /// commands clicked onto `clicked`.
 pub(crate) fn show(

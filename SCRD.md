@@ -278,11 +278,11 @@ Hours are summed bottom-up from every PR in [build_plan/](build_plan/README.md);
 | 0 | UI shell | 284-474 | 9-16 weeks | internal 0.0.1 |
 | 1 | Core engine | 456-776 | 15-26 weeks | v0.0.2 alpha |
 | 2 | Page links, search, note tags | 134-230 | 4-8 weeks | v0.0.3 |
-| 3 | Polish and parity | 1,248-2,138 | 42-71 weeks | v0.0.4 beta |
+| 3 | Polish and parity | 1,350-2,321 | 45-77 weeks | v0.0.4 beta |
 | Hardening | Beta hardening | 80-160 | 3-6 weeks | v0.0.5 |
 | 4 | Remaining parity | 508-952 | 17-32 weeks | full OneNote parity, v0.1.0 (plan complete) |
-| Total to hardening (v0.0.5) | | 2,257-3,876 | 75-129 weeks | |
-| Total to full parity (v0.1.0) | | 2,765-4,828 | 92-161 weeks | |
+| Total to hardening (v0.0.5) | | 2,359-4,059 | 79-135 weeks | |
+| Total to full parity (v0.1.0) | | 2,867-5,011 | 96-167 weeks | |
 
 ### Phase -1: scaffolding and CI/CD
 
@@ -505,3 +505,4 @@ This SCRD is a living document. Features marked "Coming Soon" are updated as imp
 | 2026-10-15 | 0 | Command line and MCP server added to the build plan (maintainer decision); estimates updated. |
 | 2026-11-05 | 2 | Release numbering stays on 0.0.x until the plan is complete (v0.1.0). |
 | 2026-12-07 | 3 | Maintainer decision: NoteCraft's native storage format becomes OneNote's own (`.one`, `.onetoc2`, `.onepkg`). Markdown becomes an import, export, and interchange format. New notebooks are created in OneNote format; opening or importing markdown asks once, converts, and keeps a backup; any notebook, section, or page can be saved or exported as markdown. The gaps that would lose data are closed first (PR 3.21). Target line, summary, sections 2, 3, 4.3, 4.5, 4.9, 6, 10, and 14 rewritten; Phase 3 estimate 1,248-2,138 hours. |
+| 2026-12-09 | 3 | Phase 3 estimate 1,350-2,321 hours (PR 3.22, OneNote UI parity round); totals 2,359-4,059 to v0.0.5 and 2,867-5,011 to full parity. |

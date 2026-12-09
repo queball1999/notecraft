@@ -70,9 +70,9 @@ pub(super) fn show_strip(
         let response = Tab::new(id, &tab.title(), selected)
             .focus_stroke(Stroke::new(1.5, t.accent))
             .show_at(ui, rect, |ui, response| {
-                let (fill, text) = if is_file {
-                    (t.accent, t.accent_text)
-                } else if selected {
+                // File is plain text like the other tabs, as in OneNote for Microsoft 365, in
+                // every preset.
+                let (fill, text) = if selected {
                     (t.ribbon_bg, t.ribbon_text)
                 } else if response.hovered() {
                     (mix(t.ribbon_tab_bg, strip_text, 0.12), strip_text)

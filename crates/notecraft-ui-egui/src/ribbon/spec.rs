@@ -878,15 +878,16 @@ const INSERT_GROUPS: &[Group] = &[
     Group {
         name: "ribbon-insert-group-images",
         columns: &[
-            Column::Large(Button::large(
-                "ribbon-insert-pictures",
-                Icon::Picture,
-                ids::INSERT_PICTURE,
-            )),
+            // OneNote's order: Screen Clipping, then Pictures.
             Column::Large(Button::large(
                 "ribbon-insert-screen-clipping",
                 Icon::ScreenClipping,
                 ids::INSERT_SCREEN_CLIPPING,
+            )),
+            Column::Large(Button::large(
+                "ribbon-insert-pictures",
+                Icon::Picture,
+                ids::INSERT_PICTURE,
             )),
         ],
     },
@@ -915,15 +916,24 @@ const INSERT_GROUPS: &[Group] = &[
     },
     Group {
         name: "ribbon-insert-group-time-stamp",
-        columns: &[Column::Stack(&[
-            Button::small("ribbon-insert-date", Icon::Date, ids::INSERT_DATE),
-            Button::small("ribbon-insert-time", Icon::Time, ids::INSERT_TIME),
-            Button::small(
+        // Three large buttons, as in OneNote.
+        columns: &[
+            Column::Large(Button::large(
+                "ribbon-insert-date",
+                Icon::Date,
+                ids::INSERT_DATE,
+            )),
+            Column::Large(Button::large(
+                "ribbon-insert-time",
+                Icon::Time,
+                ids::INSERT_TIME,
+            )),
+            Column::Large(Button::large(
                 "ribbon-insert-date-and-time",
                 Icon::DateTime,
                 ids::INSERT_DATE_TIME,
-            ),
-        ])],
+            )),
+        ],
     },
     Group {
         name: "ribbon-insert-group-pages",
@@ -1116,16 +1126,23 @@ const DRAW_GROUPS: &[Group] = &[
     },
     Group {
         name: "ribbon-draw-group-selection",
-        columns: &[Column::Stack(&[
-            Button::small("ribbon-draw-select", Icon::Select, ids::DRAW_TYPE),
-            Button::small("ribbon-draw-lasso-select", Icon::Lasso, ids::DRAW_LASSO),
-            Button::small(
-                "ribbon-draw-arrange",
-                Icon::Arrange,
-                ids::DRAW_BRING_FORWARD,
-            )
-            .dropdown(ARRANGE),
-        ])],
+        // Select is a large button that shows when it is the tool, as in OneNote.
+        columns: &[
+            Column::Large(Button::large(
+                "ribbon-draw-select",
+                Icon::Select,
+                ids::DRAW_TYPE,
+            )),
+            Column::Stack(&[
+                Button::small("ribbon-draw-lasso-select", Icon::Lasso, ids::DRAW_LASSO),
+                Button::small(
+                    "ribbon-draw-arrange",
+                    Icon::Arrange,
+                    ids::DRAW_BRING_FORWARD,
+                )
+                .dropdown(ARRANGE),
+            ]),
+        ],
     },
     Group {
         name: "ribbon-draw-group-drawing-tools",
@@ -1142,17 +1159,14 @@ const DRAW_GROUPS: &[Group] = &[
     },
     Group {
         name: "ribbon-draw-group-input-mode",
-        columns: &[Column::Rows(&[
-            &[Button::icon(
-                "ribbon-draw-panning-hand",
-                Icon::PanHand,
-                ids::DRAW_PAN,
-            )],
-            &[Button::icon(
+        // Labeled, as OneNote shows Panning Hand.
+        columns: &[Column::Stack(&[
+            Button::small("ribbon-draw-panning-hand", Icon::PanHand, ids::DRAW_PAN),
+            Button::small(
                 "ribbon-draw-draw-with-touch",
                 Icon::DrawTouch,
                 ids::DRAW_TOUCH,
-            )],
+            ),
         ])],
     },
     Group {

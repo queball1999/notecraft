@@ -80,6 +80,8 @@ pub mod themes;
 pub mod toast;
 #[cfg(test)]
 mod touch_tests;
+#[cfg(test)]
+mod ui_parity_tests;
 mod whats_new;
 #[cfg(test)]
 mod window_tests;
