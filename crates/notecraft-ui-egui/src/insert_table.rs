@@ -155,6 +155,78 @@ impl InsertTable {
     }
 }
 
+/// The dialog as an agent sees it, and its buttons by id (docs/control-protocol.md 3.2).
+impl InsertTable {
+    pub(crate) fn agent_view(&self) -> Option<crate::agent::AgentDialog> {
+        if !self.open {
+            return None;
+        }
+        Some(
+            crate::agent::AgentDialog::new("insert_table", title(), &["ok", "cancel"]).with_detail(
+                serde_json::json!({
+                    "columns": self.columns,
+                    "rows": self.rows,
+                    "max_columns": MAX_COLUMNS,
+                    "max_rows": MAX_ROWS,
+                }),
+            ),
+        )
+    }
+
+    pub(crate) fn agent_close(&mut self) {
+        self.open = false;
+    }
+
+    /// Press `button`: the same as clicking it. `rows` and `columns` in `args` are typed into
+    /// the fields first.
+    pub(crate) fn agent_answer(
+        &mut self,
+        button: &str,
+        args: &Map<String, Value>,
+        out: &mut Vec<Clicked>,
+    ) -> Result<(), String> {
+        if !self.open {
+            return Err("no dialog is open".to_owned());
+        }
+        match button {
+            "ok" => {
+                if let Some(n) = args.get("columns").and_then(Value::as_u64) {
+                    self.columns = n.to_string();
+                }
+                if let Some(n) = args.get("rows").and_then(Value::as_u64) {
+                    self.rows = n.to_string();
+                }
+                let (Some(columns), Some(rows)) = (
+                    parse_size(&self.columns, MAX_COLUMNS),
+                    parse_size(&self.rows, MAX_ROWS),
+                ) else {
+                    return Err(format!(
+                        "columns must be 1 to {MAX_COLUMNS} and rows 1 to {MAX_ROWS}"
+                    ));
+                };
+                let mut table = Map::new();
+                table.insert("rows".to_owned(), Value::from(rows));
+                table.insert("columns".to_owned(), Value::from(columns));
+                out.push(Clicked {
+                    command: ids::INSERT_TABLE,
+                    args: Value::Object(table),
+                });
+                self.open = false;
+                Ok(())
+            }
+            "cancel" => {
+                self.open = false;
+                Ok(())
+            }
+            other => Err(crate::agent::unknown_button(
+                "insert_table",
+                other,
+                &["ok", "cancel"],
+            )),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

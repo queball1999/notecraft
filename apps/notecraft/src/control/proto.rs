@@ -65,9 +65,18 @@ impl RpcError {
 /// What the UI thread is asked to do. `auth` and unknown methods never get this far.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
-    CommandRun { id: String, args: Value },
+    CommandRun {
+        id: String,
+        args: Value,
+    },
     Screenshot,
-    WaitIdle { timeout: Duration },
+    WaitIdle {
+        timeout: Duration,
+    },
+    /// `state.get`: the window's state, or the part at a dotted `path`.
+    State {
+        path: Option<String>,
+    },
 }
 
 /// What the UI thread answers.
@@ -144,6 +153,19 @@ impl Connection {
                 Ok(timeout) => Step::Forward {
                     id,
                     request: Request::WaitIdle { timeout },
+                },
+                Err(error) => Step::Reply(error_line(&id, &error)),
+            },
+            "help" | "methods" => Step::Reply(result_line(&id, &help(&self.version))),
+            "command.list" => Step::Reply(result_line(&id, &command_list())),
+            "command.find" | "find_commands" => match command_find(&params) {
+                Ok(found) => Step::Reply(result_line(&id, &found)),
+                Err(error) => Step::Reply(error_line(&id, &error)),
+            },
+            "state.get" | "state" => match state_params(&params) {
+                Ok(path) => Step::Forward {
+                    id,
+                    request: Request::State { path },
                 },
                 Err(error) => Step::Reply(error_line(&id, &error)),
             },
@@ -253,6 +275,166 @@ fn command_run_params(params: &Value) -> Result<Request, RpcError> {
         id: id.to_owned(),
         args,
     })
+}
+
+/// Every method, for `help` (docs/control-protocol.md section 3): name, aliases, params,
+/// result, and what it does.
+const METHODS: &[(&str, &[&str], &str, &str, &str)] = &[
+    (
+        "auth",
+        &[],
+        "token: the 64 hex characters in control.token in the settings folder",
+        "ok, version, protocol",
+        "Must be the first request; anything else first, or a wrong token, closes the connection.",
+    ),
+    (
+        "help",
+        &["methods"],
+        "none",
+        "protocol, version, framing, auth, methods",
+        "This list.",
+    ),
+    (
+        "command.list",
+        &[],
+        "none",
+        "count, commands (id, label, description, status, shortcut, undoable, destructive, input_schema)",
+        "Every command in the registry, sorted by id.",
+    ),
+    (
+        "command.find",
+        &["find_commands"],
+        "query (words to match in id, label, description), limit (default 20, at most 200), include_coming_soon (default false)",
+        "count, commands, as command.list",
+        "Search the commands, best match first; each comes with the JSON Schema of its args.",
+    ),
+    (
+        "command.run",
+        &[],
+        "id, args (an object matching the command's input_schema)",
+        "the command's result, or {canceled: true} when a file picker was canceled",
+        "Run a command through the same path as a ribbon button. Pass a path to file commands so no picker opens. dialog.close and dialog.answer press dialog buttons.",
+    ),
+    (
+        "state.get",
+        &["state"],
+        "path (optional, dotted, for example page.id or dialogs.0.buttons)",
+        "the state object, or the value at path",
+        "Notebook, section, page, caret (byte offsets), selected objects, tool, open dialogs with their button ids, backstage, toasts, unsaved pages, theme and zoom.",
+    ),
+    (
+        "wait.idle",
+        &[],
+        "timeout_ms (default 5000, at most 60000)",
+        "ok",
+        "Answers at the end of the first frame with no repaint pending.",
+    ),
+    (
+        "screenshot",
+        &[],
+        "none",
+        "png (base64)",
+        "The next rendered frame of the window.",
+    ),
+];
+
+/// The `help` result.
+pub fn help(version: &str) -> Value {
+    let methods: Vec<Value> = METHODS
+        .iter()
+        .map(|(name, aliases, params, result, description)| {
+            json!({
+                "name": name,
+                "aliases": aliases,
+                "params": params,
+                "result": result,
+                "description": description,
+            })
+        })
+        .collect();
+    json!({
+        "protocol": PROTOCOL,
+        "version": version,
+        "framing": "newline-delimited JSON-RPC 2.0 over TCP on 127.0.0.1, one object per line, at most 16 MiB",
+        "auth": "send {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"auth\",\"params\":{\"token\":\"<contents of control.token>\"}} first",
+        "methods": methods,
+    })
+}
+
+/// The `command.list` result.
+pub fn command_list() -> Value {
+    use notecraft_engine::cmd::{discover, Registry};
+    let registry = Registry::builtin();
+    let list: Vec<Value> = registry.specs().map(discover::spec_json).collect();
+    json!({ "count": list.len(), "commands": list })
+}
+
+/// The `command.find` result.
+pub fn command_find(params: &Value) -> Result<Value, RpcError> {
+    use notecraft_engine::cmd::{discover, Registry};
+    let query = match params.get("query") {
+        None | Some(Value::Null) => "",
+        Some(Value::String(q)) => q.as_str(),
+        Some(_) => return Err(RpcError::invalid_params("query must be a string")),
+    };
+    let limit = match params.get("limit") {
+        None | Some(Value::Null) => discover::DEFAULT_FIND,
+        Some(v) => v
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|n| *n >= 1)
+            .ok_or_else(|| RpcError::invalid_params("limit must be a whole number from 1"))?,
+    };
+    let coming_soon = match params.get("include_coming_soon") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => {
+            return Err(RpcError::invalid_params(
+                "include_coming_soon must be true or false",
+            ))
+        }
+    };
+    let registry = Registry::builtin();
+    let list: Vec<Value> = discover::find(&registry, query, limit, coming_soon)
+        .into_iter()
+        .map(discover::spec_json)
+        .collect();
+    Ok(json!({ "count": list.len(), "commands": list }))
+}
+
+/// Longest `state.get` path, in bytes.
+const MAX_PATH: usize = 256;
+
+fn state_params(params: &Value) -> Result<Option<String>, RpcError> {
+    match params.get("path") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(path)) if path.len() <= MAX_PATH => {
+            Ok(Some(path.clone()).filter(|p| !p.is_empty()))
+        }
+        Some(_) => Err(RpcError::invalid_params(
+            "path must be a string of at most 256 bytes",
+        )),
+    }
+}
+
+/// The value at a dotted `path` in `state` (a number indexes an array), or `not_found`.
+pub fn select_path(state: Value, path: Option<&str>) -> Result<Value, RpcError> {
+    let Some(path) = path else {
+        return Ok(state);
+    };
+    let mut at = &state;
+    for part in path.split('.') {
+        let next = match at {
+            Value::Object(map) => map.get(part),
+            Value::Array(items) => part.parse::<usize>().ok().and_then(|i| items.get(i)),
+            _ => None,
+        };
+        at = next.ok_or_else(|| {
+            let shown: String = path.chars().take(64).collect();
+            RpcError::new(COMMAND_FAILED, "not_found", format!("no state at {shown}"))
+        })?;
+    }
+    Ok(at.clone())
 }
 
 fn idle_params(params: &Value) -> Result<Duration, RpcError> {
@@ -471,7 +653,7 @@ mod tests {
     #[test]
     fn unknown_method_is_32601() {
         let mut c = authed();
-        let Step::Reply(reply) = c.handle_line(br#"{"id":3,"method":"state.get"}"#) else {
+        let Step::Reply(reply) = c.handle_line(br#"{"id":3,"method":"subscribe"}"#) else {
             panic!("expected reply");
         };
         let v = parse(&reply);
@@ -637,5 +819,135 @@ mod tests {
         let text = encode_png_base64(3, 2, &rgba).unwrap();
         assert!(text.starts_with("iVBORw0KGgo"), "PNG signature in base64");
         assert!(encode_png_base64(3, 3, &rgba).is_err());
+    }
+
+    fn reply(c: &mut Connection, line: &str) -> Value {
+        match c.handle_line(line.as_bytes()) {
+            Step::Reply(reply) => parse(&reply),
+            other => panic!("expected a reply to {line}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn help_lists_every_method_and_the_handshake() {
+        let mut c = authed();
+        for method in ["help", "methods"] {
+            let v = reply(&mut c, &format!(r#"{{"id":1,"method":"{method}"}}"#));
+            let names: Vec<&str> = v["result"]["methods"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|m| m["name"].as_str().unwrap())
+                .collect();
+            for want in [
+                "auth",
+                "help",
+                "command.list",
+                "command.find",
+                "command.run",
+                "state.get",
+                "wait.idle",
+                "screenshot",
+            ] {
+                assert!(names.contains(&want), "{want}");
+            }
+            assert!(v["result"]["auth"].as_str().unwrap().contains("token"));
+            assert_eq!(v["result"]["protocol"], PROTOCOL);
+        }
+        // help is not reachable before auth either.
+        assert!(matches!(
+            conn().handle_line(br#"{"id":1,"method":"help"}"#),
+            Step::Close(_)
+        ));
+    }
+
+    #[test]
+    fn command_list_and_find_carry_schemas() {
+        let mut c = authed();
+        let list = reply(&mut c, r#"{"id":1,"method":"command.list"}"#);
+        let count = list["result"]["count"].as_u64().unwrap();
+        assert!(count >= 100);
+        let theme = list["result"]["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|cmd| cmd["id"] == "view.theme.set")
+            .unwrap();
+        assert_eq!(
+            theme["input_schema"]["properties"]["preset"]["type"],
+            "string"
+        );
+
+        let found = reply(
+            &mut c,
+            r#"{"id":2,"method":"command.find","params":{"query":"dialog answer","limit":3}}"#,
+        );
+        assert_eq!(found["result"]["commands"][0]["id"], "dialog.answer");
+        assert!(found["result"]["count"].as_u64().unwrap() <= 3);
+        let schema = &found["result"]["commands"][0]["input_schema"];
+        assert_eq!(schema["required"], json!(["button"]));
+        let alias = reply(
+            &mut c,
+            r#"{"id":3,"method":"find_commands","params":{"query":"theme"}}"#,
+        );
+        assert_eq!(alias["result"]["commands"][0]["id"], "view.theme.set");
+        for params in [
+            r#"{"query":5}"#,
+            r#"{"limit":0}"#,
+            r#"{"limit":"x"}"#,
+            r#"{"include_coming_soon":"yes"}"#,
+        ] {
+            let bad = reply(
+                &mut c,
+                &format!(r#"{{"id":4,"method":"command.find","params":{params}}}"#),
+            );
+            assert_eq!(bad["error"]["code"], INVALID_PARAMS, "{params}");
+        }
+    }
+
+    #[test]
+    fn state_get_is_forwarded_with_its_path() {
+        let mut c = authed();
+        let step = c.handle_line(br#"{"id":1,"method":"state.get","params":{"path":"page.id"}}"#);
+        assert_eq!(
+            step,
+            Step::Forward {
+                id: json!(1),
+                request: Request::State {
+                    path: Some("page.id".to_owned())
+                },
+            }
+        );
+        let step = c.handle_line(br#"{"id":2,"method":"state"}"#);
+        assert!(matches!(
+            step,
+            Step::Forward {
+                request: Request::State { path: None },
+                ..
+            }
+        ));
+        let long = format!(
+            r#"{{"id":3,"method":"state.get","params":{{"path":"{}"}}}}"#,
+            "a".repeat(300)
+        );
+        assert_eq!(reply(&mut c, &long)["error"]["code"], INVALID_PARAMS);
+    }
+
+    #[test]
+    fn select_path_walks_objects_and_arrays() {
+        let state = json!({ "page": { "id": "nb/p.md" }, "dialogs": [{ "id": "print" }] });
+        assert_eq!(select_path(state.clone(), None).unwrap(), state);
+        assert_eq!(
+            select_path(state.clone(), Some("page.id")).unwrap(),
+            "nb/p.md"
+        );
+        assert_eq!(
+            select_path(state.clone(), Some("dialogs.0.id")).unwrap(),
+            "print"
+        );
+        for missing in ["nope", "dialogs.5", "dialogs.x", "page.id.more"] {
+            let error = select_path(state.clone(), Some(missing)).unwrap_err();
+            assert_eq!(error.string_code, "not_found", "{missing}");
+        }
     }
 }

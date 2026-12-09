@@ -5,6 +5,8 @@
 mod attach;
 mod builtin;
 mod canvas;
+mod dialog;
+pub mod discover;
 mod draw;
 mod edit;
 mod equation;
@@ -82,6 +84,7 @@ mod zorder_tests;
 
 use std::fmt;
 
+pub use dialog::no_dialog;
 pub use export::pdf_options_from_args;
 pub use registry::{is_valid_id, RegisterError, Registry};
 

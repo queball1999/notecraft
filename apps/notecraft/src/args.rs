@@ -59,13 +59,30 @@ Options:
   -h, --help     Print this help and exit
   -V, --version  Print version and build info and exit
       --control PORT
-                 Serve the UI test control channel on 127.0.0.1:PORT (off by default;
-                 writes control.token in the settings folder)
+                 Serve the control channel on 127.0.0.1:PORT, so tests, scripts, and AI
+                 agents can drive this window (off by default; see Control channel below)
       --new-instance
                  Start a new process even when NoteCraft is already running (by default
                  a path or notecraft:// link is handed to the running app, which opens it)
       --perf-log Log the time to the first frame and per-second frame statistics to the
                  log file (for measuring start-up and frame rate; off by default)
+
+Control channel (--control PORT):
+  Newline-delimited JSON-RPC 2.0 over TCP, on 127.0.0.1 only. At start the app writes a
+  random token (64 hex characters) to control.token in the settings folder, readable only
+  by you, and deletes it at exit. The first request on a connection must be:
+    {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"auth\",\"params\":{\"token\":\"<control.token>\"}}
+  Any other first request, or a wrong token, closes the connection. Then:
+    help                     every method with its params and result
+    command.list             every command with the JSON Schema of its args
+    command.find             search commands: {\"query\":\"table\",\"limit\":10}
+    command.run              run a command by id: {\"id\":\"view.zoom\",\"args\":{\"percent\":150}}
+    state.get                notebook, section, page, caret, selection, dialogs, toasts,
+                             unsaved pages; {\"path\":\"page.id\"} for one value
+    wait.idle                wait until nothing is left to repaint
+    screenshot               the next frame as a base64 PNG
+  Dialogs are answered with the commands dialog.answer and dialog.close.
+  Full reference: docs/control-protocol.md.
 ";
 
 /// Parse the arguments after the program name. `--help` and `--version` win over everything

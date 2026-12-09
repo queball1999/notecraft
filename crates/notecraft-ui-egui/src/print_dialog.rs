@@ -916,6 +916,15 @@ fn draw_sheet(
     );
 }
 
+/// The dialog as an agent sees it (docs/control-protocol.md 3.2). An agent prints with
+/// `file.print` and its arguments, so the only button here is Cancel.
+impl PrintDialog {
+    pub(crate) fn agent_view(&self) -> Option<crate::agent::AgentDialog> {
+        self.open
+            .then(|| crate::agent::AgentDialog::new("print", title(), &["cancel"]))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

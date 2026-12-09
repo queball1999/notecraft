@@ -101,6 +101,58 @@ impl MissingItem {
     }
 }
 
+/// The dialog as an agent sees it, and its buttons by id (docs/control-protocol.md 3.2).
+impl MissingItem {
+    pub(crate) fn agent_view(&self) -> Option<crate::agent::AgentDialog> {
+        let item = self.item.as_ref()?;
+        Some(
+            crate::agent::AgentDialog::new("missing_item", title(), &["remove", "keep"])
+                .with_detail(serde_json::json!({
+                    "kind": item.kind.id(),
+                    "path": item.path,
+                    "message": Self::message(item),
+                })),
+        )
+    }
+
+    pub(crate) fn agent_close(&mut self) {
+        self.item = None;
+    }
+
+    /// Press `button`: the same as clicking it.
+    pub(crate) fn agent_answer(
+        &mut self,
+        button: &str,
+        out: &mut Vec<Clicked>,
+    ) -> Result<(), String> {
+        let Some(item) = self.item.clone() else {
+            return Err("no dialog is open".to_owned());
+        };
+        match button {
+            "remove" => {
+                let mut args = Map::new();
+                args.insert("path".to_owned(), Value::from(item.path.as_str()));
+                args.insert("kind".to_owned(), Value::from(item.kind.id()));
+                out.push(Clicked {
+                    command: ids::FILE_RECENT_REMOVE,
+                    args: Value::Object(args),
+                });
+                self.item = None;
+                Ok(())
+            }
+            "keep" => {
+                self.item = None;
+                Ok(())
+            }
+            other => Err(crate::agent::unknown_button(
+                "missing_item",
+                other,
+                &["remove", "keep"],
+            )),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

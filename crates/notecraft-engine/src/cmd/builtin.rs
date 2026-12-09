@@ -2,6 +2,7 @@
 //! every id in [`ids`]. Commands whose engine work is not done yet are Coming Soon; a
 //! feature PR flips its command to Ready and adds its handler to [`HANDLERS`].
 
+use super::dialog;
 use super::ink_shape;
 use super::page;
 use super::replay;
@@ -2849,6 +2850,21 @@ pub(super) static SPECS: &[CommandSpec] = &[
         "Show what changed in this version of NoteCraft.",
     )
     .ready(),
+    // Dialogs: every dialog button is reachable by id (docs/control-protocol.md section 3.2)
+    CommandSpec::new(
+        ids::DIALOG_CLOSE,
+        "Close Dialog",
+        "Close the open dialog, as its Close, Cancel, or Esc does.",
+    )
+    .args(dialog::CLOSE_ARGS)
+    .ready(),
+    CommandSpec::new(
+        ids::DIALOG_ANSWER,
+        "Answer Dialog",
+        "Press a button of the open dialog, by its button id.",
+    )
+    .args(dialog::ANSWER_ARGS)
+    .ready(),
     // Navigation: the notebook list, the section tabs, and the page list
     CommandSpec::new(
         ids::NAV_NOTEBOOK_SELECT,
@@ -3242,6 +3258,8 @@ static HANDLERS: &[(CommandId, Handler)] = &[
     (ids::FILE_RECENT_REMOVE, file::recent_remove),
     (ids::FILE_ABOUT, file::about),
     (ids::HELP_WHATS_NEW, file::whats_new),
+    (ids::DIALOG_CLOSE, dialog::close),
+    (ids::DIALOG_ANSWER, dialog::answer),
     (ids::FILE_COPY_ABOUT_INFO, file::copy_about_info),
     (ids::FILE_RESTORE_UNSAVED, file::restore_unsaved),
     (ids::FILE_DISCARD_UNSAVED, file::discard_unsaved),

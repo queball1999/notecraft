@@ -158,7 +158,7 @@ fn themes_switch_and_screenshot_over_tcp() {
             json!({ "id": "view.theme.set", "args": { "preset": "nope" } }),
         );
         assert_eq!(bad["error"]["data"]["code"], "invalid_args");
-        let unknown = c.call("state.get", json!({}));
+        let unknown = c.call("subscribe", json!({}));
         assert_eq!(unknown["error"]["code"], -32601);
         tx.send(()).ok();
     });
@@ -270,6 +270,55 @@ fn wait_idle_times_out_while_the_app_keeps_repainting() {
         std::thread::sleep(Duration::from_millis(5));
     }
     panic!("wait.idle never timed out");
+}
+
+#[test]
+fn an_agent_inspects_state_and_answers_a_dialog_over_tcp() {
+    let mut harness = harness();
+    let addr = harness.state().control.addr();
+    let (tx, rx) = mpsc::channel();
+    let want_shot = Arc::new(AtomicBool::new(false));
+    let client = std::thread::spawn(move || {
+        let mut c = Client::connect(addr);
+        c.call("auth", json!({ "token": TOKEN }));
+        let help = c.call("help", json!({}));
+        assert!(help["result"]["methods"].is_array(), "{help}");
+        let found = c.call("command.find", json!({ "query": "insert table" }));
+        assert_eq!(
+            found["result"]["commands"][0]["id"], "insert.table",
+            "{found}"
+        );
+
+        let page = c.call("state.get", json!({ "path": "page.id" }));
+        assert!(page["result"].is_string(), "{page}");
+        let state = c.call("state.get", json!({}));
+        assert_eq!(state["result"]["dialogs"], json!([]), "{state}");
+        let missing = c.call("state.get", json!({ "path": "no.such" }));
+        assert_eq!(missing["error"]["data"]["code"], "not_found");
+
+        // The Insert Table button with no size opens its dialog.
+        let opened = c.call("command.run", json!({ "id": "insert.table" }));
+        assert_eq!(opened["result"]["canceled"], true, "{opened}");
+        let dialogs = c.call("state.get", json!({ "path": "dialogs" }));
+        assert_eq!(dialogs["result"][0]["id"], "insert_table", "{dialogs}");
+        let none = c.call(
+            "command.run",
+            json!({ "id": "dialog.answer", "args": { "button": "maybe" } }),
+        );
+        assert_eq!(none["error"]["data"]["code"], "invalid_args");
+        let answered = c.call(
+            "command.run",
+            json!({ "id": "dialog.answer", "args": { "button": "cancel", "dialog": "insert_table" } }),
+        );
+        assert_eq!(answered["result"]["dialog"], "insert_table", "{answered}");
+        let after = c.call("state.get", json!({ "path": "dialogs" }));
+        assert_eq!(after["result"], json!([]));
+        tx.send(()).ok();
+    });
+    run_until(&mut harness, &rx, &want_shot, egui::Color32::BLACK);
+    client
+        .join()
+        .unwrap_or_else(|_| panic!("client thread panicked"));
 }
 
 /// Standard base64 decoding, enough for the test.

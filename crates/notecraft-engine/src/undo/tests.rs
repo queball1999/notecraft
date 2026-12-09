@@ -1055,7 +1055,9 @@ fn commands_that_are_not_undoable_leave_the_history_alone() {
             // Needs a notebook folder on disk; cmd::url_tests covers it.
             && id != "page.copy_link"
             // Needs a page waiting in a OneNote-format notebook; cmd::onenote_format tests cover it.
-            && id != "notebook.onenote_confirm_save";
+            && id != "notebook.onenote_confirm_save"
+            // Dialogs live in the front end; without one these fail (cmd::dialog).
+            && !id.starts_with("dialog.");
         if !runnable {
             continue;
         }

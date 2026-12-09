@@ -481,3 +481,16 @@ fn color_row(ui: &mut egui::Ui, t: &ThemeTokens, label: &str, value: &mut Option
         }
     });
 }
+
+/// The dialog as an agent sees it, and its button by id (docs/control-protocol.md 3.2). The
+/// tag editing inside it runs through the `tag.*` commands, which an agent calls directly.
+impl CustomizeTags {
+    pub(crate) fn agent_view(&self) -> Option<crate::agent::AgentDialog> {
+        self.open
+            .then(|| crate::agent::AgentDialog::new("customize_tags", title(), &["close"]))
+    }
+
+    pub(crate) fn agent_close(&mut self) {
+        self.open = false;
+    }
+}

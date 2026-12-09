@@ -11,6 +11,9 @@
 
 mod a11y;
 pub mod about;
+mod agent;
+#[cfg(test)]
+mod agent_tests;
 mod app_shell;
 #[cfg(test)]
 mod attach_tests;
