@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use serde_json::{json, Value};
 
 use crate::pagejob::{self, bad, field, run_cmd, Opened};
-use crate::{bad_args, code, fail, out, Globals};
+use crate::{bad_args, code, err, fail, out, Globals};
 use notecraft_engine::cmd::Registry;
 use notecraft_engine::session::Session;
 
@@ -61,17 +61,36 @@ pub fn import_onenote(globals: &Globals, rest: &[String]) -> ExitCode {
     );
     match result {
         Ok(value) => {
-            print_report(globals, &value);
-            ExitCode::SUCCESS
+            let unread = field(&value, "unread")
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            print_report(globals, &value, !unread.is_empty());
+            if unread.is_empty() {
+                return ExitCode::SUCCESS;
+            }
+            // Pages the file holds but the import could not read are not in the notebook:
+            // that is not a success (docs/cli.md, exit codes). Each is named on stderr, even
+            // with --quiet and --json.
+            for u in &unread {
+                let what = field(u, "what").as_str().unwrap_or_default();
+                let reason = field(u, "reason").as_str().unwrap_or_default();
+                let kind = field(u, "kind").as_str().unwrap_or("page");
+                err(&format!(
+                    "notecraft-cli: warning: the {kind} {what} could not be read and is not imported: {reason}"
+                ));
+            }
+            ExitCode::from(code::PARTIAL)
         }
         Err(failure) => fail(globals, &failure),
     }
 }
 
-fn print_report(globals: &Globals, value: &Value) {
+fn print_report(globals: &Globals, value: &Value, partial: bool) {
     if globals.json {
         let mut v = value.clone();
         pagejob::set(&mut v, "ok", json!(true));
+        pagejob::set(&mut v, "partial", json!(partial));
         out(&v.to_string());
         return;
     }

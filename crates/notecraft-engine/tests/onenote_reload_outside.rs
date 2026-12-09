@@ -530,9 +530,10 @@ fn the_appender_makes_a_stale_header_that_the_reader_reads_past() {
     assert!(r.warnings.iter().any(|w| w
         .detail
         .contains("more transactions than the header counts")));
-    assert!(r.warnings.iter().any(|w| w
-        .detail
-        .contains("the file grew after the header was written")));
+    assert!(r
+        .warnings
+        .iter()
+        .any(|w| w.detail.contains("the header does not count the last")));
 }
 
 #[test]

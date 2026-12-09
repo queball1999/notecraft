@@ -974,7 +974,18 @@ impl<'s> Walk<'s> {
 
     /// The section: jcidSectionNode and jcidSectionMetaData ([MS-ONE] 2.1.14, 2.2.17, 2.2.31).
     pub fn section_head(&mut self, section: &mut Section) -> Vec<Vec<ExGuid>> {
-        let mut series: Vec<Vec<ExGuid>> = Vec::new();
+        self.section_series(section)
+            .into_iter()
+            .map(|s| s.spaces)
+            .collect()
+    }
+
+    /// The section head with, for each page series, the cached titles of the page metadata the
+    /// series node repeats under MetaDataObjectsAboveGraphSpace (jcidPageSeriesNode, [MS-ONE]
+    /// 2.2.18; CachedTitleString 2.2.62 of jcidPageMetaData 2.2.30; docs/onenote-write.md
+    /// section 8 item 10). They name a page whose own object space cannot be read.
+    fn section_series(&mut self, section: &mut Section) -> Vec<SeriesHead> {
+        let mut series: Vec<SeriesHead> = Vec::new();
         if let Some(root) = self.view.roots.get(&ROLE_ACTIVE).copied() {
             if let Some(sps) = self.load_as(root, 0, jcid::SECTION_NODE) {
                 section.created = sps
@@ -982,7 +993,18 @@ impl<'s> Walk<'s> {
                     .map(filetime_to_unix);
                 for so in sps.oids(prop::ELEMENT_CHILD_NODES) {
                     if let Some(series_ps) = self.load_as(so, 1, jcid::PAGE_SERIES_NODE) {
-                        series.push(series_ps.osids(prop::CHILD_GRAPH_SPACE_ELEMENT_NODES));
+                        let mut titles = Vec::new();
+                        for mo in series_ps.oids(prop::META_DATA_OBJECTS_ABOVE_GRAPH_SPACE) {
+                            if let Some(mps) = self.load_as(mo, 2, jcid::PAGE_META_DATA) {
+                                titles.push(
+                                    self.wz(&mps, prop::CACHED_TITLE_STRING).unwrap_or_default(),
+                                );
+                            }
+                        }
+                        series.push(SeriesHead {
+                            spaces: series_ps.osids(prop::CHILD_GRAPH_SPACE_ELEMENT_NODES),
+                            titles,
+                        });
                     }
                 }
             }
@@ -994,6 +1016,31 @@ impl<'s> Walk<'s> {
             }
         }
         series
+    }
+}
+
+/// One page series of the section head.
+struct SeriesHead {
+    /// ChildGraphSpaceElementNodes: the page object spaces, in order.
+    spaces: Vec<ExGuid>,
+    /// The cached titles of the series' page metadata objects, in order.
+    titles: Vec<String>,
+}
+
+impl SeriesHead {
+    /// The cached title for the page at `index` of the series: by position when the series
+    /// has one metadata object per page; otherwise, for a series of one page, the first title
+    /// that is not empty (OneNote's series of one page can hold two metadata objects with the
+    /// same title, observed in docs/onenote-write.md section 30).
+    fn title(&self, index: usize) -> Option<String> {
+        let t = if self.titles.len() == self.spaces.len() {
+            self.titles.get(index)
+        } else if self.spaces.len() == 1 {
+            self.titles.iter().find(|t| !t.trim().is_empty())
+        } else {
+            None
+        };
+        t.filter(|t| !t.trim().is_empty()).cloned()
     }
 }
 
@@ -1112,18 +1159,25 @@ pub fn read_section_from_store(
     }
     let series = {
         let mut w = Walk::new(store, &view, files, limits, &mut head_warn, &mut ctr);
-        w.section_head(&mut section)
+        w.section_series(&mut section)
     };
     section.warnings.extend(head_warn.finish());
     let mut page_count = 0usize;
-    for series_pages in &series {
-        for (pi, osid) in series_pages.iter().enumerate() {
+    for head in &series {
+        for (pi, osid) in head.spaces.iter().enumerate() {
             page_count += 1;
             if page_count > limits.max_object_spaces {
                 warnings.push(WarnKind::LimitReached, 0, "page count limit reached");
                 break;
             }
-            let page = read_page(store, *osid, pi, files, limits, &mut ctr);
+            let mut page = read_page(store, *osid, pi, files, limits, &mut ctr);
+            // A page that could not be read keeps the title the section caches for it, so the
+            // report names the page OneNote shows.
+            if (page.unreadable.is_some() || page.encrypted) && page.title.trim().is_empty() {
+                if let Some(t) = head.title(pi) {
+                    page.title = t;
+                }
+            }
             section.pages.push(page);
         }
     }
@@ -1161,11 +1215,24 @@ fn read_page(
         return page;
     }
     let Some(view) = space.active_view(limits, &mut w) else {
-        let e = ReadError::new(
-            ReadErrorKind::BadReference,
-            0,
-            "page object space has no active revision",
-        );
+        // A page object space holds the page in the default context and its version history
+        // in another context (observed in every OneNote sample). One that holds only other
+        // contexts is a page OneNote listed but whose content is not in the file
+        // (docs/onenote-write.md section 30): say so, rather than call the file damaged.
+        let e = if space.has_other_contexts_only() {
+            ReadError::new(
+                ReadErrorKind::ContentMissing,
+                0,
+                "page object space (it holds only the page's version history)",
+            )
+            .with_hint("OneNote lists this page, but the file holds no content for it")
+        } else {
+            ReadError::new(
+                ReadErrorKind::BadReference,
+                0,
+                "page object space has no active revision",
+            )
+        };
         w.push(WarnKind::UnreadablePage, 0, e.to_string());
         page.unreadable = Some(e);
         page.warnings = w.finish();

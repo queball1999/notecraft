@@ -108,8 +108,9 @@ COMMANDS:
 EXIT CODES:
   0 success, 1 error, 2 bad arguments (also a page name that matches more than one page),
   3 not found (notebook, section, page, or command id), 4 command is Coming Soon,
-  5 the page file changed on disk (nothing was written), 6 input too large; convert also
-  exits 3 when it needs --yes
+  5 the page file changed on disk (nothing was written), 6 input too large, 7 partial
+  result (import-onenote wrote the notebook but could not read some pages or sections; each
+  is named on stderr); convert also exits 3 when it needs --yes
 ";
 
 /// The subcommands, in `USAGE` order.
@@ -143,6 +144,9 @@ mod code {
     pub const COMING_SOON: u8 = 4;
     pub const CONFLICT: u8 = 5;
     pub const TOO_LARGE: u8 = 6;
+    /// Done, but partly: `import-onenote` wrote the notebook while some pages or sections of
+    /// the file could not be read (each named on stderr).
+    pub const PARTIAL: u8 = 7;
 }
 
 /// "notecraft-cli <version> (<sha>, <date>)", as printed by --version.
@@ -228,6 +232,7 @@ fn code_name(code: u8) -> &'static str {
         code::COMING_SOON => "coming_soon",
         code::CONFLICT => "conflict",
         code::TOO_LARGE => "limit_exceeded",
+        code::PARTIAL => "partial",
         _ => "error",
     }
 }

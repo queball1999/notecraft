@@ -280,6 +280,13 @@ impl ObjectSpace {
         })
     }
 
+    /// Whether the space has revisions, but every label names a context other than the
+    /// default one (for example only the version history context, docs/onenote-import.md
+    /// section 5, Versions row), so there is no active view.
+    pub fn has_other_contexts_only(&self) -> bool {
+        !self.labels.is_empty() && self.labels.iter().all(|(c, _, _)| !c.is_null())
+    }
+
     /// The view of the active revision in the default context (the one object space references
     /// mean, [MS-ONESTORE] 2.1.5).
     pub fn active_view(&self, limits: &Limits, warnings: &mut Warnings) -> Option<View<'_>> {

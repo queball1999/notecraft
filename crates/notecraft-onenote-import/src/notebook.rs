@@ -10,7 +10,9 @@ use notecraft_storage::paths::{page_file_name, sanitize_file_name};
 
 use crate::ctx::Shared;
 use crate::links::PageLinks;
-use crate::output::{ImportGroup, ImportNode, ImportPage, ImportSection, Imported, Summary};
+use crate::output::{
+    ImportGroup, ImportNode, ImportPage, ImportSection, Imported, Summary, Unread,
+};
 use crate::page::{map_page, Planned};
 use crate::report::{Kind, Report, Scope};
 use crate::tags::Tags;
@@ -68,6 +70,7 @@ enum PNode<'a> {
 struct Planner<'a> {
     report: Report,
     summary: Summary,
+    unread: Vec<Unread>,
     unnamed: usize,
     fallback: Option<String>,
     marker: std::marker::PhantomData<&'a ()>,
@@ -102,6 +105,15 @@ impl<'a> Planner<'a> {
             match entry {
                 NotebookEntry::Skipped(s) => {
                     self.summary.skipped_sections += 1;
+                    self.unread.push(Unread {
+                        what: s.name.clone(),
+                        section: true,
+                        reason: if s.error.kind == ReadErrorKind::Encrypted {
+                            "password protected".to_owned()
+                        } else {
+                            s.error.to_string()
+                        },
+                    });
                     if s.error.kind == ReadErrorKind::Encrypted {
                         self.report
                             .add(Scope::Section(s.name.clone()), Kind::SectionEncrypted, "");
@@ -187,11 +199,21 @@ impl<'a> Planner<'a> {
             }
             if page.encrypted {
                 self.summary.failed_pages += 1;
+                self.unread.push(Unread {
+                    what: display.clone(),
+                    section: false,
+                    reason: "password protected".to_owned(),
+                });
                 skip(self, Kind::PageEncrypted, String::new());
                 continue;
             }
             if let Some(e) = &page.unreadable {
                 self.summary.failed_pages += 1;
+                self.unread.push(Unread {
+                    what: display.clone(),
+                    section: false,
+                    reason: e.to_string(),
+                });
                 skip(self, Kind::PageUnreadable, e.to_string());
                 continue;
             }
@@ -359,6 +381,7 @@ fn run(
     let mut planner = Planner {
         report: Report::default(),
         summary: Summary::default(),
+        unread: Vec::new(),
         unnamed: 0,
         fallback: opts.fallback_section_name.clone(),
         marker: std::marker::PhantomData,
@@ -379,6 +402,7 @@ fn run(
         );
     }
     note_reader(&mut planner.report, Scope::Notebook, reader_warnings);
+    let unread = std::mem::take(&mut planner.unread);
     let mut shared = Shared {
         tags: Tags::new(opts.tags),
         report: planner.report,
@@ -421,6 +445,7 @@ fn run(
         custom_tags,
         summary,
         has_findings: !report.is_empty(),
+        unread,
     }
 }
 

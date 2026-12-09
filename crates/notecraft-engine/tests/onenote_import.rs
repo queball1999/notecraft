@@ -16,7 +16,7 @@ mod common;
 use std::fs;
 use std::path::Path;
 
-use common::samples::{example_page, example_section, section_spec};
+use common::samples::{example_page, example_section, section_spec, version_history_only_section};
 use common::{build_cab, build_packaged, build_store, CabFile, Compress};
 use notecraft_engine::cmd::Registry;
 use notecraft_engine::onenote_import::{
@@ -280,4 +280,63 @@ fn a_picture_with_no_data_is_counted_in_the_result_and_the_report() {
     assert_eq!(value["has_findings"], true);
     let report = fs::read_to_string(out.join("Import report/Import report.md")).unwrap();
     assert!(report.contains("picture lost.png"), "{report}");
+}
+
+/// Hand check on 4abe5d7, check 3 (docs/onenote-write.md section 30): a page the file lists
+/// but holds no content for is named in the result, the warnings, and the report.
+#[test]
+fn a_page_the_file_holds_no_content_for_is_named_as_unread() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = write(
+        tmp.path(),
+        "Check.one",
+        &build_store(&version_history_only_section("Typed later")),
+    );
+    let out = tmp.path().join("Check");
+    let mut session = Session::new();
+    let v = run(
+        &mut session,
+        json!({ "path": src, "out": out.to_string_lossy(), "open": true }),
+    )
+    .unwrap();
+    assert_eq!(v["pages"], 1);
+    assert_eq!(v["failed_pages"], 1);
+    let unread = v["unread"].as_array().unwrap();
+    assert_eq!(unread.len(), 1);
+    assert_eq!(unread[0]["what"], "Check / Typed later");
+    assert_eq!(unread[0]["kind"], "page");
+    assert!(unread[0]["reason"]
+        .as_str()
+        .unwrap()
+        .contains("ContentMissing"));
+    let warnings = v["warnings"].as_array().unwrap();
+    assert!(warnings[0]
+        .as_str()
+        .unwrap()
+        .contains("Check / Typed later"));
+    let report = fs::read_to_string(out.join("Import report/Import report.md")).unwrap();
+    assert!(report.contains("Check / Typed later"), "{report}");
+}
+
+/// The same section opened in place (a notebook stored in OneNote format): the open warnings
+/// name the page that is not shown.
+#[test]
+fn opening_a_section_in_place_names_the_unread_page() {
+    let tmp = tempfile::tempdir().unwrap();
+    write(
+        tmp.path(),
+        "Check.one",
+        &build_store(&version_history_only_section("Typed later")),
+    );
+    let loaded =
+        notecraft_engine::onenote_store::load_section_file(tmp.path(), "nb", "Check.one", "Check")
+            .unwrap();
+    assert!(
+        loaded
+            .warnings
+            .iter()
+            .any(|w| w.contains("Check / Typed later") && w.contains("not shown")),
+        "{:?}",
+        loaded.warnings
+    );
 }
