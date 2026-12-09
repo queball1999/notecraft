@@ -1071,15 +1071,69 @@ fn find_section<'a>(nodes: &'a [ImportNode], guid: &str) -> Option<&'a ImportSec
     })
 }
 
-/// Read the section `sec` again from its file (its media is cached again too).
-pub fn reread_section(root: &Path, sec: &OneSection) -> Option<Reread> {
-    let guid = sec.guid.as_deref()?;
-    let bytes = fs::read(root.join(&sec.file)).ok()?;
-    let toc = find_toc(root)?;
-    let imported = map_file_with(&toc, &TagSet::default(), false).ok()?;
-    let found = find_section(&imported.nodes, guid)?;
+/// What a section file holds now, read again after an outside change (docs/onenote-write.md
+/// section 32): the file is gone, it is there but cannot be read (OneNote may be writing it),
+/// or its pages.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outside {
+    /// The section file is not where it was (moved, renamed, or deleted).
+    Missing,
+    /// The file is there but cannot be read now; the text is for the person.
+    Unreadable(String),
+    Read(Reread),
+}
+
+/// The section `sec` as its file has it: read through the table of contents (so page links
+/// read as they did when the notebook was opened), else from the section file alone, so a
+/// table of contents that cannot be read or no longer lists the section does not hide it.
+fn reread_import(root: &Path, sec: &OneSection) -> Result<ImportSection, String> {
+    let guid = sec.guid.as_deref();
+    if let (Some(guid), Some(toc)) = (guid, find_toc(root)) {
+        if let Ok(imported) = map_file_with(&toc, &TagSet::default(), false) {
+            if let Some(found) = find_section(&imported.nodes, guid) {
+                return Ok(found.clone());
+            }
+        }
+    }
+    let imported = map_file_with(&root.join(&sec.file), &TagSet::default(), false)
+        .map_err(|e| format!("{} cannot be read: {e}", sec.file))?;
+    let mut sections: Vec<&ImportSection> = Vec::new();
+    collect_sections(&imported.nodes, &mut sections);
+    let matched = guid.and_then(|g| {
+        sections
+            .iter()
+            .find(|s| s.guid.as_deref() == Some(g))
+            .copied()
+    });
+    match (matched, sections.as_slice()) {
+        (Some(found), _) | (None, &[found]) => Ok(found.clone()),
+        _ => Err(format!("{} has no section NoteCraft can read", sec.file)),
+    }
+}
+
+fn collect_sections<'a>(nodes: &'a [ImportNode], out: &mut Vec<&'a ImportSection>) {
+    for node in nodes {
+        match node {
+            ImportNode::Section(s) => out.push(s),
+            ImportNode::Group(g) => collect_sections(&g.children, out),
+        }
+    }
+}
+
+/// Read the section `sec` again from its file, saying whether the file is gone or cannot be
+/// read (its media is cached again too).
+pub fn read_outside(root: &Path, sec: &OneSection) -> Outside {
+    let bytes = match fs::read(root.join(&sec.file)) {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Outside::Missing,
+        Err(err) => return Outside::Unreadable(format!("{} cannot be read: {err}", sec.file)),
+    };
+    let found = match reread_import(root, sec) {
+        Ok(found) => found,
+        Err(why) => return Outside::Unreadable(why),
+    };
     let media = media_dir(root).join(&sec.dir);
-    Some(Reread {
+    Outside::Read(Reread {
         hash: hash_bytes(&bytes),
         pages: found
             .pages
@@ -1089,15 +1143,59 @@ pub fn reread_section(root: &Path, sec: &OneSection) -> Option<Reread> {
     })
 }
 
+/// Read the section `sec` again from its file (its media is cached again too).
+pub fn reread_section(root: &Path, sec: &OneSection) -> Option<Reread> {
+    match read_outside(root, sec) {
+        Outside::Read(again) => Some(again),
+        Outside::Missing | Outside::Unreadable(_) => None,
+    }
+}
+
+/// What the section file has now for one page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OutsidePage {
+    Text(String),
+    /// The file was read and the page is not in it (deleted or moved away in OneNote).
+    PageMissing,
+    /// The section file itself is gone.
+    FileMissing,
+    /// The section file cannot be read now; the text is for the person.
+    Unreadable(String),
+}
+
+impl Reread {
+    /// The text of the page with the OneNote page GUID `guid` in this read.
+    pub fn page(&self, guid: Option<&str>) -> OutsidePage {
+        guid.and_then(|g| {
+            self.pages
+                .iter()
+                .find(|(pg, _)| pg.as_deref() == Some(g))
+                .map(|(_, text)| OutsidePage::Text(text.clone()))
+        })
+        .unwrap_or(OutsidePage::PageMissing)
+    }
+}
+
+/// The page `page_id` of `sec` as its file has it now.
+pub fn outside_page(root: &Path, sec: &OneSection, page_id: &str) -> OutsidePage {
+    let guid = sec
+        .pages
+        .iter()
+        .find(|p| p.id == page_id)
+        .and_then(|p| p.guid.clone());
+    match read_outside(root, sec) {
+        Outside::Missing => OutsidePage::FileMissing,
+        Outside::Unreadable(why) => OutsidePage::Unreadable(why),
+        Outside::Read(again) => again.page(guid.as_deref()),
+    }
+}
+
 /// The text page `page_id` has in the file of `sec` on disk now.
 pub fn outside_text(root: &Path, sec: &OneSection, page_id: &str) -> Option<String> {
-    let guid = sec.pages.iter().find(|p| p.id == page_id)?.guid.clone()?;
-    let again = reread_section(root, sec)?;
-    again
-        .pages
-        .into_iter()
-        .find(|(g, _)| g.as_deref() == Some(guid.as_str()))
-        .map(|(_, text)| text)
+    match outside_page(root, sec, page_id) {
+        OutsidePage::Text(text) => Some(text),
+        _ => None,
+    }
 }
 
 /// The strokes and shapes of every page of `sec` as its file has them now, by page id (the

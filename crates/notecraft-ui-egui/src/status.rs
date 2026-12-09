@@ -51,7 +51,11 @@ pub fn save_label(session: &Session, save_error: Option<&str>) -> Option<String>
         return Some(tr_args("status-cannot-save", &[("reason", short.into())]));
     }
     if session.current_conflict().is_some() {
-        return Some(tr("status-not-saved-conflict"));
+        return Some(tr(if session.current_is_onenote() {
+            "status-not-saved-onenote-conflict"
+        } else {
+            "status-not-saved-conflict"
+        }));
     }
     let state = session.save_state();
     Some(tr(if state.conflicts > 0 || state.unsaved > 0 {

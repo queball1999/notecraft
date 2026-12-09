@@ -87,6 +87,50 @@ const FILE_OPENS: [CommandId; 3] = [
     ids::FILE_OPEN,
 ];
 
+/// A path for a toast, with the separators of this system: on Windows a path given with
+/// `/` and joined with `\` shows only `\`. Elsewhere `\` is a valid file name character, so
+/// the path is shown as it is.
+fn display_path(path: &str) -> String {
+    display_path_with(path, std::path::MAIN_SEPARATOR)
+}
+
+fn display_path_with(path: &str, separator: char) -> String {
+    if separator == '\\' {
+        path.replace('/', "\\")
+    } else {
+        path.to_owned()
+    }
+}
+
+/// The toast after `file.sync_onenote`: what was saved, or why a page was not written.
+fn onenote_sync_text(value: &Value) -> String {
+    let n = |key: &str| value.get(key).and_then(Value::as_u64).unwrap_or(0);
+    let reason = value
+        .get("waiting")
+        .and_then(Value::as_array)
+        .and_then(|w| w.first())
+        .and_then(|w| w.get("reason"))
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .or_else(|| {
+            value
+                .get("failed")
+                .and_then(Value::as_array)
+                .and_then(|f| f.first())
+                .and_then(Value::as_str)
+                .map(|f| f.split_once(": ").map_or(f, |(_, why)| why).to_owned())
+        })
+        .unwrap_or_default();
+    tr_args(
+        "toast-onenote-sync",
+        &[
+            ("saved", n("saved").into()),
+            ("not_written", n("not_written").into()),
+            ("reason", reason.into()),
+        ],
+    )
+}
+
 /// The toast after `file.import_onenote`: how many pages came over and where they went.
 fn import_done_text(value: &Value) -> String {
     let pages = value.get("pages").and_then(Value::as_u64).unwrap_or(0);
@@ -101,7 +145,7 @@ fn import_done_text(value: &Value) -> String {
         "toast-import-onenote-done",
         &[
             ("pages", pages.into()),
-            ("path", path.into()),
+            ("path", display_path(path).into()),
             ("findings", findings.into()),
         ],
     )
@@ -122,7 +166,7 @@ fn export_done_text(value: &Value) -> String {
         "toast-export-pdf-done",
         &[
             ("pages", pages.into()),
-            ("path", path.into()),
+            ("path", display_path(path).into()),
             ("files_left_out", files_left_out.into()),
         ],
     )
@@ -145,7 +189,7 @@ fn export_html_done_text(value: &Value) -> String {
         "toast-export-html-done",
         &[
             ("pages", pages.into()),
-            ("path", path.into()),
+            ("path", display_path(path).into()),
             ("limit_mb", limit_mb.into()),
             ("truncated", (if truncated { "yes" } else { "no" }).into()),
             ("left_out", left_out.into()),
@@ -187,7 +231,7 @@ fn onenote_export_done_text(value: &Value) -> String {
         &[
             ("pages", n("pages").into()),
             ("sections", n("sections").into()),
-            ("path", path.into()),
+            ("path", display_path(path).into()),
             ("findings", n("findings").into()),
         ],
     )
@@ -208,7 +252,7 @@ fn markdown_export_done_text(value: &Value, saved_as: bool) -> String {
         },
         &[
             ("pages", n("pages").into()),
-            ("path", path.into()),
+            ("path", display_path(path).into()),
             ("findings", n("findings").into()),
         ],
     )
@@ -229,7 +273,7 @@ fn export_zip_done_text(value: &Value) -> String {
         "toast-export-zip-done",
         &[
             ("files", files.into()),
-            ("path", path.into()),
+            ("path", display_path(path).into()),
             ("skipped", skipped.into()),
         ],
     )
@@ -901,6 +945,8 @@ impl AppShell {
                 self.toasts.push(onenote_export_done_text(&output.value));
                 self.onenote_dialogs
                     .show_report(report_lines(&output.value));
+            } else if id == ids::FILE_SYNC_ONENOTE.as_str() {
+                self.toasts.push(onenote_sync_text(&output.value));
             } else if id == ids::FILE_EXPORT_MARKDOWN.as_str()
                 || id == ids::FILE_SAVE_AS_MARKDOWN.as_str()
             {
@@ -1101,6 +1147,7 @@ impl AppShell {
         };
         self.add_insert_point(id, &mut map);
         if map.contains_key("path") {
+            self.name_page_export(id, &mut map);
             return Some(Value::Object(map));
         }
         let path = if id == ids::FILE_NEW_NOTEBOOK.as_str() {
@@ -1191,7 +1238,34 @@ impl AppShell {
             return Some(Value::Object(map));
         };
         map.insert("path".to_owned(), Value::from(path?));
+        self.name_page_export(id, &mut map);
         Some(Value::Object(map))
+    }
+
+    /// Export Page to Markdown given a folder: the page goes into it as `<page title>.md`, as
+    /// the save dialog would have named it. (The command line keeps refusing a folder.)
+    fn name_page_export(&self, id: &str, map: &mut Map<String, Value>) {
+        if id != ids::FILE_EXPORT_MARKDOWN.as_str() {
+            return;
+        }
+        if map.get("scope").and_then(Value::as_str).unwrap_or("page") != "page" {
+            return;
+        }
+        let Some(folder) = map.get("path").and_then(Value::as_str) else {
+            return;
+        };
+        let folder = std::path::Path::new(folder);
+        if !folder.is_dir() {
+            return;
+        }
+        let stem = self
+            .session
+            .pdf_file_stem(notecraft_engine::session::PdfScope::Page);
+        let file = folder.join(format!("{stem}.md"));
+        map.insert(
+            "path".to_owned(),
+            Value::from(file.to_string_lossy().into_owned()),
+        );
     }
 
     /// Per-frame work that must run even when the window is hidden (eframe `logic`).
@@ -1775,6 +1849,41 @@ mod tests {
         for region in regions() {
             let _ = harness.get_by_label(&region);
         }
+    }
+
+    #[test]
+    fn toast_paths_use_the_system_separator() {
+        assert_eq!(
+            display_path_with("C:/Users/me/exportC\\Shopping.md", '\\'),
+            "C:\\Users\\me\\exportC\\Shopping.md"
+        );
+        assert_eq!(display_path_with("/tmp/out/a.md", '/'), "/tmp/out/a.md");
+    }
+
+    #[test]
+    fn the_sync_toast_says_why_a_page_was_not_written() {
+        let value = serde_json::json!({
+            "saved": 0,
+            "not_written": 1,
+            "waiting": [{ "page": "nb/Work/A.md", "reason": "OneNote changed it" }],
+            "failed": [],
+        });
+        assert_eq!(
+            onenote_sync_text(&value),
+            "1 page was not written: OneNote changed it"
+        );
+        let failed = serde_json::json!({
+            "saved": 1,
+            "not_written": 2,
+            "waiting": [],
+            "failed": ["nb/Work/A.md: Work.one cannot be read", "nb/Work/B.md: x"],
+        });
+        assert_eq!(
+            onenote_sync_text(&failed),
+            "2 pages were not written. The first: Work.one cannot be read"
+        );
+        let saved = serde_json::json!({ "saved": 1, "not_written": 0 });
+        assert_eq!(onenote_sync_text(&saved), "Saved 1 page to OneNote format.");
     }
 
     #[test]

@@ -11,11 +11,11 @@ use std::path::{Path, PathBuf};
 
 use notecraft_storage::{PageEncoding, PageText};
 
-use super::saving::SaveOutcome;
+use super::saving::{hash_text, Gone, SaveOutcome};
 use super::Session;
 use crate::onenote_store::{
-    hash_bytes, ink_baselines, write_section_plan, InkSnapshot, Loaded, OneNoteBook, SaveError,
-    SavePage, WriteOutcome, WritePlan,
+    hash_bytes, ink_baselines, read_outside, write_section_plan, InkSnapshot, Loaded, OneNoteBook,
+    OneSection, Outside, OutsidePage, Reread, SaveError, SavePage, WriteOutcome, WritePlan,
 };
 
 /// Said when a structure change is asked of a notebook stored in OneNote format.
@@ -176,6 +176,13 @@ impl Session {
     /// Save one page of a notebook stored in OneNote format: the section file is written from
     /// the pages the session holds.
     pub(super) fn save_onenote_page(&mut self, page_id: &str) -> SaveOutcome {
+        self.save_onenote_once(page_id, true)
+    }
+
+    /// [`Session::save_onenote_page`]. With `may_merge`, a section file that changed outside
+    /// while this page stayed as it was there is taken as the new base and the page is
+    /// written into it (once): only a change to this very page asks the person.
+    fn save_onenote_once(&mut self, page_id: &str, may_merge: bool) -> SaveOutcome {
         if !self.saving.dirty.contains(page_id) {
             return SaveOutcome::NotDirty;
         }
@@ -282,11 +289,7 @@ impl Session {
                 SaveOutcome::Saved
             }
             Err(SaveError::Conflict) => {
-                // The section changed outside NoteCraft: the existing conflict bar decides.
-                let theirs = self.outside_page_text(&root, &sec_snapshot, page_id);
-                self.saving.conflicts.insert(page_id.to_owned(), theirs);
-                self.mark_changed();
-                SaveOutcome::Conflict
+                self.onenote_save_conflict(&owner, &root, &sec_snapshot, page_id, may_merge)
             }
             Err(SaveError::Failed(why)) => {
                 if let Some(book) = self.onenote.get_mut(&owner) {
@@ -325,17 +328,6 @@ impl Session {
         }
     }
 
-    /// The text `page_id` has in the section file as it is on disk now (for the conflict bar).
-    /// An empty text when the page cannot be found there.
-    fn outside_page_text(
-        &self,
-        root: &Path,
-        sec: &crate::onenote_store::OneSection,
-        page_id: &str,
-    ) -> String {
-        crate::onenote_store::outside_text(root, sec, page_id).unwrap_or_default()
-    }
-
     /// The text `page_id` has on disk, for comparing with a recovery entry: the page as it was
     /// read (a OneNote page has no file of its own).
     pub(crate) fn onenote_disk_page(&mut self, page_id: &str) -> Option<PageText> {
@@ -351,8 +343,133 @@ impl Session {
         })
     }
 
+    /// The section file changed outside NoteCraft (OneNote saved it) while `page_id` was being
+    /// saved (docs/onenote-write.md section 32). When the page itself is as it was in the file,
+    /// only other pages changed: the file as it is now becomes the base and the page is written
+    /// into it, so OneNote's changes to the other pages are kept. Otherwise the conflict bar
+    /// asks; a page OneNote no longer has, or a file that is gone, asks too; a file that cannot
+    /// be read now is a failed save with the reason (tried again later).
+    fn onenote_save_conflict(
+        &mut self,
+        owner: &str,
+        root: &Path,
+        sec: &OneSection,
+        page_id: &str,
+        may_merge: bool,
+    ) -> SaveOutcome {
+        let again = match read_outside(root, sec) {
+            Outside::Read(again) => again,
+            Outside::Missing => {
+                self.mark_gone(page_id, Gone::File);
+                return SaveOutcome::Conflict;
+            }
+            Outside::Unreadable(why) => {
+                let why = format!(
+                    "{why}. It changed outside NoteCraft (OneNote may still be writing it), so NoteCraft will try again"
+                );
+                if let Some(book) = self.onenote.get_mut(owner) {
+                    book.errors.insert(sec.id.clone(), why.clone());
+                }
+                return SaveOutcome::Failed(why);
+            }
+        };
+        let guid = sec
+            .pages
+            .iter()
+            .find(|p| p.id == page_id)
+            .and_then(|p| p.guid.clone());
+        match again.page(guid.as_deref()) {
+            OutsidePage::Text(theirs) => {
+                let as_read = self.saving.disk_hash.get(page_id) == Some(&hash_text(&theirs));
+                let same = self.file_text(page_id).and_then(Result::ok).as_deref() == Some(&theirs);
+                if may_merge && (as_read || same) {
+                    tracing::info!(page = %page_id, "section changed outside; this page did not: merging");
+                    self.adopt_outside_section(owner, sec, &again, page_id);
+                    return self.save_onenote_once(page_id, false);
+                }
+                self.saving.conflicts.insert(page_id.to_owned(), theirs);
+                self.mark_changed();
+                SaveOutcome::Conflict
+            }
+            OutsidePage::PageMissing => {
+                self.mark_gone(page_id, Gone::OneNotePage);
+                SaveOutcome::Conflict
+            }
+            OutsidePage::FileMissing | OutsidePage::Unreadable(_) => SaveOutcome::Conflict,
+        }
+    }
+
+    /// Take the section file as `again` read it as the one the session has seen: its hash is
+    /// the new base of the conflict check, and every page but `except` follows it (a clean
+    /// page shows the file's text, a page with unsaved text that OneNote also changed asks).
+    fn adopt_outside_section(
+        &mut self,
+        owner: &str,
+        sec: &OneSection,
+        again: &Reread,
+        except: &str,
+    ) {
+        if let Some(book) = self.onenote.get_mut(owner) {
+            for page in &sec.pages {
+                book.ink_base.remove(&page.id);
+            }
+            if let Some(slot) = book.section_mut(&sec.id) {
+                slot.hash = again.hash;
+                slot.ours = false;
+            }
+            book.errors.remove(&sec.id);
+        }
+        for page in &sec.pages {
+            if page.id != except {
+                self.apply_outside_page(&page.id, again.page(page.guid.as_deref()));
+            }
+        }
+    }
+
+    /// Show what the section file now has for `page_id`: the text (through the outside edit
+    /// flow), or the page gone. A file that cannot be read now changes nothing; the next
+    /// change or save tries again.
+    fn apply_outside_page(&mut self, page_id: &str, outside: OutsidePage) {
+        match outside {
+            OutsidePage::Text(text) => {
+                // A page not shown yet is read from the text kept at open: keep it current.
+                if let Some(owner) = self.onenote_owner(page_id).map(str::to_owned) {
+                    if let Some(kept) = self
+                        .onenote
+                        .get_mut(&owner)
+                        .and_then(|b| b.texts.get_mut(page_id))
+                    {
+                        kept.clone_from(&text);
+                    }
+                }
+                self.apply_outside_result(
+                    page_id,
+                    Ok(PageText {
+                        text,
+                        encoding: PageEncoding::Utf8,
+                        truncated: false,
+                    }),
+                );
+            }
+            OutsidePage::PageMissing => {
+                if self.page_sources.contains_key(page_id) {
+                    self.mark_gone(page_id, Gone::OneNotePage);
+                }
+            }
+            OutsidePage::FileMissing => {
+                if self.page_sources.contains_key(page_id) {
+                    self.mark_gone(page_id, Gone::File);
+                }
+            }
+            OutsidePage::Unreadable(why) => {
+                tracing::info!(page = %page_id, "section file not readable after a change: {why}");
+            }
+        }
+    }
+
     /// The person chose a version in the conflict bar: the section file on disk is the one the
-    /// session has seen now.
+    /// session has seen now, so the next save writes into it (merging with what OneNote
+    /// changed on the other pages) instead of raising the conflict again.
     pub(crate) fn accept_onenote_disk(&mut self, page_id: &str) {
         let Some(owner) = self.onenote_owner(page_id).map(str::to_owned) else {
             return;
@@ -363,46 +480,28 @@ impl Session {
         let Some(sec) = book.section_of_page(page_id).cloned() else {
             return;
         };
-        let Some(again) = crate::onenote_store::reread_section(&book.root, &sec) else {
-            return;
-        };
-        if let Some(book) = self.onenote.get_mut(&owner) {
-            for page in &sec.pages {
-                book.ink_base.remove(&page.id);
+        let root = book.root.clone();
+        match read_outside(&root, &sec) {
+            Outside::Read(again) => self.adopt_outside_section(&owner, &sec, &again, page_id),
+            Outside::Unreadable(why) => {
+                // Seen as it is: the next save reads it and says why it cannot, instead of
+                // raising the same conflict again.
+                tracing::info!(page = %page_id, "section file not readable: {why}");
+                let Ok(bytes) = std::fs::read(root.join(&sec.file)) else {
+                    return;
+                };
+                if let Some(book) = self.onenote.get_mut(&owner) {
+                    for page in &sec.pages {
+                        book.ink_base.remove(&page.id);
+                    }
+                    if let Some(slot) = book.section_mut(&sec.id) {
+                        slot.hash = hash_bytes(&bytes);
+                        slot.ours = false;
+                    }
+                }
             }
-            if let Some(slot) = book.section_mut(&sec.id) {
-                slot.hash = again.hash;
-                slot.ours = false;
-            }
+            Outside::Missing => {}
         }
-    }
-
-    /// A section file changed outside NoteCraft: show the page `page_id` as the file has it.
-    fn apply_outside_onenote(&mut self, page_id: &str, path: &Path) {
-        let Some(owner) = self.onenote_owner(page_id).map(str::to_owned) else {
-            return;
-        };
-        let Some(book) = self.onenote.get(&owner) else {
-            return;
-        };
-        let Some(sec) = book
-            .sections
-            .iter()
-            .find(|s| book.root.join(&s.file) == path)
-            .cloned()
-        else {
-            return;
-        };
-        let text = crate::onenote_store::outside_text(&book.root, &sec, page_id);
-        let result = match text {
-            Some(text) => Ok(PageText {
-                text,
-                encoding: PageEncoding::Utf8,
-                truncated: false,
-            }),
-            None => Err(notecraft_storage::PageReadError::NotFound),
-        };
-        self.apply_outside_result(page_id, result);
     }
 
     /// The paths of the section files of the notebooks stored in OneNote format, with the
@@ -418,30 +517,40 @@ impl Session {
     }
 
     /// A section file of a OneNote notebook changed on disk. Returns whether anything needs
-    /// the person's attention (the file differs from the last read or write).
+    /// the person's attention (the file differs from the last read or write, or is gone).
     pub fn note_onenote_file_change(&mut self, path: &Path) -> bool {
-        let Ok(bytes) = std::fs::read(path) else {
-            return false;
+        let now = match std::fs::read(path) {
+            Ok(bytes) => Some(hash_bytes(&bytes)),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => return false,
         };
-        let now = hash_bytes(&bytes);
-        let mut changed = false;
-        let mut pages: Vec<String> = Vec::new();
+        let mut changed: Vec<(PathBuf, OneSection)> = Vec::new();
         for book in self.onenote.values() {
             for sec in &book.sections {
-                if book.root.join(&sec.file) == path && sec.hash != now {
-                    changed = true;
-                    pages.extend(sec.pages.iter().map(|p| p.id.clone()));
+                if book.root.join(&sec.file) == path && now != Some(sec.hash) {
+                    changed.push((book.root.clone(), sec.clone()));
                 }
             }
         }
-        if !changed {
+        if changed.is_empty() {
             return false;
         }
-        for id in pages {
+        for (root, sec) in changed {
             for book in self.onenote.values_mut() {
-                book.ink_base.remove(&id);
+                for page in &sec.pages {
+                    book.ink_base.remove(&page.id);
+                }
             }
-            self.apply_outside_onenote(&id, path);
+            // One read of the file for all its pages.
+            let outside = read_outside(&root, &sec);
+            for page in &sec.pages {
+                let one = match &outside {
+                    Outside::Missing => OutsidePage::FileMissing,
+                    Outside::Unreadable(why) => OutsidePage::Unreadable(why.clone()),
+                    Outside::Read(again) => again.page(page.guid.as_deref()),
+                };
+                self.apply_outside_page(&page.id, one);
+            }
         }
         true
     }

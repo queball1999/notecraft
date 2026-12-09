@@ -123,7 +123,7 @@ fn the_export_page_exports_a_section_and_a_package_as_onenote_files() {
     assert!(
         toasts(&s)
             .iter()
-            .any(|t| t.starts_with("Saved 2 pages in 1 sections as OneNote files")),
+            .any(|t| t.starts_with("Saved 2 pages in 1 section as OneNote files")),
         "{:?}",
         toasts(&s)
     );

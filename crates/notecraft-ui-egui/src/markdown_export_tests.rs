@@ -112,7 +112,7 @@ fn the_export_page_exports_a_page_a_section_and_a_notebook_to_markdown() {
     assert!(
         toasts(&s)
             .iter()
-            .any(|t| t.starts_with("Saved 1 pages as Markdown")),
+            .any(|t| t.starts_with("Saved 1 page as Markdown: ")),
         "{:?}",
         toasts(&s)
     );
@@ -160,4 +160,61 @@ fn save_as_markdown_opens_the_new_notebook_in_place_of_the_old_one() {
         "{:?}",
         toasts(&s)
     );
+}
+
+#[test]
+fn export_page_to_markdown_given_a_folder_names_the_file_after_the_page() {
+    let mut s = setup();
+    let folder = s.dir.path().join("out");
+    std::fs::create_dir_all(&folder).unwrap();
+    let result = s.harness.state_mut().run_command(
+        ids::FILE_EXPORT_MARKDOWN.as_str(),
+        serde_json::json!({ "scope": "page", "path": folder.to_string_lossy() }),
+    );
+    let value = result.expect("ran").expect("exported").value;
+    let written = folder.join("First.md");
+    assert!(std::fs::read_to_string(&written)
+        .unwrap()
+        .contains("Hello export."));
+    assert_eq!(value["path"], serde_json::json!(written.to_string_lossy()));
+    // One page, said in the singular, and the path with this system's separators.
+    let toast = toasts(&s)
+        .into_iter()
+        .find(|t| t.starts_with("Saved 1 page as Markdown: "))
+        .unwrap_or_default();
+    assert!(toast.ends_with(&written.display().to_string()), "{toast}");
+}
+
+#[test]
+fn export_toasts_use_the_singular_for_one() {
+    use crate::i18n::tr_args;
+    let md = |pages: u64, findings: u64| {
+        tr_args(
+            "toast-export-markdown-done",
+            &[
+                ("pages", pages.into()),
+                ("path", "x".into()),
+                ("findings", findings.into()),
+            ],
+        )
+    };
+    assert_eq!(
+        md(1, 1),
+        "Saved 1 page as Markdown: x. Markdown has no form for 1 item; the report is open."
+    );
+    assert_eq!(
+        md(3, 2),
+        "Saved 3 pages as Markdown: x. Markdown has no form for 2 items; the report is open."
+    );
+    assert_eq!(md(2, 0), "Saved 2 pages as Markdown: x");
+    let onenote = tr_args(
+        "toast-export-onenote-done",
+        &[
+            ("pages", 1.into()),
+            ("sections", 1.into()),
+            ("path", "x".into()),
+            ("findings", 0.into()),
+        ],
+    );
+    assert_eq!(onenote, "Saved 1 page in 1 section as OneNote files: x");
 }

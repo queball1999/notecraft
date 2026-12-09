@@ -183,12 +183,13 @@ fn a_section_changed_by_another_program_is_a_conflict_and_nothing_is_written() {
     let first = ids[0].clone();
     mine.load_current_page();
 
-    // Another session saves the same section first.
+    // Another session saves the same page of the same section first. (A change to another
+    // page only is merged without asking: docs/onenote-write.md section 32.)
     let mut other = open(&nb);
-    let other_ids = page_ids(&other);
+    assert!(other.select_page_by_id(&first));
     other.load_current_page();
-    assert!(append(&mut other, &other_ids[1], "Outside edit.\n\n"));
-    assert_eq!(other.save_page(&other_ids[1]), SaveOutcome::Saved);
+    assert!(append(&mut other, &first, "Outside edit.\n\n"));
+    assert_eq!(other.save_page(&first), SaveOutcome::Saved);
     let on_disk = fs::read(nb.join("Work.one")).unwrap();
 
     assert!(append(&mut mine, &first, "Mine.\n\n"));
