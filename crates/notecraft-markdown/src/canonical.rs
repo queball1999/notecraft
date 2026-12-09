@@ -104,6 +104,19 @@ fn block_lf(block: &Block, depth: usize) -> String {
 
 /// Escape a paragraph's first line if it would read as another kind of block.
 fn paragraph(text: &str) -> String {
+    // Spaces typed at the start of a paragraph are kept (up to three; four would make a code
+    // block), so a page read back from OneNote has them as it was typed.
+    let spaces = text.len() - text.trim_start_matches(' ').len();
+    let lead = if spaces <= 3 && !text.trim().is_empty() {
+        " ".repeat(spaces)
+    } else {
+        String::new()
+    };
+    let body = paragraph_body(text);
+    format!("{lead}{body}")
+}
+
+fn paragraph_body(text: &str) -> String {
     let t = text.trim_start();
     let digits = t.chars().take_while(char::is_ascii_digit).count();
     let numbered = digits > 0

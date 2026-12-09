@@ -82,6 +82,15 @@ pub struct SaveState {
     pub conflicts: usize,
 }
 
+/// Why a page is gone from where it was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Gone {
+    /// Its file (a page file, or the section file of a OneNote page) is not there.
+    File,
+    /// The section file is there but no longer holds the page (deleted in OneNote).
+    OneNotePage,
+}
+
 pub(super) enum Resolved {
     /// Not backed by a markdown file in a notebook folder.
     NotAFile,
@@ -629,22 +638,36 @@ impl Session {
         if !missing || !self.saving.disk_hash.contains_key(page_id) {
             return;
         }
+        self.mark_gone(page_id, Gone::File);
+    }
+
+    /// The page is gone from where it was (`why`): a notice for a clean page, the
+    /// recreate-or-discard question for one with unsaved text.
+    pub(super) fn mark_gone(&mut self, page_id: &str, why: Gone) {
         if self.saving.dirty.contains(page_id) {
-            self.raise_gone(page_id);
+            self.raise_gone_as(page_id, why);
         } else if self.saving.gone.insert(page_id.to_owned()) {
-            self.set_gone_notice(page_id);
+            self.set_gone_notice(page_id, why);
             self.mark_changed();
         }
     }
 
-    fn set_gone_notice(&mut self, page_id: &str) {
+    /// The notice line under the title of a page that is gone. Only a file that is really
+    /// gone says "moved or deleted"; a OneNote page missing from a section file that is still
+    /// there says so (docs/onenote-write.md section 32).
+    fn set_gone_notice(&mut self, page_id: &str, why: Gone) {
         if self.is_read_only(page_id) {
             return;
         }
+        let key = match why {
+            Gone::OneNotePage => "notice-onenote-page-gone",
+            Gone::File if self.onenote_owner(page_id).is_some() => "notice-onenote-section-gone",
+            Gone::File => "notice-file-gone",
+        };
         self.page_notices.insert(
             page_id.to_owned(),
             super::PageNotice {
-                text: notecraft_i18n::t("notice-file-gone"),
+                text: notecraft_i18n::t(key),
                 read_only: false,
             },
         );
@@ -654,9 +677,13 @@ impl Session {
     /// text. Keeping the text recreates the file on the next save; the outside version is
     /// "no file", which drops the unsaved text.
     fn raise_gone(&mut self, page_id: &str) {
+        self.raise_gone_as(page_id, Gone::File);
+    }
+
+    fn raise_gone_as(&mut self, page_id: &str, why: Gone) {
         tracing::info!(page = %page_id, "page file is gone; not recreating it silently");
         self.saving.gone.insert(page_id.to_owned());
-        self.set_gone_notice(page_id);
+        self.set_gone_notice(page_id, why);
         self.saving.conflicts.entry(page_id.to_owned()).or_default();
         self.mark_changed();
     }
@@ -685,6 +712,12 @@ impl Session {
         self.set_page_source(page_id, page.text);
     }
 
+    /// Whether page `page_id` is gone from where it was (its file moved or deleted, or a
+    /// OneNote page missing from its section file).
+    pub fn is_page_gone(&self, page_id: &str) -> bool {
+        self.saving.gone.contains(page_id)
+    }
+
     /// The outside version of the page shown now, when it clashed with unsaved changes.
     pub fn current_conflict(&self) -> Option<&str> {
         let id = self.selection.page.as_deref()?;
@@ -707,6 +740,9 @@ impl Session {
             // otherwise the unsaved text is dropped.
             self.page_notices.remove(&id);
             self.saving.disk_hash.remove(&id);
+            // A OneNote page missing from its section file: the file as it is now is the
+            // one seen, so the next save writes the page back into it instead of asking again.
+            self.accept_onenote_disk(&id);
             if keep_mine {
                 self.saving.dirty.insert(id);
             } else {

@@ -25,6 +25,9 @@ pub enum Bar {
     Recovery(usize),
     /// The page shown changed outside NoteCraft.
     Conflict,
+    /// The same, in a notebook stored in OneNote format: OneNote changed the section file
+    /// (docs/onenote-write.md section 32).
+    OneNoteConflict,
     /// The ink and layout data of the page shown did not parse; the page is read-only until a
     /// fresh block replaces it (`page.repair_canvas`).
     CanvasUnreadable,
@@ -50,7 +53,7 @@ pub fn all(session: &Session) -> Vec<Bar> {
         bars.push(Bar::Recovery(pending));
     }
     if session.current_conflict().is_some() {
-        bars.push(Bar::Conflict);
+        bars.push(conflict_bar(session.current_is_onenote()));
     }
     if let Some(encoding) = session.current_page_legacy_encoding() {
         bars.push(Bar::NotUtf8(encoding));
@@ -70,6 +73,16 @@ pub fn all(session: &Session) -> Vec<Bar> {
     bars
 }
 
+/// The conflict bar for a notebook in OneNote format or a Markdown notebook: the same
+/// buttons, but the OneNote one names OneNote.
+pub fn conflict_bar(onenote: bool) -> Bar {
+    if onenote {
+        Bar::OneNoteConflict
+    } else {
+        Bar::Conflict
+    }
+}
+
 /// What saving the page shown in OneNote format would lose, when the person has to say yes.
 pub fn onenote_loss(session: &Session) -> Option<&[String]> {
     let page = session.selection().page.as_deref()?;
@@ -86,6 +99,7 @@ pub fn message(bar: Bar) -> String {
     match bar {
         Bar::Recovery(n) => tr_args("bar-recovery", &[("count", n.into())]),
         Bar::Conflict => tr("bar-conflict"),
+        Bar::OneNoteConflict => tr("bar-conflict-onenote"),
         Bar::NotUtf8(encoding) => tr_args("bar-not-utf8", &[("encoding", encoding.label().into())]),
         Bar::CanvasUnreadable => tr("bar-canvas-unreadable"),
         Bar::PastedUrl => tr("bar-pasted-url"),
@@ -117,7 +131,7 @@ fn buttons(bar: Bar) -> Vec<(String, CommandId)> {
             (tr("dialog-restore"), ids::FILE_RESTORE_UNSAVED),
             (tr("bar-discard"), ids::FILE_DISCARD_UNSAVED),
         ],
-        Bar::Conflict => vec![
+        Bar::Conflict | Bar::OneNoteConflict => vec![
             (tr("bar-keep-my-version"), ids::FILE_KEEP_MY_VERSION),
             (tr("bar-use-outside-version"), ids::FILE_USE_OUTSIDE_VERSION),
         ],
@@ -185,6 +199,7 @@ pub(crate) mod tests {
             Bar::Recovery(1),
             Bar::Recovery(3),
             Bar::Conflict,
+            Bar::OneNoteConflict,
             Bar::CanvasUnreadable,
             Bar::LinkRename(1),
             Bar::LinkRename(4),
@@ -222,6 +237,21 @@ pub(crate) mod tests {
         }]);
         assert_eq!(session.pending_recovery().len(), 1);
         (dir, session)
+    }
+
+    #[test]
+    fn the_conflict_bar_names_onenote_only_in_onenote_format() {
+        assert_eq!(conflict_bar(false), Bar::Conflict);
+        assert_eq!(conflict_bar(true), Bar::OneNoteConflict);
+        assert_eq!(
+            message(Bar::Conflict),
+            "This page was changed outside NoteCraft. Your version is still open."
+        );
+        assert_eq!(
+            message(Bar::OneNoteConflict),
+            "OneNote changed this section while it was open here. Your version is still open."
+        );
+        assert_eq!(buttons(Bar::OneNoteConflict), buttons(Bar::Conflict));
     }
 
     #[test]

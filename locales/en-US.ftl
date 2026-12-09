@@ -1295,6 +1295,7 @@ bar-recovery = { $count ->
    *[other] NoteCraft found unsaved changes to { $count } pages from the last session.
 }
 bar-conflict = This page was changed outside NoteCraft. Your version is still open.
+bar-conflict-onenote = OneNote changed this section while it was open here. Your version is still open.
 bar-not-utf8 = This page is not saved as UTF-8 text. NoteCraft read it as { $encoding } and opened it read-only.
 bar-canvas-unreadable = The ink and layout of this page could not be read, so it is read-only.
 bar-pasted-url = This is a link to a page in this notebook. Make it a page link?
@@ -1326,6 +1327,7 @@ status-zoom-page-width = Page Width
 status-page-position = Page { $page } of { $total }
 status-cannot-save = Cannot save: { $reason }
 status-not-saved-conflict = Not saved: changed outside NoteCraft
+status-not-saved-onenote-conflict = Not saved: OneNote changed this section
 status-unsaved-changes = Unsaved changes
 status-saved = Saved
 status-onenote-format = OneNote format
@@ -1431,21 +1433,45 @@ toast-export-html-done = { $pages ->
     [0] { "" }
    *[other] . { $files_left_out } attached file(s) are shown as an icon and name only (missing or too large to embed).
 }
-toast-export-zip-done = Saved the notebook ({ $files } files) as a zip: { $path }{ $skipped ->
+toast-export-zip-done = { $files ->
+    [one] Saved the notebook ({ $files } file) as a zip: { $path }
+   *[other] Saved the notebook ({ $files } files) as a zip: { $path }
+}{ $skipped ->
     [0] { "" }
-   *[other] . { $skipped } item(s) could not be added.
+    [one] . { $skipped } item could not be added.
+   *[other] . { $skipped } items could not be added.
 }
-toast-export-markdown-done = Saved { $pages } pages as Markdown: { $path }{ $findings ->
+toast-export-markdown-done = { $pages ->
+    [one] Saved { $pages } page as Markdown: { $path }
+   *[other] Saved { $pages } pages as Markdown: { $path }
+}{ $findings ->
     [0] { "" }
-   *[other] . Markdown has no form for { $findings } item(s); the report is open.
+    [one] . Markdown has no form for { $findings } item; the report is open.
+   *[other] . Markdown has no form for { $findings } items; the report is open.
 }
 toast-save-as-markdown-done = Saved the notebook as Markdown and opened it: { $path }{ $findings ->
     [0] { "" }
-   *[other] . Markdown has no form for { $findings } item(s); the report is open.
+    [one] . Markdown has no form for { $findings } item; the report is open.
+   *[other] . Markdown has no form for { $findings } items; the report is open.
 }
-toast-export-onenote-done = Saved { $pages } pages in { $sections } sections as OneNote files: { $path }{ $findings ->
+toast-export-onenote-done = { $pages ->
+    [one] Saved { $pages } page
+   *[other] Saved { $pages } pages
+}{ $sections ->
+    [one] { " " }in { $sections } section as OneNote files: { $path }
+   *[other] { " " }in { $sections } sections as OneNote files: { $path }
+}{ $findings ->
     [0] { "" }
-   *[other] . OneNote cannot hold { $findings } item(s); the report is open.
+    [one] . OneNote cannot hold { $findings } item; the report is open.
+   *[other] . OneNote cannot hold { $findings } items; the report is open.
+}
+toast-onenote-sync = { $not_written ->
+    [0] { $saved ->
+        [one] Saved { $saved } page to OneNote format.
+       *[other] Saved { $saved } pages to OneNote format.
+    }
+    [one] { $not_written } page was not written: { $reason }
+   *[other] { $not_written } pages were not written. The first: { $reason }
 }
 toast-onenote-converted = Converted the notebook to { $format } format.
 toast-open-path-invalid = Cannot open { $path }: the path is not valid text.
@@ -1606,6 +1632,8 @@ notice-canvas-too-large = The ink and layout data in this page is too large to o
 notice-canvas-newer-format = This page was saved by a newer version of NoteCraft (format { $format }). It is shown read-only.
 notice-canvas-too-many-strokes = This page has { $count } ink strokes; only the first { $max } are drawn. The rest are kept in the file, and the page is read-only.
 notice-file-gone = This page's file was moved or deleted outside NoteCraft.
+notice-onenote-section-gone = This page's section file was moved or deleted outside NoteCraft.
+notice-onenote-page-gone = This page is no longer in its section file. It was deleted or moved in OneNote.
 notice-convert-markdown-failed = Could not convert this page to markdown: { $error }
 toast-links-update = { $failed ->
     [yes] Links were not updated because a page changed.

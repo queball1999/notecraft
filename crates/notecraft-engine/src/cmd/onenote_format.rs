@@ -319,24 +319,75 @@ pub(super) fn save_as(
     }
 }
 
-/// `file.sync_onenote`: write every unsaved page now.
+/// Why a page that waits for the person was not written, for `file.sync_onenote`.
+fn waiting_reason(session: &Session, page: &str, outcome: &SaveOutcome) -> String {
+    match outcome {
+        SaveOutcome::NeedsConfirm => "saving in OneNote format would lose something on this page: answer Save anyway or Keep editing (notebook.onenote_confirm_save or notebook.onenote_cancel_save)".to_owned(),
+        _ if session.is_page_gone(page) => "the page is no longer in its section file, or the section file was moved or deleted: answer Keep my version or Use outside version (file.keep_my_version or file.use_outside_version)".to_owned(),
+        _ => "OneNote (or another program) changed this page's section file while the page had unsaved changes: answer Keep my version or Use outside version (file.keep_my_version or file.use_outside_version)".to_owned(),
+    }
+}
+
+/// `file.sync_onenote`: write every unsaved page now. Every page that was not written is in
+/// `failed` or `waiting` with the reason; `message` says it in one line.
 pub(super) fn sync_now(
     session: &mut Session,
     _args: &Map<String, Value>,
 ) -> Result<CommandOutput, CommandError> {
     let mut saved = 0usize;
-    let mut waiting = 0usize;
+    let mut waiting: Vec<Value> = Vec::new();
     let mut failed: Vec<String> = Vec::new();
+    let mut first_reason: Option<String> = None;
     for (page, outcome) in session.save_dirty() {
         match outcome {
-            SaveOutcome::Saved => saved += 1,
-            SaveOutcome::NeedsConfirm => waiting += 1,
-            SaveOutcome::Failed(why) => failed.push(format!("{page}: {why}")),
-            _ => {}
+            SaveOutcome::Saved | SaveOutcome::Unchanged | SaveOutcome::Promoted { .. } => {
+                saved += 1;
+            }
+            SaveOutcome::NeedsConfirm | SaveOutcome::Conflict => {
+                let reason = waiting_reason(session, &page, &outcome);
+                first_reason.get_or_insert_with(|| reason.clone());
+                waiting.push(json!({ "page": page, "reason": reason }));
+            }
+            SaveOutcome::Failed(why) => {
+                first_reason.get_or_insert_with(|| why.clone());
+                failed.push(format!("{page}: {why}"));
+            }
+            SaveOutcome::ReadOnly => {
+                let why =
+                    "the page is read-only (it could not be read whole), so it is never written"
+                        .to_owned();
+                first_reason.get_or_insert_with(|| why.clone());
+                failed.push(format!("{page}: {why}"));
+            }
+            SaveOutcome::NoFile => {
+                let why = "the page has no section file to be written to".to_owned();
+                first_reason.get_or_insert_with(|| why.clone());
+                failed.push(format!("{page}: {why}"));
+            }
+            SaveOutcome::NotDirty => {}
         }
     }
+    let not_written = waiting.len() + failed.len();
+    let message = match (not_written, first_reason) {
+        (0, _) | (_, None) => {
+            if saved == 1 {
+                "Saved 1 page.".to_owned()
+            } else {
+                format!("Saved {saved} pages.")
+            }
+        }
+        (1, Some(why)) => format!("1 page was not written: {why}."),
+        (n, Some(why)) => format!("{n} pages were not written. The first: {why}."),
+    };
     Ok(CommandOutput {
-        value: json!({ "saved": saved, "waiting_for_answer": waiting, "failed": failed }),
+        value: json!({
+            "saved": saved,
+            "waiting_for_answer": waiting.len(),
+            "waiting": waiting,
+            "failed": failed,
+            "not_written": not_written,
+            "message": message,
+        }),
     })
 }
 

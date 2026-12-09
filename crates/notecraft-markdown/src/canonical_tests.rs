@@ -86,6 +86,24 @@ fn inline_styles_and_escapes() {
 }
 
 #[test]
+fn leading_spaces_of_a_paragraph_are_kept_up_to_three() {
+    assert_eq!(block_to_markdown(&para(" word"), LineEnding::Lf), " word");
+    assert_eq!(
+        block_to_markdown(&para("   word"), LineEnding::Lf),
+        "   word"
+    );
+    // Four would be a code block: they are dropped, as before.
+    assert_eq!(block_to_markdown(&para("    word"), LineEnding::Lf), "word");
+    // An escaped marker after the spaces stays a paragraph.
+    let out = block_to_markdown(&para(" # not a heading"), LineEnding::Lf);
+    assert_eq!(out, " \\# not a heading");
+    assert!(matches!(
+        parse(&out).blocks[0].kind,
+        BlockKind::Paragraph { .. }
+    ));
+}
+
+#[test]
 fn text_that_looks_like_a_block_is_escaped() {
     for text in [
         "# not a heading",

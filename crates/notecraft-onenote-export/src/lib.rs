@@ -773,6 +773,25 @@ impl Mapper<'_> {
         }
     }
 
+    /// The spaces (at most three; four make a code block) before the first character of
+    /// paragraph `b` on its line in the source.
+    fn leading_spaces(&self, b: &Block) -> usize {
+        let start = b.span.start.min(self.src.len());
+        let Some(before) = self.src.get(..start) else {
+            return 0;
+        };
+        let line_start = before.rfind('\n').map_or(0, |i| i + 1);
+        let Some(line) = self.src.get(line_start..) else {
+            return 0;
+        };
+        let n = line.len() - line.trim_start_matches(' ').len();
+        if n <= 3 && line_start + n <= b.span.end.max(start) {
+            n
+        } else {
+            0
+        }
+    }
+
     /// Run `f` with the text blocks are parsed from replaced by `src` (their spans index it).
     fn with_src<T>(&mut self, src: String, f: impl FnOnce(&mut Self) -> T) -> T {
         let saved = std::mem::replace(&mut self.src, src);
@@ -1053,6 +1072,24 @@ impl Mapper<'_> {
                 }
                 BlockKind::Paragraph { runs } => {
                     let style = quote.then(|| ("quote", style_format(22, false, true, "Calibri")));
+                    // Markdown drops the spaces at the start of a paragraph, but the page
+                    // text has them (typed there) and OneNote keeps them: write them.
+                    let lead = if level == 0 && !quote {
+                        self.leading_spaces(b)
+                    } else {
+                        0
+                    };
+                    let mut kept: Vec<Run> = Vec::new();
+                    let runs = match runs.first() {
+                        Some(first) if lead > 0 => {
+                            let mut first = first.clone();
+                            first.text.insert_str(0, &" ".repeat(lead));
+                            kept.push(first);
+                            kept.extend(runs.iter().skip(1).cloned());
+                            &kept
+                        }
+                        _ => runs,
+                    };
                     let e = self.paragraph(runs, style, level);
                     out.push(OutlineChild::Element(Box::new(e)));
                 }
@@ -1511,6 +1548,17 @@ mod tests {
         assert!(kinds.contains(&ReportKind::TableAlignmentNotWritten));
         // A thematic break is written as a line, not reported.
         assert!(!kinds.contains(&ReportKind::ConstructAsText));
+    }
+
+    #[test]
+    fn a_leading_space_typed_at_the_start_of_a_paragraph_is_written() {
+        let (sec, _) = export("Before\n\n EDIT-BGroceries for the week\n");
+        let content = format!("{:?}", sec.pages[0].content);
+        assert!(content.contains("\" EDIT-BGroceries"), "{content}");
+        // Four spaces are a code block, not a paragraph with spaces.
+        let (sec, _) = export("    code\n");
+        let content = format!("{:?}", sec.pages[0].content);
+        assert!(!content.contains("\" code"), "{content}");
     }
 
     #[test]
