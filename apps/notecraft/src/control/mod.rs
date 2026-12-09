@@ -1,8 +1,8 @@
 //! The minimal control channel for UI tests (docs/control-protocol.md, build_plan PR 0.11).
 //!
 //! `notecraft --control <port>` listens on 127.0.0.1, writes a random token to `control.token`
-//! in the settings folder, and serves `auth`, `command.run`, `screenshot`, and `wait.idle` as
-//! newline-delimited JSON-RPC. Commands run on the UI thread through the same
+//! in the settings folder, and serves `auth`, `help`, `command.list`, `command.find`,
+//! `command.run`, `state.get`, `screenshot`, and `wait.idle` as newline-delimited JSON-RPC. Commands run on the UI thread through the same
 //! [`AppShell::run_command`] path the ribbon uses; there is no second action path.
 //!
 //! - [`proto`] is the protocol with no window or socket (framing, auth state machine).
@@ -94,6 +94,10 @@ impl Control {
                     deadline: Instant::now() + timeout,
                     reply,
                 }),
+                Request::State { path } => {
+                    let state = proto::select_path(shell.agent_state(), path.as_deref());
+                    let _ = reply.send(state.map(Reply::Json));
+                }
             }
         }
         let frames: Vec<Arc<egui::ColorImage>> = ctx.input(|input| {

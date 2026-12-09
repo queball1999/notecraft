@@ -160,6 +160,18 @@ fn entry_ui(ui: &mut egui::Ui, entry: &Entry, open: bool, current: bool, t: &The
         });
 }
 
+/// The dialog as an agent sees it, and its button by id (docs/control-protocol.md 3.2).
+impl WhatsNew {
+    pub(crate) fn agent_view(&self) -> Option<crate::agent::AgentDialog> {
+        self.open
+            .then(|| crate::agent::AgentDialog::new("whats_new", title(), &["close"]))
+    }
+
+    pub(crate) fn agent_close(&mut self) {
+        self.open = false;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

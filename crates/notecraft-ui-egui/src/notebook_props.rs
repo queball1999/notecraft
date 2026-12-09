@@ -229,3 +229,98 @@ fn apply(state: &State, out: &mut Vec<Clicked>) {
         });
     }
 }
+
+/// The dialog as an agent sees it, and its buttons by id (docs/control-protocol.md 3.2).
+impl NotebookProps {
+    /// The buttons of the open dialog: Open Folder only while the folder is there, Convert
+    /// only for a notebook stored as Markdown or in OneNote format.
+    fn agent_buttons(state: &State) -> Vec<&'static str> {
+        let mut buttons = vec!["ok", "cancel"];
+        if state.path.is_some() && state.folder_exists {
+            buttons.push("open_folder");
+        }
+        if matches!(state.storage.as_str(), "markdown" | "onenote") {
+            buttons.push("convert");
+        }
+        buttons
+    }
+
+    pub(crate) fn agent_view(&self) -> Option<crate::agent::AgentDialog> {
+        let state = self.open.as_ref()?;
+        let mut view =
+            crate::agent::AgentDialog::new("notebook_properties", tr("notebook-props-title"), &[])
+                .with_detail(serde_json::json!({
+                    "notebook": state.notebook,
+                    "name": state.name,
+                    "color": format!("#{:06X}", state.color),
+                    "path": state.path,
+                    "storage": state.storage,
+                    "sections": state.sections,
+                    "pages": state.pages,
+                }));
+        view.buttons = Self::agent_buttons(state);
+        Some(view)
+    }
+
+    pub(crate) fn agent_close(&mut self) {
+        self.open = None;
+    }
+
+    /// Press `button`: the same as clicking it. `name` and `color` (`#RRGGBB`) in `args` are
+    /// typed and picked first.
+    pub(crate) fn agent_answer(
+        &mut self,
+        button: &str,
+        args: &serde_json::Map<String, Value>,
+        out: &mut Vec<Clicked>,
+    ) -> Result<(), String> {
+        let Some(mut state) = self.open.take() else {
+            return Err("no dialog is open".to_owned());
+        };
+        let buttons = Self::agent_buttons(&state);
+        if !buttons.contains(&button) {
+            let error = crate::agent::unknown_button("notebook_properties", button, &buttons);
+            self.open = Some(state);
+            return Err(error);
+        }
+        if let Some(name) = args.get("name").and_then(Value::as_str) {
+            state.name = name.chars().take(200).collect();
+        }
+        if let Some(color) = args.get("color").and_then(Value::as_str) {
+            let hex = color.trim().trim_start_matches('#');
+            match u32::from_str_radix(hex, 16) {
+                Ok(value) if hex.len() == 6 => state.color = value,
+                _ => {
+                    self.open = Some(state);
+                    return Err("color must be #RRGGBB".to_owned());
+                }
+            }
+        }
+        match button {
+            "ok" => apply(&state, out),
+            "open_folder" => {
+                out.push(Clicked {
+                    command: ids::FILE_NOTEBOOK_OPEN_FOLDER,
+                    args: serde_json::json!({ "id": state.notebook }),
+                });
+                // Open Folder leaves the dialog open.
+                self.open = Some(state);
+            }
+            "convert" => {
+                let to = if state.storage == "onenote" {
+                    "markdown"
+                } else {
+                    "onenote"
+                };
+                apply(&state, out);
+                out.push(Clicked {
+                    command: ids::NOTEBOOK_CONVERT,
+                    args: serde_json::json!({ "to": to }),
+                });
+            }
+            // Cancel: nothing changes.
+            _ => {}
+        }
+        Ok(())
+    }
+}

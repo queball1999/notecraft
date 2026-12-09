@@ -208,6 +208,7 @@ fn the_tool_list_hides_destructive_tools_until_they_are_allowed() {
         "get_links",
         "get_backlinks",
         "list_commands",
+        "find_commands",
         "execute_command",
     ] {
         assert!(safe.contains(&tool.to_owned()), "{tool}");
@@ -491,6 +492,40 @@ fn list_commands_lists_the_registry_and_marks_what_is_refused() {
         .unwrap()
         .clone();
     assert_eq!(delete["available"], true);
+}
+
+#[test]
+fn find_commands_ranks_matches_and_carries_schemas() {
+    let dir = notebook();
+    let found = data(&one(
+        dir.path(),
+        false,
+        "find_commands",
+        json!({ "query": "theme", "limit": 5 }),
+    ));
+    let commands = found["commands"].as_array().unwrap();
+    assert!(commands.len() <= 5);
+    assert_eq!(commands[0]["id"], "view.theme.set");
+    assert_eq!(
+        commands[0]["input_schema"]["properties"]["preset"]["type"],
+        "string"
+    );
+    assert_eq!(commands[0]["available"], true);
+    let delete = data(&one(
+        dir.path(),
+        false,
+        "find_commands",
+        json!({ "query": "page.delete" }),
+    ));
+    assert_eq!(delete["commands"][0]["id"], "page.delete");
+    assert_eq!(delete["commands"][0]["available"], false);
+    let bad = one(
+        dir.path(),
+        false,
+        "find_commands",
+        json!({ "include_coming_soon": "yes" }),
+    );
+    assert_eq!(bad["error"]["code"], -32602, "{bad}");
 }
 
 // ---- writing tools ----

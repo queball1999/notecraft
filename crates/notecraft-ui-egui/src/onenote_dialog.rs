@@ -214,3 +214,76 @@ fn lines_area(ui: &mut egui::Ui, lines: &[String], t: &ThemeTokens) {
             }
         });
 }
+
+/// The dialog as an agent sees it, and its buttons by id (docs/control-protocol.md 3.2).
+impl OneNoteDialogs {
+    pub(crate) fn agent_view(&self) -> Option<crate::agent::AgentDialog> {
+        use crate::agent::{report_detail, AgentDialog};
+        Some(match self.open.as_ref()? {
+            Dialog::Report { lines, markdown } => {
+                let mut detail = report_detail(lines);
+                detail.insert("markdown".to_owned(), serde_json::Value::from(*markdown));
+                AgentDialog::new("export_report", tr("onenote-report-title"), &["close"])
+                    .with_detail(serde_json::Value::Object(detail))
+            }
+            Dialog::Converted { lines, backup, .. } => {
+                let mut detail = report_detail(lines);
+                detail.insert("backup".to_owned(), serde_json::json!(backup));
+                AgentDialog::new(
+                    "conversion_report",
+                    tr("onenote-converted-title"),
+                    &["close"],
+                )
+                .with_detail(serde_json::Value::Object(detail))
+            }
+            Dialog::Convert {
+                to,
+                sections,
+                pages,
+                lines,
+            } => {
+                let mut detail = report_detail(lines);
+                detail.insert("to".to_owned(), serde_json::Value::from(to.as_str()));
+                detail.insert("sections".to_owned(), serde_json::Value::from(*sections));
+                detail.insert("pages".to_owned(), serde_json::Value::from(*pages));
+                AgentDialog::new(
+                    "convert_notebook",
+                    tr("onenote-convert-title"),
+                    &["convert", "cancel"],
+                )
+                .with_detail(serde_json::Value::Object(detail))
+            }
+        })
+    }
+
+    pub(crate) fn agent_close(&mut self) {
+        self.open = None;
+    }
+
+    /// Press `button`: the same as clicking it.
+    pub(crate) fn agent_answer(
+        &mut self,
+        button: &str,
+        out: &mut Vec<Clicked>,
+    ) -> Result<(), String> {
+        let Some(view) = self.agent_view() else {
+            return Err("no dialog is open".to_owned());
+        };
+        match (self.open.as_ref(), button) {
+            (Some(Dialog::Convert { to, .. }), "convert") => {
+                out.push(Clicked {
+                    command: ids::NOTEBOOK_CONVERT,
+                    args: serde_json::json!({ "to": to, "yes": true }),
+                });
+                self.open = None;
+                Ok(())
+            }
+            (Some(Dialog::Convert { .. }), "cancel")
+            | (Some(Dialog::Report { .. } | Dialog::Converted { .. }), "close") => {
+                self.open = None;
+                Ok(())
+            }
+            _ => Err(crate::agent::unknown_button(view.id, button, &view.buttons)),
+        }
+    }
+}

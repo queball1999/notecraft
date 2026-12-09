@@ -1,17 +1,18 @@
 # MCP server
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-12-08. Change: `file.export_markdown` through `execute_command` and `file.save_as_markdown` blocked (feat/markdown-export-saveas); earlier: `get_backlinks` and tag search work on a notebook stored in OneNote format (feat/onenote-native-gaps-2); earlier: the server works on a notebook stored in OneNote format (feat/onenote-native-gaps-1); earlier: the headless MCP server landed (PR 3.15, feat/cli-mcp); As built section added; earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: the headless server joins the build plan (PR 3.15).
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-12-09. Change: agent-drivable (PR 3.23, maintainer request of 2026-12-08): `find_commands` tool added; the bridge (`--connect HOST:PORT`) and auto mode specified in section 7 and moved into the build plan; earlier: `file.export_markdown` through `execute_command` and `file.save_as_markdown` blocked (feat/markdown-export-saveas); earlier: `get_backlinks` and tag search work on a notebook stored in OneNote format (feat/onenote-native-gaps-2); earlier: the server works on a notebook stored in OneNote format (feat/onenote-native-gaps-1); earlier: the headless MCP server landed (PR 3.15, feat/cli-mcp); As built section added; earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: the headless server joins the build plan (PR 3.15).
 
 NoteCraft includes a Model Context Protocol (MCP) server so AI agents can read and edit notebooks. It is a thin layer over the command registry: every tool either reads the model or runs commands by id, so anything a user can do from the ribbon, an agent can do too.
 
-Status: the headless server (`notecraft-cli mcp` over stdio) landed in PR 3.15, by maintainer decision of 2026-10-15, because the related craft apps ship one. Section 6 says how it was built and where it differs from the tables above. The bridge to a running app (`--connect`) stays post-parity (docs/post-parity.md) because it needs the full control channel.
+Status: the headless server (`notecraft-cli mcp` over stdio) landed in PR 3.15, by maintainer decision of 2026-10-15, because the related craft apps ship one. Section 6 says how it was built and where it differs from the tables above. The bridge to a running app (`--connect`) and an auto mode moved into the build plan with the agent-drivable request of 2026-12-08 (PR 3.23); section 7 is their spec.
 
 ## 1. Transports
 
 | Mode | Start it with | What it controls |
 |---|---|---|
 | Headless over stdio | `notecraft-cli mcp --notebook <path>` | A private session on the notebook folder, no window |
-| Bridge to the running app | `notecraft-cli mcp --connect <port>` | The open desktop window, through the control channel (docs/control-protocol.md) |
+| Bridge to the running app | `notecraft-cli mcp --connect HOST:PORT` | The open desktop window, through the control channel (docs/control-protocol.md); specified in section 7, not built |
+| Auto | `notecraft-cli mcp` | The running app if the user allowed agents, else headless (section 7) |
 
 Example client configuration:
 
@@ -92,6 +93,7 @@ All of section 2 is built except where noted. Every call opens a fresh headless 
 | `get_links` | `LinkIndex`, as `check` | Each link has `status` (`resolved`, `ambiguous`, `unresolved`) and the page it resolves to. |
 | `get_backlinks` | the notebook index | Linked mentions only; unlinked mentions are not searched. |
 | `list_commands` | the registry | Adds `destructive` and `available` (false for a refused command). |
+| `find_commands` | `cmd::discover` | Added (PR 3.23): `query`, `limit`, `include_coming_soon`; best match first, each with `input_schema` (JSON Schema), `destructive`, and `available`. Same search as the control channel's `command.find`. |
 | `execute_command` | the registry | Optional `page` shows that page first. Saves what changed. |
 | `delete_page`, `delete_section` | `page.delete`, `section.delete` | Added: destructive tools, listed only with `--allow-destructive`. The files go to the notebook trash folder. |
 
@@ -147,6 +149,43 @@ printf '%s\n' \
   | notecraft-cli --notebook ~/Notes/Work mcp
 ```
 
+## 7. Agent-drivable: the bridge and auto mode (PR 3.23, specified)
+
+By the maintainer request of 2026-12-08 (SCRD.md section 4.10, build_plan/05 PR 3.23) an agent can drive the window the user is watching, not only a headless copy. This section is the spec for the next PR (steps e and f); nothing in it is built yet except `find_commands`.
+
+### 7.1 Modes
+
+| Mode | Start | Works on |
+|---|---|---|
+| Headless (built) | `notecraft-cli mcp --notebook <path>` | A private session per call, as section 6 |
+| Bridged | `notecraft-cli mcp --connect HOST:PORT [--token-file <path>]` | The window started with `notecraft --control PORT`, through the control channel (docs/control-protocol.md) |
+| Auto | `notecraft-cli mcp` with neither flag | Bridged if a running app allows agents (below), else headless on `--notebook` or the current folder |
+
+- `--connect` takes `HOST:PORT` or a bare port; HOST must be a loopback address (`127.0.0.1`, `localhost`, `::1`), anything else is a usage error (exit 2). The token is read from `--token-file`, else from `control.token` in the settings folder (the same folder rules as the app, so `NOTECRAFT_CONFIG_DIR` applies). No token, a refused `auth`, or no answer within 5 seconds fails at start with exit code 4 and a message on stderr.
+- Auto mode looks for `agent.json` in the settings folder (written by the app while Preferences > "Let AI agents connect" is on, PR 3.23 step k: `{"port": N, "pid": P}`) and checks that the pid is alive and `auth` succeeds. If not, it runs headless. While headless, before any tool has changed anything, it checks again on each call and switches to the app once it appears; after the first change it stays headless for the session, so work is never split between two copies.
+- Bridged mode holds one control connection and reconnects once on a dropped connection; a second failure ends every later call with `internal` ("the app closed").
+
+### 7.2 Tools when bridged
+
+| Tool | Control methods | Notes |
+|---|---|---|
+| `list_notebooks`, `list_pages` | `state.get`, `command.run` of the navigation read commands | Lists what the window has open |
+| `read_page` | `state.get` and a page text read command | |
+| `create_note`, `edit_note`, `draw_ink`, `embed_attachment`, `execute_command` | `command.run` | Run in the window, so each lands in its undo history; the undo step label is `MCP: <tool>` (built with the bridge) |
+| `find_commands`, `list_commands` | `command.find`, `command.list` | |
+| `get_state` (new) | `state.get` | Page, caret, selection, dialogs with buttons, toasts, unsaved |
+| `answer_dialog` (new) | `command.run` of `dialog.answer` or `dialog.close` | |
+| `screenshot` (new) | `wait.idle`, then `screenshot` | PNG image content, at most 4 MB of base64 |
+| `render_canvas`, `search_notes`, `get_links`, `get_backlinks` | `command.run` | |
+
+The safety rules of section 4 and section 6 hold unchanged: destructive commands need `--allow-destructive`, the never list stays refused (in bridged mode `file.open` and the other window commands are still refused, since the user, not the agent, decides what the window opens), and `path` arguments must be inside the open notebook folder.
+
+### 7.3 Next (PR 3.23 h to j)
+
+- `batch` tool: a list of `{id, args}` run atomically in one undo step; on failure nothing is kept and the error names the step index and code.
+- `pending`: a call over 10 seconds answers `{pending: <job>}`; the `job_status` tool polls it.
+- `skill_reference` tool and the `notecraft://guide` resource: the agent usage guide (how to find ids, the page id format, caret units, file commands need a `path`, dialogs, traps such as Coming Soon commands and read-only pages).
+
 ## Revision history
 
 | Date | Phase | Change |
@@ -160,3 +199,4 @@ printf '%s\n' \
 | 2026-12-08 | 3 | The server opens a notebook stored in OneNote format: `list_pages`, `read_page`, `create_note`, `edit_note`, `search_notes`, `get_links`, `execute_command` and the delete tools work on it; `get_backlinks` returns none and tag search is not available there. Page ids are the session's, page paths are `<section>/<title>.md`. See docs/onenote-write.md section 22.7. |
 | 2026-12-08 | 3 | `get_backlinks` returns the linked mentions of a page in a notebook stored in OneNote format, as it does for a Markdown folder; its index holds the page links there (feat/onenote-native-gaps-2, docs/onenote-write.md 23.3). |
 | 2026-12-08 | 3 | `file.export_markdown` stays inside the notebook; `file.save_as_markdown` is blocked (feat/markdown-export-saveas). |
+| 2026-12-09 | 3 | Agent-drivable (PR 3.23): `find_commands` built; section 7 (bridge with `--connect HOST:PORT`, auto mode, bridged tools, Next items) specified; the bridge moves from post-parity into the build plan. |

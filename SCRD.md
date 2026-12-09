@@ -1,7 +1,7 @@
 # SCRD: System Combined Resource Document
 
 Target: NoteCraft, a one-to-one remake of OneNote that stores notebooks in OneNote's own file format, with markdown as an import and export format
-Prepared: 2026-10-13. Revised: 2026-12-07 (native storage format changed to OneNote's own, markdown becomes import and export, PR 3.21; earlier, 2026-11-05: release numbering stays on 0.0.x until the plan is complete, v0.1.0; earlier, 2026-10-15: command line and MCP server added to the build plan; estimates updated)
+Prepared: 2026-10-13. Revised: 2026-12-09 (agent-drivable UI and command line added to the build plan, PR 3.23, maintainer request of 2026-12-08; earlier, 2026-12-07: native storage format changed to OneNote's own, markdown becomes import and export, PR 3.21; earlier, 2026-11-05: release numbering stays on 0.0.x until the plan is complete, v0.1.0; earlier, 2026-10-15: command line and MCP server added to the build plan; estimates updated)
 Stack: Rust + egui (ArtCraft pattern)
 Platforms: Windows, macOS, Linux (FreeBSD built by CI; browser in Phase 4)
 
@@ -23,7 +23,7 @@ The development philosophy follows the ArtCraft pattern: build the UI first as a
 
 NoteCraft is a related but independent project. It follows the patterns of the ArtCraft apps ([WordCraft](https://github.com/storytold/wordcraft), [DeckCraft](https://github.com/storytold/deckcraft), [GridCraft](https://github.com/storytold/gridcraft)) and uses their shared libraries (craft-libs) and CI workflows (craft-common-actions), but it is developed separately and is not an official ArtCraft app.
 
-Scope rule: the build plan covers OneNote features only. The one exception is the command line and its MCP server, which follow the related craft apps (maintainer decision, 2026-10-15; [docs/cli.md](docs/cli.md)). Other features OneNote does not have (backlinks, graph view, command palette, plugins) are optional post-parity ideas in [docs/post-parity.md](docs/post-parity.md).
+Scope rule: the build plan covers OneNote features only. The exceptions are the command line and its MCP server (maintainer decision, 2026-10-15; [docs/cli.md](docs/cli.md)) and agent control of the window and command line (maintainer request, 2026-12-08; section 4.10), which follow the related craft apps. Other features OneNote does not have (backlinks, graph view, command palette, plugins) are optional post-parity ideas in [docs/post-parity.md](docs/post-parity.md).
 
 ---
 
@@ -245,7 +245,17 @@ Full specs: [docs/onenote-write.md](docs/onenote-write.md) (native format) and [
 
 ### 4.10 Automation
 
-Every action is a command with a stable id, used by the ribbon, shortcuts, and a minimal control channel for UI tests (Phase 0). The command line and its MCP server ([docs/cli.md](docs/cli.md), [docs/mcp.md](docs/mcp.md)) are not OneNote features but are in the build plan by maintainer decision (2026-10-15). A command palette, a full control channel, and plugins are not OneNote features; their specs ([docs/control-protocol.md](docs/control-protocol.md)) are kept for a possible post-parity effort ([docs/post-parity.md](docs/post-parity.md)).
+Every action is a command with a stable id, used by the ribbon, shortcuts, and a minimal control channel for UI tests (Phase 0). The command line and its MCP server ([docs/cli.md](docs/cli.md), [docs/mcp.md](docs/mcp.md)) are not OneNote features but are in the build plan by maintainer decision (2026-10-15). A command palette and plugins are not OneNote features and stay post-parity ([docs/post-parity.md](docs/post-parity.md)).
+
+Agent-drivable requirement (maintainer request, 2026-12-08; PR 3.23). An AI agent can drive all of NoteCraft, the window and the command line, the way a person does, through the same command registry, and never has to click:
+
+- Discovery: the control channel ([docs/control-protocol.md](docs/control-protocol.md)) answers `help` and lists and searches commands with a JSON Schema for each (`command.list`, `command.find`); the MCP server has `find_commands`.
+- Inspection: `state.get` reports the notebook, section, and page shown, the caret, selected objects, tool, open dialogs with their button ids, toasts, and unsaved pages, so an agent rarely needs a screenshot.
+- Dialogs: every dialog button is a command (`dialog.answer`, `dialog.close`); pointer and keyboard input methods exist for UI tests.
+- Bridge: `notecraft-cli mcp --connect HOST:PORT` drives the window the user is watching, and an auto mode bridges to a running app the user allowed, else works headless.
+- Next: atomic `batch` with a failing-step report, `pending` for long calls, an agent usage guide served over MCP, and a Preferences toggle "Let AI agents connect" that gates bridging.
+- Safety: 127.0.0.1 only, a token from the settings folder, destructive commands gated as in the MCP server.
+- Later, post-parity: a docked Agent chat panel with page and selection context, per-message undo, and Ask, Edits, and All approvals ([docs/post-parity.md](docs/post-parity.md); OneNote has no agent chat).
 
 ---
 
@@ -278,11 +288,11 @@ Hours are summed bottom-up from every PR in [build_plan/](build_plan/README.md);
 | 0 | UI shell | 284-474 | 9-16 weeks | internal 0.0.1 |
 | 1 | Core engine | 456-776 | 15-26 weeks | v0.0.2 alpha |
 | 2 | Page links, search, note tags | 134-230 | 4-8 weeks | v0.0.3 |
-| 3 | Polish and parity | 1,350-2,321 | 45-77 weeks | v0.0.4 beta |
+| 3 | Polish and parity | 1,424-2,445 | 47-82 weeks | v0.0.4 beta |
 | Hardening | Beta hardening | 80-160 | 3-6 weeks | v0.0.5 |
 | 4 | Remaining parity | 508-952 | 17-32 weeks | full OneNote parity, v0.1.0 (plan complete) |
-| Total to hardening (v0.0.5) | | 2,359-4,059 | 79-135 weeks | |
-| Total to full parity (v0.1.0) | | 2,867-5,011 | 96-167 weeks | |
+| Total to hardening (v0.0.5) | | 2,433-4,183 | 81-139 weeks | |
+| Total to full parity (v0.1.0) | | 2,941-5,135 | 98-171 weeks | |
 
 ### Phase -1: scaffolding and CI/CD
 
@@ -430,7 +440,8 @@ Phase 4 takes each area to full parity.
 | Audio and video recording | P3 | 4 |
 | Password-protected sections | P3 | 4 |
 | OCR, docked window, translations, RTL, browser build | P3 | 4 |
-| Backlinks, graph view, command palette, plugins, MCP bridge, full control channel | not scheduled | post-parity (optional) |
+| Agent-drivable window and CLI: discovery, state, dialog commands, MCP bridge, input (PR 3.23; maintainer request) | P2 | 3 |
+| Backlinks, graph view, command palette, plugins, in-app Agent chat | not scheduled | post-parity (optional) |
 
 ---
 
@@ -506,3 +517,4 @@ This SCRD is a living document. Features marked "Coming Soon" are updated as imp
 | 2026-11-05 | 2 | Release numbering stays on 0.0.x until the plan is complete (v0.1.0). |
 | 2026-12-07 | 3 | Maintainer decision: NoteCraft's native storage format becomes OneNote's own (`.one`, `.onetoc2`, `.onepkg`). Markdown becomes an import, export, and interchange format. New notebooks are created in OneNote format; opening or importing markdown asks once, converts, and keeps a backup; any notebook, section, or page can be saved or exported as markdown. The gaps that would lose data are closed first (PR 3.21). Target line, summary, sections 2, 3, 4.3, 4.5, 4.9, 6, 10, and 14 rewritten; Phase 3 estimate 1,248-2,138 hours. |
 | 2026-12-09 | 3 | Phase 3 estimate 1,350-2,321 hours (PR 3.22, OneNote UI parity round); totals 2,359-4,059 to v0.0.5 and 2,867-5,011 to full parity. |
+| 2026-12-09 | 3 | Agent-drivable requirement (maintainer request, 2026-12-08): section 4.10, scope rule, priority matrix; PR 3.23 in the build plan (Now and Next, 74-124 hours); in-app Agent chat is post-parity. Phase 3 1,322-2,262 hours. |

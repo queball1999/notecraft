@@ -469,6 +469,19 @@ fn definitions() -> Vec<Def> {
             true,
         ),
         def(
+            "find_commands",
+            "Search the commands by words in their id, label, or description, best match first, each with the JSON Schema of its args (input_schema).",
+            object(
+                &json!({
+                    "query": { "type": "string", "description": "Words to match; empty lists every command." },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": notecraft_engine::cmd::discover::MAX_FIND },
+                    "include_coming_soon": { "type": "boolean", "description": "Also list commands that are not built yet." },
+                }),
+                &[],
+            ),
+            true,
+        ),
+        def(
             "execute_command",
             "Run a registry command by id, optionally on a page, and save what it changed.",
             object(
@@ -561,6 +574,7 @@ impl Server {
             "get_links" => self.get_links(&args),
             "get_backlinks" => self.get_backlinks(&args),
             "list_commands" => Ok(self.list_commands()),
+            "find_commands" => self.find_commands(&args),
             "execute_command" => self.execute_command(&args),
             "delete_page" => self.delete_page(&args),
             "delete_section" => self.delete_section(&args),
@@ -1185,6 +1199,46 @@ impl Server {
             })
             .collect();
         ToolOutput::json(&json!({ "count": list.len(), "commands": list }))
+    }
+
+    fn find_commands(&self, args: &Args<'_>) -> Result<ToolOutput, CallError> {
+        use notecraft_engine::cmd::discover;
+        let query = args.opt_text("query")?.unwrap_or_default();
+        let limit = args
+            .opt_uint("limit")?
+            .unwrap_or(discover::DEFAULT_FIND)
+            .max(1);
+        let coming_soon = match args.get("include_coming_soon") {
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return Err(bad_args("`include_coming_soon` must be true or false")),
+            None => false,
+        };
+        let registry = Registry::builtin();
+        let list: Vec<Value> = discover::find(&registry, query, limit, coming_soon)
+            .into_iter()
+            .map(|spec| {
+                let id = spec.id.as_str();
+                let refused =
+                    guard::is_blocked(id) || (guard::is_destructive(id) && !self.allow_destructive);
+                let mut entry = discover::spec_json(spec);
+                if let Some(map) = entry.as_object_mut() {
+                    map.insert(
+                        "destructive".to_owned(),
+                        Value::from(guard::is_destructive(id)),
+                    );
+                    map.insert(
+                        "available".to_owned(),
+                        Value::from(
+                            !refused && spec.status == notecraft_engine::cmd::Status::Ready,
+                        ),
+                    );
+                }
+                entry
+            })
+            .collect();
+        Ok(ToolOutput::json(
+            &json!({ "count": list.len(), "commands": list }),
+        ))
     }
 
     fn execute_command(&self, args: &Args<'_>) -> Result<ToolOutput, CallError> {

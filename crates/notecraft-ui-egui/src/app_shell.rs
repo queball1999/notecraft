@@ -22,6 +22,9 @@ use crate::shortcuts::Shortcuts;
 use crate::themes::{self, Mode, OsFonts, Preset, ThemeTokens};
 use crate::toast::{self, Toasts};
 use crate::{bars, find_bar, replay_bar, start, status};
+
+#[path = "agent_shell.rs"]
+mod agent_shell;
 /// Height of the status bar, in points.
 pub const STATUS_HEIGHT: f32 = 24.0;
 /// Default width of the notebook and page panes, in points.
@@ -863,6 +866,10 @@ impl AppShell {
         id: &str,
         args: Value,
     ) -> Option<Result<CommandOutput, CommandError>> {
+        if id == ids::DIALOG_CLOSE.as_str() || id == ids::DIALOG_ANSWER.as_str() {
+            // Dialogs live in the shell: press their buttons here (agent_shell.rs).
+            return Some(self.run_dialog_command(id, args));
+        }
         if id == ids::INSERT_TABLE.as_str() && args.is_null() {
             // The Insert Table button without a size asks for one.
             self.insert_table.open();

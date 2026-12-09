@@ -541,6 +541,12 @@ command_ids! {
     /// Show what changed in this version of NoteCraft.
     HELP_WHATS_NEW = "help.whats_new";
 
+    // Dialogs (agent-drivable UI: every dialog button is a command)
+    /// Close the open dialog, as its Close, Cancel, or Esc does.
+    DIALOG_CLOSE = "dialog.close";
+    /// Press a button of the open dialog, by its button id.
+    DIALOG_ANSWER = "dialog.answer";
+
     // Navigation: the notebook list, the section tabs, and the page list
     /// Show a notebook, at its first section's first page.
     NAV_NOTEBOOK_SELECT = "nav.notebook.select";
