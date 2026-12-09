@@ -366,7 +366,7 @@ impl Session {
         let offset = self.clock.offset_minutes();
         let from_text = self
             .page_text(page)
-            .and_then(created_of)
+            .and_then(|text| created_of(text).or_else(|| frontmatter_time(text, "modified")))
             .map(|c| self.local_created(c))
             .and_then(|c| crate::stamp::Stamp::parse_rfc3339(&c))
             .map(|(stamp, _)| stamp);
@@ -465,8 +465,14 @@ fn visible(text: &str) -> String {
 
 /// The `created` time in the frontmatter, if there is one.
 fn created_of(text: &str) -> Option<String> {
+    frontmatter_time(text, "created")
+}
+
+/// The scalar frontmatter value `key` of `text`. The header falls back to `modified` when a
+/// page has no `created` time, so OneNote pages without one still show a date, as OneNote does.
+fn frontmatter_time(text: &str, key: &str) -> Option<String> {
     let fm = parse_frontmatter(text)?;
-    match &fm.get("created")?.value {
+    match &fm.get(key)?.value {
         notecraft_markdown::Value::Scalar(value) => Some(value.clone()),
         _ => None,
     }
@@ -495,6 +501,18 @@ mod local_created_tests {
         );
         session.load_onenote_page("nb/S/B.notecraft", "no frontmatter\n".to_owned());
         assert_eq!(session.page_created_display("nb/S/B.notecraft"), None);
+        // No created time: the modified time is shown instead of nothing.
+        session.load_onenote_page(
+            "nb/S/C.notecraft",
+            "---\nmodified: 2026-11-05T22:15:42Z\n---\nbody\n".to_owned(),
+        );
+        assert_eq!(
+            session.page_created_display("nb/S/C.notecraft"),
+            Some((
+                "Thursday, November 5, 2026".to_owned(),
+                "3:15 PM".to_owned()
+            ))
+        );
         assert_eq!(session.page_created_display("nb/S/none.notecraft"), None);
     }
 

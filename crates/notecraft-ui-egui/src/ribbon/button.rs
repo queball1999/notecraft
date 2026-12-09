@@ -67,9 +67,7 @@ fn measure(ui: &Ui, button: &Button, size: Size, large_height: f32) -> (Vec2, Op
     let font = FontId::proportional(LABEL_SIZE);
     match size {
         Size::Large => {
-            let galley = ui
-                .painter()
-                .layout(button.text(), font, Color32::PLACEHOLDER, LARGE_WRAP);
+            let galley = large_label(ui, button.text());
             let width = large_width(galley.size().x);
             (egui::vec2(width, large_height), Some(galley))
         }
@@ -90,14 +88,48 @@ pub(super) fn large_width(text: f32) -> f32 {
     (text + 12.0).max(48.0)
 }
 
-/// The label of a large button laid out as it draws it: wrapped at the large wrap width.
+/// The label of a large button laid out as it draws it: wrapped at the large wrap width, but
+/// only between words and on at most two lines, as OneNote shows "File Attachment" or "New
+/// Docked Window" whole. The button grows to the widest line.
 pub(super) fn large_label(ui: &Ui, text: String) -> Arc<Galley> {
-    ui.painter().layout(
-        text,
-        FontId::proportional(LABEL_SIZE),
-        Color32::PLACEHOLDER,
-        LARGE_WRAP,
-    )
+    let painter = ui.painter();
+    let font = FontId::proportional(LABEL_SIZE);
+    let measure = |s: &str| {
+        painter
+            .layout_no_wrap(s.to_owned(), font.clone(), Color32::PLACEHOLDER)
+            .size()
+            .x
+    };
+    let words: Vec<&str> = text.split_whitespace().collect();
+    // Never break inside a word.
+    let longest = words.iter().map(|w| measure(w)).fold(0.0, f32::max);
+    let wrap = LARGE_WRAP.max(longest.ceil() + 1.0);
+    let galley = painter.layout(text.clone(), font.clone(), Color32::PLACEHOLDER, wrap);
+    if galley.rows.len() <= 2 {
+        return galley;
+    }
+    // Three or more lines: split the words into the two lines whose wider one is narrowest.
+    let two_lines = (1..words.len())
+        .filter_map(|at| {
+            let first = words.get(..at)?.join(" ");
+            let second = words.get(at..)?.join(" ");
+            Some(measure(&first).max(measure(&second)))
+        })
+        .fold(f32::INFINITY, f32::min);
+    if !two_lines.is_finite() {
+        return galley;
+    }
+    // The wrap counts the space at a line end, so allow a little more, in a few bounded steps.
+    let mut wrap = wrap.max(two_lines.ceil() + 1.0);
+    let mut galley = galley;
+    for _ in 0..4 {
+        galley = painter.layout(text.clone(), font.clone(), Color32::PLACEHOLDER, wrap);
+        if galley.rows.len() <= 2 {
+            break;
+        }
+        wrap += 4.0;
+    }
+    galley
 }
 
 /// Width of `button` drawn at `size` (a box keeps its own width).
@@ -126,6 +158,7 @@ pub(super) fn show_sized(
     let enabled = match button.command {
         ids::EDIT_UNDO => look.can_undo,
         ids::EDIT_REDO => look.can_redo,
+        ids::EDIT_CUT | ids::EDIT_COPY => look.can_copy,
         _ => true,
     };
     if !enabled {
@@ -143,6 +176,8 @@ fn is_in_use(button: &Button, look: Look<'_>) -> bool {
         ids::DRAW_TYPE => {
             look.pen.is_none() && look.shape.is_none() && !look.lasso && !look.insert_space
         }
+        ids::VIEW_NORMAL => !look.full_page,
+        ids::VIEW_FULL_PAGE => look.full_page,
         ids::DRAW_RULER => look.ruler,
         ids::DRAW_TOUCH => look.draw_with_touch,
         ids::DRAW_INK_TO_SHAPE => look.ink_to_shape,
@@ -412,4 +447,52 @@ pub(super) fn chevron(ui: &Ui, center: egui::Pos2, color: Color32) {
     ];
     ui.painter()
         .add(egui::Shape::line(points, Stroke::new(1.0, color)));
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+    use super::large_label;
+
+    /// The text of each line of a laid out label.
+    fn lines(galley: &egui::Galley) -> Vec<String> {
+        galley
+            .rows
+            .iter()
+            .map(|row| row.glyphs.iter().map(|g| g.chr).collect::<String>())
+            .map(|line| line.trim().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn large_labels_break_between_words_on_at_most_two_lines() {
+        // The labels the maintainer saw cut off in the ribbon (OneNote shows them whole).
+        let labels = [
+            "File Attachment",
+            "Format Background",
+            "Navigation Panes",
+            "New Docked Window",
+            "Screen Clipping",
+            "Insert Space",
+        ];
+        let ctx = egui::Context::default();
+        let mut seen = Vec::new();
+        for _ in 0..2 {
+            seen.clear();
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                for label in labels {
+                    seen.push((label, lines(&large_label(ui, label.to_owned()))));
+                }
+            });
+            out.textures_delta.clear();
+        }
+        assert_eq!(seen.len(), labels.len());
+        for (label, rows) in &seen {
+            assert!(rows.len() <= 2, "{label}: {rows:?}");
+            let words: Vec<&str> = label.split_whitespace().collect();
+            let shown: Vec<&str> = rows.iter().flat_map(|r| r.split_whitespace()).collect();
+            assert_eq!(shown, words, "{label} broke inside a word: {rows:?}");
+        }
+    }
 }

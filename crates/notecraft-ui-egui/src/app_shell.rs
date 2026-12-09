@@ -311,6 +311,8 @@ pub struct AppShell {
     window_ui: std::collections::BTreeMap<u32, crate::windows::WindowUi>,
     /// The app id extra windows are created with (the window class on Linux).
     window_app_id: Option<String>,
+    /// The main window's title as last sent to the window ("<Page> - NoteCraft").
+    window_title: String,
 }
 
 impl Default for AppShell {
@@ -374,6 +376,21 @@ impl AppShell {
             io: None,
             window_ui: std::collections::BTreeMap::new(),
             window_app_id: None,
+            window_title: String::new(),
+        }
+    }
+
+    /// The main window's title: the page shown, as in OneNote.
+    pub fn window_title(&self) -> &str {
+        &self.window_title
+    }
+
+    /// Send the main window's title when the page shown or its name changed.
+    fn update_window_title(&mut self, ctx: &egui::Context) {
+        let title = crate::windows::main_title(&self.session);
+        if title != self.window_title {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
+            self.window_title = title;
         }
     }
 
@@ -1382,6 +1399,7 @@ impl AppShell {
 
     fn main_ui(&mut self, ui: &mut egui::Ui) {
         let tokens = self.tokens(ui.ctx());
+        self.update_window_title(ui.ctx());
         // First, so Esc closes the dialog before any shortcut sees it.
         self.whats_new.show(ui.ctx(), &tokens, &self.about.version);
         let mut onenote_clicks = Vec::new();
@@ -1446,6 +1464,11 @@ impl AppShell {
             can_redo: self.session.can_redo(),
             can_back: self.session.can_go_back(),
             can_forward: self.session.can_go_forward(),
+            can_copy: self
+                .session
+                .text_cursor()
+                .is_some_and(|cursor| !cursor.range().is_empty()),
+            full_page: self.session.view().full_page,
             quick_access: self.session.quick_access().commands(),
             quick_access_below: self.session.quick_access().below(),
             can_convert: self.session.can_convert_to_markdown(),

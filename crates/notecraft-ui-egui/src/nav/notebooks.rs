@@ -5,7 +5,7 @@
 
 use crate::i18n::tr;
 use egui::{Rect, RichText, Ui};
-use notecraft_engine::cmd::ids;
+use notecraft_engine::cmd::{ids, Map, Value};
 use notecraft_engine::Session;
 use notecraft_model::section::MAX_GROUP_DEPTH;
 use notecraft_model::SectionNode;
@@ -88,9 +88,33 @@ pub(crate) fn show(
                 }
                 if expanded {
                     nodes(ui, &notebook.sections, None, 1, session, nav, t, out);
+                    new_section_row(ui, &notebook.id, t, out);
                 }
             }
         });
+}
+
+/// The "+ New Section" link at the end of a notebook's sections, as in OneNote: adds a section
+/// to that notebook (`section.new`).
+fn new_section_row(ui: &mut Ui, notebook: &str, t: &ThemeTokens, out: &mut Vec<Clicked>) {
+    let (response, _) = Row {
+        label: &tr("nav-section-link"),
+        selected: false,
+        level: 1,
+        swatch: None,
+        arrow: None,
+        muted: true,
+        item: false,
+    }
+    .show(ui, t);
+    if response.on_hover_text(tr("nav-section-link-tip")).clicked() {
+        let mut args = Map::new();
+        args.insert("notebook".to_owned(), Value::from(notebook));
+        out.push(Clicked {
+            command: ids::SECTION_NEW,
+            args: Value::Object(args),
+        });
+    }
 }
 
 /// Section and group rows under a notebook or group `parent`, indented by `level`.

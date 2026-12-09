@@ -1,6 +1,6 @@
 # Phase 3: polish and parity
 
-> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-12-08. Change: PR 3.21 Notes (hand check on 662690f): A.6, table header, and dangling reference fixed (fix/handcheck-a6-tables, docs/onenote-write.md section 29); earlier: PR 3.21 Notes (reload fix): the reload after an edit made in OneNote fixed (fix/onenote-reload-after-onenote-edit, docs/onenote-write.md section 27): a file OneNote appended to is read past a stale header, repeated table of contents entries are listed once, and a section renamed in OneNote shows its new name; earlier: PR 3.21 step e first half: Export to Markdown and Save As Markdown (feat/markdown-export-saveas); earlier: PR 3.21 notes: batches 11 to 13 pass, the attachment sync mark of batch 13 fixed (probable cause the bare source path), batch 14 pending (fix/onenote-attachment-sync); earlier: PR 3.21 link and attachment write gap closed (feat/onenote-links-files); earlier: PR 3.21 step c done (templates, structure undo, tag and attachment search in OneNote format; branch feat/onenote-native-gaps-2); earlier: PR 3.21 added (OneNote format as the native format, markdown as import and export; maintainer decision, 2026-12-07), Phase 3 estimate 1,248-2,138 hours; earlier: PR 3.13 status (docs part done, remaining items listed; Phase 3 not closed, v0.0.4 not released) and update notes for PR 3.19 and 3.20 that batches 2 to 9 made stale; earlier: PR 3.20 follow-up note: structure changes, search, and the Recycle Bin in a notebook stored in OneNote format (feat/onenote-format-ops, docs/onenote-write.md section 13); earlier: OneNote import follow-up (feat/onenote-import-more): merged cells, equation LaTeX, file printouts, style ids; earlier: PR 3.20 follow-up note: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback (feat/notebook-properties); earlier: the OneNote acceptance fix (fix/onenote-writer-accept): OneNote rejected the first files, the writer now matches OneNote's structure more closely; earlier: PR 3.20 Notes (landed): OneNote export, Save As, and the format switch (feat/onenote-export); earlier: PR 3.19 Notes (landed): the OneNote writer (feat/onenote-writer); earlier: PR 3.18 Notes (landed); earlier: PR 3.17 follow-up note: the first real OneNote files (fix/onenote-real-files); earlier: PR 3.18 to 3.20 added (observed OneNote structures, the OneNote writer, export and the notebook format switch; design in docs/onenote-write.md, decision 15), Phase 3 estimate 984-1,686 hours; earlier: PR 3.17 Notes (landed): the OneNote import (feat/onenote-import); earlier: PR 3.16 Notes (landed): the OneNote file reader (feat/onenote-reader); earlier: OneNote import decisions recorded under PR 3.16 (maintainer); earlier: PR 3.16 design doc drafted (docs/onenote-import.md); earlier: follow-up notes for PR 3.2, 3.9, and 3.11 (fix/phase3-finish); earlier: PR 3.2 notes: the recognizer and replay follow-up (fix/ink-shape-more); earlier: PR 3.3 follow-up note (fix/canvas-zorder); earlier: PR 3.9 follow-up note (fix/single-instance); earlier: PR 3.5 follow-up notes (fix/versions-templates); earlier: PR 3.6 and 3.8 follow-up notes (fix/export-attachments); earlier: PR 3.12 landed (performance targets), Notes (landed) added; earlier: ribbon groups collapse to fit the window width (fix/ribbon-fit, follow-up to PR 3.11); earlier: PR 3.11 landed (localization plumbing), Notes (landed) added; earlier: PR 3.15 notes (landed); earlier: PR 3.10 landed (touch and palm rejection), Notes (landed) added; earlier: PR 3.14 notes (landed); earlier: PR 3.8 notes (landed); earlier: PR 3.9 landed (Notes (landed) added); earlier: PR 3.7 landed (printing through craft-print), Notes (landed) added; earlier: PR 3.4 landed (tables and spell check), Notes (landed) added; earlier: PR 3.3 landed: Notes (landed) added (feat/selection-tools); earlier: PR 3.2 landed (Notes (landed) added); earlier: PR 3.6 landed (PDF export engine, EX-02); earlier: PR 3.1 landed: Notes (landed) added (feat/shapes); earlier: PR 3.5 landed (Notes (landed) added); earlier: release numbering stays on 0.0.x until the plan is complete (v0.1.0; maintainer decision); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: Phase 3 estimate 664-1,126 hours with OneNote import; OneNote import of every OneNote file type (`.one`, `.onex`, `.onetoc2`, `.onepkg`) moved into Phase 3 with full fidelity (PR 3.16, 3.17; maintainer decision, 2026-10-16); Ink Replay scheduled in PR 3.2 (maintainer decision, 2026-10-15); Phase 3 estimate 404-686 hours.
+> Stage: pre-alpha (Phase 2 closed; v0.0.3 next). Last reviewed: 2026-11-05. Last updated: 2026-12-09. Change: PR 3.22 added (OneNote UI parity round, 102-183 hours, rows UI-01 to UI-47): step a, the quick fixes, done on feat/onenote-ui-parity-round; Phase 3 now 1,350-2,321 hours; earlier: PR 3.21 Notes (hand check on 662690f): A.6, table header, and dangling reference fixed (fix/handcheck-a6-tables, docs/onenote-write.md section 29); earlier: PR 3.21 Notes (reload fix): the reload after an edit made in OneNote fixed (fix/onenote-reload-after-onenote-edit, docs/onenote-write.md section 27): a file OneNote appended to is read past a stale header, repeated table of contents entries are listed once, and a section renamed in OneNote shows its new name; earlier: PR 3.21 step e first half: Export to Markdown and Save As Markdown (feat/markdown-export-saveas); earlier: PR 3.21 notes: batches 11 to 13 pass, the attachment sync mark of batch 13 fixed (probable cause the bare source path), batch 14 pending (fix/onenote-attachment-sync); earlier: PR 3.21 link and attachment write gap closed (feat/onenote-links-files); earlier: PR 3.21 step c done (templates, structure undo, tag and attachment search in OneNote format; branch feat/onenote-native-gaps-2); earlier: PR 3.21 added (OneNote format as the native format, markdown as import and export; maintainer decision, 2026-12-07), Phase 3 estimate 1,248-2,138 hours; earlier: PR 3.13 status (docs part done, remaining items listed; Phase 3 not closed, v0.0.4 not released) and update notes for PR 3.19 and 3.20 that batches 2 to 9 made stale; earlier: PR 3.20 follow-up note: structure changes, search, and the Recycle Bin in a notebook stored in OneNote format (feat/onenote-format-ops, docs/onenote-write.md section 13); earlier: OneNote import follow-up (feat/onenote-import-more): merged cells, equation LaTeX, file printouts, style ids; earlier: PR 3.20 follow-up note: the Notebook Properties dialog, the conversion journal, the Conversion report page, and the backup fallback (feat/notebook-properties); earlier: the OneNote acceptance fix (fix/onenote-writer-accept): OneNote rejected the first files, the writer now matches OneNote's structure more closely; earlier: PR 3.20 Notes (landed): OneNote export, Save As, and the format switch (feat/onenote-export); earlier: PR 3.19 Notes (landed): the OneNote writer (feat/onenote-writer); earlier: PR 3.18 Notes (landed); earlier: PR 3.17 follow-up note: the first real OneNote files (fix/onenote-real-files); earlier: PR 3.18 to 3.20 added (observed OneNote structures, the OneNote writer, export and the notebook format switch; design in docs/onenote-write.md, decision 15), Phase 3 estimate 984-1,686 hours; earlier: PR 3.17 Notes (landed): the OneNote import (feat/onenote-import); earlier: PR 3.16 Notes (landed): the OneNote file reader (feat/onenote-reader); earlier: OneNote import decisions recorded under PR 3.16 (maintainer); earlier: PR 3.16 design doc drafted (docs/onenote-import.md); earlier: follow-up notes for PR 3.2, 3.9, and 3.11 (fix/phase3-finish); earlier: PR 3.2 notes: the recognizer and replay follow-up (fix/ink-shape-more); earlier: PR 3.3 follow-up note (fix/canvas-zorder); earlier: PR 3.9 follow-up note (fix/single-instance); earlier: PR 3.5 follow-up notes (fix/versions-templates); earlier: PR 3.6 and 3.8 follow-up notes (fix/export-attachments); earlier: PR 3.12 landed (performance targets), Notes (landed) added; earlier: ribbon groups collapse to fit the window width (fix/ribbon-fit, follow-up to PR 3.11); earlier: PR 3.11 landed (localization plumbing), Notes (landed) added; earlier: PR 3.15 notes (landed); earlier: PR 3.10 landed (touch and palm rejection), Notes (landed) added; earlier: PR 3.14 notes (landed); earlier: PR 3.8 notes (landed); earlier: PR 3.9 landed (Notes (landed) added); earlier: PR 3.7 landed (printing through craft-print), Notes (landed) added; earlier: PR 3.4 landed (tables and spell check), Notes (landed) added; earlier: PR 3.3 landed: Notes (landed) added (feat/selection-tools); earlier: PR 3.2 landed (Notes (landed) added); earlier: PR 3.6 landed (PDF export engine, EX-02); earlier: PR 3.1 landed: Notes (landed) added (feat/shapes); earlier: PR 3.5 landed (Notes (landed) added); earlier: release numbering stays on 0.0.x until the plan is complete (v0.1.0; maintainer decision); earlier: Phase 2 close review (stage line, review date); earlier: stage line: Phase 1 merged into main (#55); earlier: Phase 3 estimate 664-1,126 hours with OneNote import; OneNote import of every OneNote file type (`.one`, `.onex`, `.onetoc2`, `.onepkg`) moved into Phase 3 with full fidelity (PR 3.16, 3.17; maintainer decision, 2026-10-16); Ink Replay scheduled in PR 3.2 (maintainer decision, 2026-10-15); Phase 3 estimate 404-686 hours.
 
 
 Goal: close the gap to OneNote for everyday use. Shapes, ink to shape, selection tools, table editing, spell check, trash and page versions, templates, print and PDF, HTML export, copy link to page, new window, Quick Access Toolbar, touch, localization plumbing, performance, and import of OneNote's own files (`.one`, `.onex`, `.onetoc2`, `.onepkg`), and, by the maintainer decision of 2026-12-07, OneNote's own format as the native storage format with markdown as an import and export format (PR 3.21). Ends with the v0.0.4 beta.
@@ -11,7 +11,7 @@ The full control channel, MCP server, full CLI, and plugins are not OneNote feat
 |---|---|
 | Phase branch | `phase/3-polish-parity` |
 | Hours | see "Estimate" |
-| Checklist rows | IN-07 to IN-10, CV-07 to CV-12, TX-07, TX-12, ST-09 to ST-11, AT-06, LK-04, EX-01 to EX-04, FM-09, FM-10, SH-16, SH-21, FM-12, FM-13 (PR 3.21 extends FM-12 and FM-13) |
+| Checklist rows | IN-07 to IN-10, CV-07 to CV-12, TX-07, TX-12, ST-09 to ST-11, AT-06, LK-04, EX-01 to EX-04, FM-09, FM-10, SH-16, SH-21, FM-12, FM-13 (PR 3.21 extends FM-12 and FM-13), UI-01 to UI-47 (PR 3.22; rows scored `-` excepted) |
 
 ## Entry criteria
 
@@ -668,6 +668,59 @@ PR title: `feat(onenote): make OneNote format the native format, markdown import
 
 Risks: the flip changes what every new user gets, so it is last and behind the closed gaps. A gap that cannot be closed without a new OneNote sample (step d) can hold the flip; the exit rule above says what happens. NoteCraft's own data outside the folder means a notebook copied without the app data dir loses history and the Recycle Bin (the files and the pages are intact); the migration and the Notebook Properties dialog say so.
 
+## PR 3.22: OneNote UI parity round
+
+- Branch: `feat/onenote-ui-parity-round` (step a); later steps on their own `feat/` branches.
+- Source: the maintainer's tab by tab comparison of OneNote for Microsoft 365 desktop (16.0.20625) with NoteCraft at 4abe5d7 (2026-12-08): 37 UI differences, recorded as rows UI-01 to UI-47 in docs/parity-checklist.md (cloud items split out).
+- Rule: OneNote features only. Cloud and AI services are not built unless the maintainer decides so; their rows are scored `-` with the reason.
+
+### Step a: quick fixes (done, 2026-12-08)
+
+The window title shows the page, full ribbon labels, the plain File tab, Cut and Copy grayed out with no selection, the current view pressed, the "+ New Section" link, Screen Clipping before Pictures, Time Stamp as three large buttons, Select as a large button, a labeled Panning Hand, and the date and time line under the title falling back to the modified time. Tests: `ui_parity_tests` (7 harness tests), `ribbon::button::tests`, `local_created_tests`.
+
+### Step b: the rest (planned)
+
+Bigger items, each its own small PR. The title bar work (UI-02, UI-03, and UI-39 if the maintainer moves Feedback there) needs a title bar NoteCraft draws itself on Windows, macOS, and Linux (no OS decorations, drag, double-click to maximize, window buttons); try it on all three systems before the rest of the row.
+
+### Items and hours
+
+| Row | Item | Status | Hours |
+|---|---|---|---|
+| UI-01 | Window title "<Page> - NoteCraft" | done (step a) | 1-2 |
+| UI-05 | File tab as plain text | done (step a) | 1-1 |
+| UI-06 | "+ New Section" link in the notebook pane | done (step a) | 1-2 |
+| UI-11 | Date and time line under the title (modified time fallback, accessible name) | done (step a) | 1-2 |
+| UI-17 | Cut and Copy grayed out with no selection | done (step a) | 1-2 |
+| UI-19 | Screen Clipping before Pictures | done (step a) | 1-1 |
+| UI-20 | Time Stamp as three large buttons | done (step a) | 1-1 |
+| UI-22, UI-30, UI-36 | Full large button labels (break between words, at most two lines) | done (step a) | 2-3 |
+| UI-25 | Select as a large toggle | done (step a) | 1-1 |
+| UI-26 | Panning Hand labeled | done (step a) | 1-1 |
+| UI-35 | Current view pressed | done (step a) | 1-1 |
+| UI-02 | Title bar drawn by NoteCraft with the search box centered | step b | 14-26 |
+| UI-03 | Quick Access Toolbar in the title bar | step b | 3-6 |
+| UI-07 | Collapse the navigation pane (`view.navigation.toggle`) | step b | 4-8 |
+| UI-08 | Page list header: Add Page icon button, Sort pages (`page.sort`) | step b | 6-10 |
+| UI-09 | Section color bars in the tree | step b | 1-2 |
+| UI-10 | Tabs Layout (`view.tabs_layout`) | step b | 8-14 |
+| UI-14 | Paragraph Alignment dropdown | step b | 2-3 |
+| UI-15 | Subscript split button with Superscript | step b | 2-3 |
+| UI-16 | Delete button in Basic Text | step b | 1-2 |
+| UI-21 | Equation and Symbol split buttons | step b | 3-6 |
+| UI-23 | Pen gallery: split buttons named by type, color, width; pen types | step b | 16-30 |
+| UI-24 | Stroke Eraser in the pen gallery | step b | 3-5 |
+| UI-27 | "Automatic Shapes" name | step b | 1-1 |
+| UI-29 | Undo group on the Draw tab: check and match | step b | 1-2 |
+| UI-31 | History tab groups and split buttons | step b | 3-5 |
+| UI-32 | Check Accessibility | step b | 10-20 |
+| UI-34 | Zoom combo box with the percentage | step b | 3-5 |
+| UI-45 | Switch Background | step b | 2-4 |
+| UI-46 | New Quick Note | step b | 6-12 |
+| UI-47 | Always on Top (`view.always_on_top`) | step b | 1-2 |
+| Total | | | 102-183 |
+
+Not planned (Microsoft services or integrations, docs/target-app-parity.md sections 7 and 10): Dictate (UI-12), Outlook Tasks (UI-13), Spreadsheet (UI-18), Immersive Reader (UI-33), Share (UI-38), Online Video (UI-41), Translate (UI-43). Needs maintainer decision: Sticky Notes (UI-04), Math Assistant (UI-28), Feedback in the title bar (UI-39), Transcribe (UI-40), Stickers (UI-42), Live Captions (UI-44). UI-37 (Help tab) needs no work.
+
 ## PR 3.13: close Phase 3 and ship the beta
 
 Follow 00-conventions.md section 6; release v0.0.4.
@@ -725,7 +778,8 @@ Not new features. Between v0.0.4 and v0.0.5, work only from docs/gaps.md: beta b
 | 3.19 OneNote writer | 160-280 |
 | 3.20 OneNote export, Save As, format switch | 190-320 |
 | 3.21 OneNote format as the native format | 174-302 |
-| Total | 1,248-2,138 |
+| 3.22 OneNote UI parity round | 102-183 |
+| Total | 1,350-2,321 |
 
 Beta hardening (section above) adds 80-160 hours outside the phase.
 
@@ -788,3 +842,4 @@ Beta hardening (section above) adds 80-160 hours outside the phase.
 | 2026-12-08 | 3 | PR 3.21 step e first half: Export to Markdown and Save As Markdown (feat/markdown-export-saveas); Notes (landed) added. |
 | 2026-12-08 | 3 | PR 3.21: Notes (reload fix) added: 6.6 item 6 failed and fixed, item 7 passes (fix/onenote-reload-after-onenote-edit). |
 | 2026-12-08 | 3 | PR 3.21: Notes (hand check on 662690f) added: A.6, the table header, and the dangling reference fixed (fix/handcheck-a6-tables). |
+| 2026-12-09 | 3 | PR 3.22 added: the OneNote UI parity round from the maintainer's tab by tab comparison (37 items, rows UI-01 to UI-47), 102-183 hours with an estimate per item; step a (quick fixes) done on feat/onenote-ui-parity-round. Phase 3 total 1,350-2,321 hours. |

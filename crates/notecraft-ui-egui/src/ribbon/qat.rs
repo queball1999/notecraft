@@ -161,6 +161,7 @@ fn enabled(command: &str, look: Look<'_>) -> bool {
         "edit.redo" => look.can_redo,
         "nav.back" => look.can_back,
         "nav.forward" => look.can_forward,
+        "edit.cut" | "edit.copy" => look.can_copy,
         _ => true,
     }
 }
