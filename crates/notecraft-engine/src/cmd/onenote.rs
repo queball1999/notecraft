@@ -14,7 +14,7 @@ use serde_json::json;
 use super::export::{bad_for, bool_arg, string_arg};
 use super::file::register_notebook;
 use super::{ids, CommandError, CommandOutput, Map, Value};
-use crate::onenote_import::import_to_folder;
+use crate::onenote_import::{import_to_folder, unread_message};
 use crate::open::open_folder_for_navigation;
 use crate::recent::{RecentItem, RecentKind};
 use crate::session::Session;
@@ -45,10 +45,24 @@ pub(super) fn import_onenote(
     let written = import_to_folder(source, out, session.tags())
         .map_err(|err| bad_for(id, err.to_string()))?;
     session.set_tags(written.tags.clone());
-    let mut warnings: Vec<String> = Vec::new();
+    // Pages and sections that could not be read come first: the app shows the warnings, and
+    // the command line exits with its partial result code when `unread` is not empty
+    // (docs/cli.md, exit codes; docs/onenote-write.md section 30).
+    let mut warnings: Vec<String> = written.unread.iter().map(unread_message).collect();
+    let unread: Vec<Value> = written
+        .unread
+        .iter()
+        .map(|u| {
+            json!({
+                "what": u.what,
+                "kind": if u.section { "section" } else { "page" },
+                "reason": u.reason,
+            })
+        })
+        .collect();
     if open {
         let nav = open_folder_for_navigation(out).map_err(|err| bad_for(id, err.to_string()))?;
-        warnings = register_notebook(session, out, nav);
+        warnings.extend(register_notebook(session, out, nav));
         if let Some(item) = RecentItem::new(RecentKind::Notebook, &out.to_string_lossy()) {
             session.recents_mut().push(item);
         }
@@ -71,6 +85,7 @@ pub(super) fn import_onenote(
             "deleted_pages": s.deleted_pages,
             "skipped_sections": s.skipped_sections,
             "failed_pages": s.failed_pages,
+            "unread": unread,
             "custom_tags": written.custom_tags,
             "report_page": written.report_page,
             "has_findings": written.has_findings,

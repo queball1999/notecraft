@@ -31,7 +31,7 @@ use notecraft_storage::attachments::store_attachment_bytes;
 use notecraft_storage::{find_canvas_block, read_notebook_header};
 
 use crate::onenote_export::{parse_stamp, write_options};
-use crate::onenote_import::{map_file_with, ImportError};
+use crate::onenote_import::{map_file_with, unread_message, ImportError};
 use crate::open::DEFAULT_SECTION_COLORS;
 
 /// The media cache: pictures and files of the open sections, named by content. A cache: it is
@@ -409,7 +409,12 @@ pub fn open(root: &Path, tags: &TagSet) -> Result<Loaded, ImportError> {
         dir_override: None,
     };
     let sections = build.nodes(&imported.nodes, "");
-    let Build { book, warnings, .. } = build;
+    let Build {
+        book, mut warnings, ..
+    } = build;
+    // A page or section the reader could not read is not shown: the open says which
+    // (docs/onenote-write.md section 30).
+    warnings.extend(imported.unread.iter().map(unread_message));
     Ok(Loaded {
         notebook: Notebook {
             id: header.id,
@@ -463,7 +468,10 @@ pub fn load_section_file(
         dir_override: Some(dir.to_owned()),
     };
     let mut nodes = build.nodes(&imported.nodes, "");
-    let Build { book, warnings, .. } = build;
+    let Build {
+        book, mut warnings, ..
+    } = build;
+    warnings.extend(imported.unread.iter().map(unread_message));
     match nodes.pop() {
         Some(node) => Ok(LoadedNode {
             node,
@@ -509,8 +517,11 @@ pub fn load_group_folder(
     };
     let children = build.nodes(&imported.nodes, dir);
     let Build {
-        mut book, warnings, ..
+        mut book,
+        mut warnings,
+        ..
     } = build;
+    warnings.extend(imported.unread.iter().map(unread_message));
     let id = format!("{notebook}/{dir}");
     book.groups.insert(
         0,

@@ -37,7 +37,7 @@ mod util;
 pub use notebook::{import_notebook, import_section, ImportOptions, REPORT_NAME};
 pub use output::{
     replace_tokens, Attachment, ImportGroup, ImportNode, ImportPage, ImportSection, Imported,
-    Summary, TOKEN_PREFIX,
+    Summary, Unread, TOKEN_PREFIX,
 };
 
 /// Layer number, read by `cargo xtask layers`.

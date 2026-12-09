@@ -47,6 +47,10 @@ pub enum ReadErrorKind {
     UnsafePath,
     Utf16,
     Unsupported,
+    /// The section lists a page whose object space holds no revision of the page content in
+    /// the default context, only other contexts such as its version history (observed,
+    /// docs/onenote-write.md section 30): the file does not hold the page's content.
+    ContentMissing,
 }
 
 /// A read failure: what, where (absolute byte offset in the input), and in which structure.

@@ -426,3 +426,77 @@ pub fn picture_section(png: &[u8], dangling: bool) -> StoreSpec {
     spec.file_data.push((guid(0x77), png.to_vec()));
     spec
 }
+
+/// The version history context of a page object space ([MS-ONE] 2.1.18, docs/onenote-import.md
+/// section 5, Versions row).
+pub fn version_history_context() -> ExGuid {
+    ExGuid::new(
+        Guid::from_fields(
+            0x7111_497F,
+            0x1B6B,
+            0x4209,
+            [0x94, 0x91, 0xC9, 0x8B, 0x04, 0xCF, 0x4C, 0x5A],
+        ),
+        1,
+    )
+}
+
+/// The structure of the hand check on 4abe5d7 (docs/onenote-write.md section 30): a section
+/// with two page series. The first page reads ("Read"). The second series lists a page object
+/// space that holds only a version history revision (role 1 in the version history context,
+/// roots jcidVersionHistoryContent and jcidVersionHistoryMetaData), so the file has no content
+/// for that page; the series node repeats its metadata with the cached title `cached`.
+pub fn version_history_only_section(cached: &str) -> StoreSpec {
+    let sp = 0x31;
+    let vh = SpaceSpec::single(
+        o(sp, 0x70),
+        RevSpec {
+            context: version_history_context(),
+            ..RevSpec::new(
+                o(sp, 0x71),
+                vec![(1, o(sp, 1)), (2, o(sp, 2))],
+                vec![
+                    Obj::prop(o(sp, 1), jcid::VERSION_HISTORY_CONTENT, Vec::new()),
+                    Obj::prop(
+                        o(sp, 2),
+                        jcid::VERSION_HISTORY_META_DATA,
+                        vec![(prop::SCHEMA_REVISION_IN_ORDER_TO_READ, V::U32(0x28))],
+                    ),
+                ],
+            )
+        },
+    );
+    let mut spec = section_spec(
+        "Check",
+        vec![(0x30, 1, example_page(0x30, "Read", 1)), (sp, 1, vh)],
+        1,
+    );
+    // The second series node (o(0x20, 11)) repeats the page metadata above the graph space.
+    let meta = o(0x20, 21);
+    if let Some(objs) = spec
+        .spaces
+        .first_mut()
+        .and_then(|s| s.revs.first_mut())
+        .map(|r| &mut r.objects)
+    {
+        for obj in objs.iter_mut() {
+            if let Obj::Prop { oid, props, .. } = obj {
+                if *oid == o(0x20, 11) {
+                    props.push((
+                        prop::META_DATA_OBJECTS_ABOVE_GRAPH_SPACE,
+                        V::Oids(vec![meta]),
+                    ));
+                }
+            }
+        }
+        objs.push(Obj::prop(
+            meta,
+            jcid::PAGE_META_DATA,
+            vec![
+                (prop::CACHED_TITLE_STRING, V::Wz(cached.into())),
+                (prop::SCHEMA_REVISION_IN_ORDER_TO_READ, V::U32(0x28)),
+            ],
+        ));
+    }
+    spec
+}

@@ -161,6 +161,21 @@ pub struct Imported {
     pub summary: Summary,
     /// Whether the report lists anything besides the standing notes.
     pub has_findings: bool,
+    /// Pages and sections that are not in the new notebook because they could not be read
+    /// (password protected, damaged, or content the file does not hold), in notebook order.
+    /// Each is also on the report page. A non-empty list makes the import a partial result.
+    pub unread: Vec<Unread>,
+}
+
+/// A page or section the import could not read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unread {
+    /// `Section / Page title` for a page, the section name for a section.
+    pub what: String,
+    /// Whether it is a whole section (else a page).
+    pub section: bool,
+    /// Why, as the reader said it.
+    pub reason: String,
 }
 
 #[cfg(test)]

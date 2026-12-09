@@ -241,18 +241,26 @@ pub fn parse_header(data: &[u8], warnings: &mut Warnings) -> Result<Header> {
         }
     }
     if expected_file_length < data.len() as u64 {
-        // OneNote appends to a file it has open and writes the length later (observed,
-        // docs/onenote-write.md section 27). The length is not used to limit the reading:
-        // every reference is checked against the real input, and the transaction log says
-        // which appended nodes are committed.
-        warnings.push(
-            WarnKind::Other,
-            0xC4,
-            format!(
-                "cbExpectedFileLength is {expected_file_length}, the input has {} bytes: the file grew after the header was written (OneNote may still have it open)",
-                data.len()
-            ),
-        );
+        // The length is not used to limit the reading: every reference is checked against the
+        // real input, and the transaction log says which nodes are committed. OneNote leaves
+        // the file longer than the length its header records: with zeros only after it (space
+        // OneNote reserved, observed on a file OneNote had closed, docs/onenote-write.md
+        // section 30) there is nothing to say; with data after it, the note says so without
+        // guessing why (section 27).
+        let tail = data
+            .get(expected_file_length as usize..)
+            .unwrap_or_default();
+        if tail.iter().any(|b| *b != 0) {
+            warnings.push(
+                WarnKind::Other,
+                0xC4,
+                format!(
+                    "cbExpectedFileLength is {expected_file_length}, the input has {} bytes: the header does not count the last {} bytes; what the transaction log commits there is read",
+                    data.len(),
+                    tail.len()
+                ),
+            );
+        }
     } else if expected_file_length != data.len() as u64 {
         warnings.push(
             WarnKind::TruncatedFile,

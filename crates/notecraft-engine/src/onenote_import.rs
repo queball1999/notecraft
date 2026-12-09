@@ -18,7 +18,7 @@ use notecraft_onenote::{
 };
 use notecraft_onenote_import::{
     import_notebook, import_section, replace_tokens, ImportNode, ImportOptions, ImportPage,
-    ImportSection, Imported, Summary,
+    ImportSection, Imported, Summary, Unread,
 };
 use notecraft_storage::attachments::store_attachment_bytes;
 use notecraft_storage::notebook_dir::derived_id;
@@ -325,6 +325,25 @@ pub struct Written {
     /// and the ones that could not be stored (the page keeps no link). Each is also listed on
     /// the report page.
     pub failed_attachments: usize,
+    /// Pages and sections that could not be read, so are not in the notebook (also on the
+    /// report page). Not empty means the import is a partial result.
+    pub unread: Vec<Unread>,
+}
+
+/// The line that names one page or section the import or an open could not read
+/// (docs/onenote-write.md section 30).
+pub fn unread_message(u: &Unread) -> String {
+    if u.section {
+        format!(
+            "The section {} could not be read and is not shown: {}.",
+            u.what, u.reason
+        )
+    } else {
+        format!(
+            "The page {} could not be read and is not shown: {}.",
+            u.what, u.reason
+        )
+    }
 }
 
 /// Import `source` into the new folder `out`. The folder must not exist or must be empty.
@@ -385,6 +404,7 @@ pub fn import_to_folder(source: &Path, out: &Path, tags: &TagSet) -> Result<Writ
         report_page,
         has_findings: imported.has_findings || failed_attachments > 0,
         failed_attachments,
+        unread: imported.unread,
     })
 }
 
